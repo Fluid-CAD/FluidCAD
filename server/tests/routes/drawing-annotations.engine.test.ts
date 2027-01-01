@@ -214,23 +214,25 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
       expect(answer).toMatchObject({ kind: 'diameter', value: 30 });
       // After the view's other dimension.
       expect(body()[answer.line - 2]).toBe(`  dimension(front.feature('Boss').endEdges());`);
-      expect(body()[answer.line - 1]).toBe(`  diameter(front.feature('Boss').sideFaces());`);
+      // Something round is written with its class: the bucket alone would name more the day the boss gets another side.
+      expect(body()[answer.line - 1]).toBe(`  diameter(front.feature('Boss').sideFaces(face().cylinder()));`);
+      expect(body()).toContain(`import { face } from 'fluidcad/filters';`);
       expect(built(answer).dimension).toMatchObject({ kind: 'diameter', value: 30, text: 'Ø30' });
     });
 
     it("a hole's rim: its wall is what is written, and the view it is in is bound to a variable", async () => {
-      expect(body()[6]).toBe(`  projectedView(front, 'below').name('Top').at(0, 95);`);
+      expect(body()[7]).toBe(`  projectedView(front, 'below').name('Top').at(0, 95);`);
       const answer = await edit('/drawing/insert-dimension', { view: loc('Top'), picks: [pick('Top', circle(6))] });
-      expect(answer).toMatchObject({ kind: 'diameter', value: 12, references: [{ text: "feature('Bore').internalFaces()", tier: 'bucket' }] });
-      expect(body()[6]).toBe(`  const view1 = projectedView(front, 'below').name('Top').at(0, 95);`);
-      expect(body()[answer.line - 1]).toBe(`  diameter(view1.feature('Bore').internalFaces());`);
+      expect(answer).toMatchObject({ kind: 'diameter', value: 12, references: [{ text: "feature('Bore').internalFaces(face().cylinder())", tier: 'bucket-filter' }] });
+      expect(body()[7]).toBe(`  const view1 = projectedView(front, 'below').name('Top').at(0, 95);`);
+      expect(body()[answer.line - 1]).toBe(`  diameter(view1.feature('Bore').internalFaces(face().cylinder()));`);
       expect(built(answer).dimension).toMatchObject({ kind: 'diameter', value: 12 });
     });
 
     it('two circles: the distance between their centres', async () => {
       const answer = await edit('/drawing/insert-dimension', { view: loc('Top'), picks: [pick('Top', circle(15)), pick('Top', circle(6))], name: 'Centres' });
       expect(answer).toMatchObject({ kind: 'linear', orientation: 'aligned', value: 35 });
-      expect(body()[answer.line - 1]).toBe(`  dimension(view1.feature('Boss').sideFaces().center(), view1.feature('Bore').internalFaces().center()).name('Centres');`);
+      expect(body()[answer.line - 1]).toBe(`  dimension(view1.feature('Boss').sideFaces(face().cylinder()).center(), view1.feature('Bore').internalFaces(face().cylinder()).center()).name('Centres');`);
       expect(built(answer).dimension).toMatchObject({ kind: 'linear', value: 35 });
       expect(row('Centres').sourceLocation!.line).toBe(answer.line);
     });
@@ -266,7 +268,7 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
       expect(row('Centres').dimension).toMatchObject({ orientation: 'horizontal', own: { orientation: true } });
 
       answer = await edit('/drawing/annotation-properties', { sourceLocation: loc('Centres'), set: { labelAt: null, precision: null, prefix: null, suffix: '', orientation: 'aligned' } });
-      expect(body()[answer.line - 1]).toBe(`  dimension(view1.feature('Boss').sideFaces().center(), view1.feature('Bore').internalFaces().center()).name('Centres');`);
+      expect(body()[answer.line - 1]).toBe(`  dimension(view1.feature('Boss').sideFaces(face().cylinder()).center(), view1.feature('Bore').internalFaces(face().cylinder()).center()).name('Centres');`);
       expect(row('Centres').dimension).toMatchObject({
         orientation: 'aligned', text: '35', own: { labelAt: false, precision: false, prefix: false, suffix: false, orientation: false },
       });
@@ -274,7 +276,7 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
 
     it('a dangling dimension is attached again by a pick', async () => {
       // The reference is broken the way a hand edit of the part breaks it: the name is gone.
-      const broken = text().replace(`diameter(view1.feature('Bore').internalFaces());`, `diameter(view1.feature('Gone').internalFaces());`);
+      const broken = text().replace(`diameter(view1.feature('Bore').internalFaces(face().cylinder()));`, `diameter(view1.feature('Gone').internalFaces());`);
       fs.writeFileSync(drawingFile, broken);
       await open(drawingFile);
       const line = body().findIndex((candidate) => candidate.includes(`feature('Gone')`)) + 1;
@@ -283,14 +285,14 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
 
       const answer = await edit('/drawing/reattach', { sourceLocation: { filePath: drawingFile, line }, pick: pick('Top', circle(6)) });
       expect(answer.line).toBe(line);
-      expect(body()[line - 1]).toBe(`  diameter(view1.feature('Bore').internalFaces());`);
+      expect(body()[line - 1]).toBe(`  diameter(view1.feature('Bore').internalFaces(face().cylinder()));`);
       expect(built(answer).dimension).toMatchObject({ kind: 'diameter', value: 12 });
       expect(rendered.drawing!.dangling).toBe(0);
     });
 
     it('one end of a dimension between two is attached to other geometry', async () => {
       const answer = await edit('/drawing/reattach', { sourceLocation: loc('Centres'), index: 1, pick: pick('Top', line(80, 0, 80, 50)) });
-      expect(body()[answer.line - 1]).toMatch(/^ {2}dimension\(view1\.feature\('Boss'\)\.sideFaces\(\)\.center\(\), view1\.feature\('Base'\)\.\w+\(.*\)\)\.name\('Centres'\);$/);
+      expect(body()[answer.line - 1]).toMatch(/^ {2}dimension\(view1\.feature\('Boss'\)\.sideFaces\(face\(\)\.cylinder\(\)\)\.center\(\), view1\.feature\('Base'\)\.\w+\(.*\)\)\.name\('Centres'\);$/);
       expect(built(answer).dimension).toMatchObject({ kind: 'linear', value: 55 });
     });
 
@@ -303,7 +305,7 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
     it('a centerline, a center mark and notes', async () => {
       let answer = await edit('/drawing/insert-centerline', { view: loc('Front'), picks: [pick('Front', line(10, 10, 10, 30, 'outline'))] });
       expect(answer.kind).toBe('centerline');
-      expect(body()[answer.line - 1]).toBe(`  centerline(front.feature('Boss').sideFaces());`);
+      expect(body()[answer.line - 1]).toBe(`  centerline(front.feature('Boss').sideFaces(face().cylinder()));`);
       expect(built(answer).kind).toBe('centerline');
 
       // A circle has a mark, not a line: asked for a centerline of it, the route says so and writes nothing.
@@ -313,11 +315,11 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
 
       answer = await edit('/drawing/insert-centerline', { view: loc('Top'), picks: [pick('Top', circle(6))] });
       expect(answer.kind).toBe('center-mark');
-      expect(body()[answer.line - 1]).toBe(`  centerMark(view1.feature('Bore').internalFaces());`);
+      expect(body()[answer.line - 1]).toBe(`  centerMark(view1.feature('Bore').internalFaces(face().cylinder()));`);
       expect(built(answer).kind).toBe('center-mark');
 
       answer = await edit('/drawing/insert-note', { view: loc('Top'), pick: pick('Top', circle(15)), text: 'BOSS\nTURNED' });
-      expect(body()[answer.line - 1]).toBe(`  note('BOSS\\nTURNED').leader(view1.feature('Boss').sideFaces());`);
+      expect(body()[answer.line - 1]).toBe(`  note('BOSS\\nTURNED').leader(view1.feature('Boss').sideFaces(face().cylinder()));`);
       expect(built(answer).note).toMatchObject({ text: 'BOSS\nTURNED', leader: true, own: { at: false } });
 
       answer = await edit('/drawing/insert-note', { sheet: loc('Sheet 1'), text: 'BREAK ALL EDGES', at: [30, 30], name: 'General' });
@@ -403,7 +405,7 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
 
       const answer = await edit('/drawing/insert-dimension', { view: loc('Top'), picks: [bore, hole], cursor: [between.x, Math.max(a.y, b.y) + 40] });
       expect(answer).toMatchObject({ kind: 'linear', orientation: 'horizontal', value: 60 });
-      expect(body()[answer.line - 1]).toMatch(/^ {2}dimension\(view1\.feature\('Bore'\)\.internalFaces\(\)\.center\(\), view1\.feature\('Holes'\)\.internalFaces\(.+\)\.center\(\)\)\.horizontal\(\);$/);
+      expect(body()[answer.line - 1]).toMatch(/^ {2}dimension\(view1\.feature\('Bore'\)\.internalFaces\(face\(\)\.cylinder\(\)\)\.center\(\), view1\.feature\('Holes'\)\.internalFaces\(.+\)\.center\(\)\)\.horizontal\(\);$/);
       expect(built(answer).dimension).toMatchObject({ kind: 'linear', orientation: 'horizontal', value: 60 });
     });
 
@@ -520,6 +522,55 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
     });
   });
 
+  describe('a through bore that comes to stop short', () => {
+    const partFile = () => at('bored.part.js');
+
+    beforeAll(async () => {
+      // The plate under another name: the bore goes through its 10 mm.
+      fs.writeFileSync(partFile(), fs.readFileSync(at('plate.part.js'), 'utf8').replace('export const plate', 'export const bored'));
+      fs.writeFileSync(at('bored-views.drawing.js'), views('bored', 'Bored'));
+      await open(at('bored-views.drawing.js'));
+    });
+
+    it('the wall is written as the cylinder of its bucket, a flat face as its bucket alone', async () => {
+      const bore = await edit('/drawing/insert-dimension', { view: loc('Top'), picks: [pick('Top', circle(6))], name: 'Picked' });
+      expect(bore).toMatchObject({ kind: 'diameter', value: 12, references: [{ text: "feature('Bore').internalFaces(face().cylinder())", tier: 'bucket-filter' }] });
+      expect(body()[bore.line - 1]).toBe(`  diameter(view1.feature('Bore').internalFaces(face().cylinder())).name('Picked');`);
+
+      const flat = await edit('/drawing/insert-dimension', { view: loc('Front'), picks: [pick('Front', line(0, 0, 80, 0)), pick('Front', line(0, 10, 80, 10))] });
+      expect(flat.references).toMatchObject([{ text: "feature('Base').startFaces()", tier: 'bucket' }, { text: "feature('Base').endFaces()", tier: 'bucket' }]);
+      expect(body()[flat.line - 1]).toBe(`  dimension(front.feature('Base').startFaces(), front.feature('Base').endFaces());`);
+    });
+
+    it('the bore made blind: what the picks wrote reads as before, where the bucket alone dangles seen from the side', async () => {
+      const centres = await edit('/drawing/insert-dimension', { view: loc('Top'), picks: [pick('Top', circle(15)), pick('Top', circle(6))], name: 'Picked centres' });
+      expect(body()[centres.line - 1]).toBe(`  dimension(view1.feature('Boss').sideFaces(face().cylinder()).center(), view1.feature('Bore').internalFaces(face().cylinder()).center()).name('Picked centres');`);
+      const side = await edit('/drawing/insert-dimension', { view: loc('Front'), picks: [pick('Front', line(54, 0, 54, 10))], name: 'Picked side' });
+      expect(body()[side.line - 1]).toBe(`  diameter(front.feature('Bore').internalFaces(face().cylinder())).name('Picked side');`);
+      // What a pick wrote before: the bucket alone, here by hand beside what it writes now.
+      const bare = [
+        `  diameter(view1.feature('Bore').internalFaces()).name('Bare');`,
+        `  diameter(front.feature('Bore').internalFaces()).name('Bare side');`,
+        `});`,
+      ].join('\n');
+      fs.writeFileSync(drawingFile, text().replace(/\}\);\n$/, `${bare}\n`));
+      await open(drawingFile);
+      const read = () => ['Picked', 'Picked centres', 'Picked side', 'Bare', 'Bare side'].map((name) => [name, row(name).status, row(name).dimension!.dangling, row(name).dimension!.value]);
+      expect(read()).toEqual([
+        ['Picked', 'ok', false, 12], ['Picked centres', 'ok', false, 35], ['Picked side', 'ok', false, 12], ['Bare', 'ok', false, 12], ['Bare side', 'ok', false, 12],
+      ]);
+
+      const through = fs.readFileSync(partFile(), 'utf8');
+      expect(through).toContain(`cut(-10).name('Bore');`);
+      fs.writeFileSync(partFile(), through.replace(`cut(-10).name('Bore');`, `cut(-4).name('Bore');`));
+      await open(drawingFile);
+      // The bucket is now the wall and a floor. Along the axis the floor is the wall's own circle; from the side it is a second thing, and the bucket alone names no one cylinder.
+      expect(read()).toEqual([
+        ['Picked', 'ok', false, 12], ['Picked centres', 'ok', false, 35], ['Picked side', 'ok', false, 12], ['Bare', 'ok', false, 12], ['Bare side', 'error', true, null],
+      ]);
+    });
+  });
+
   describe('a part whose features have no names', () => {
     const partFile = () => at('bracket.part.js');
 
@@ -530,7 +581,7 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
     it('says which feature a pick would name', async () => {
       const res = await post('/drawing/resolve-picks', { view: loc('Top'), picks: [pick('Top', circle(6))] });
       expect(res.body).toMatchObject({
-        references: [{ text: "feature('Cut 1').internalFaces()", feature: { name: 'Cut 1', named: false } }],
+        references: [{ text: "feature('Cut 1').internalFaces(face().cylinder())", feature: { name: 'Cut 1', named: false } }],
         dimension: { kind: 'diameter', value: 12 },
         wouldName: [{ filePath: partFile(), name: 'Cut 1' }],
       });
@@ -546,7 +597,7 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
       expect(answer.unnamed).toBeUndefined();
       expect(fs.readFileSync(partFile(), 'utf8')).toBe(before.replace(`  cut(-8);`, `  cut(-8).name('Cut 1');`));
       expect(history[partFile()]).toEqual([before]);
-      expect(body()[answer.line - 1]).toBe(`  diameter(view1.feature('Cut 1').internalFaces());`);
+      expect(body()[answer.line - 1]).toBe(`  diameter(view1.feature('Cut 1').internalFaces(face().cylinder()));`);
       expect(built(answer).dimension).toMatchObject({ kind: 'diameter', value: 12 });
       // The render that follows draws the part as its file now reads: the cut has a name of its own.
       expect((rendered.result as any[]).filter((candidate) => candidate.name === 'Cut 1').map((candidate) => candidate.hasCustomName)).toEqual([true]);

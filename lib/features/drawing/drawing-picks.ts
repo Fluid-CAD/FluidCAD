@@ -143,12 +143,29 @@ type Form = { source: ReferenceSource; text: string; tier: ReferenceTier; import
 /** A bucket of a feature that holds a shape as it stands in the finished part. */
 type BucketHit = { feature: SceneObject; named: PickedFeature; def: BucketDef; standing: (Face | Edge)[] };
 
-/** The stages a shape's forms are tried in: see {@link ReferenceTier}; a filter that bakes a measured number comes after an index. */
-const STAGES = ['bucket', 'bucket-filter', 'bucket-index', 'bucket-filter-baked', 'model-filter'] as const;
+/**
+ * The stages a shape's forms are tried in: see {@link ReferenceTier}; a
+ * filter that bakes a measured number comes after an index. `'bucket-round'`
+ * is first and only for something round read as round: the bucket kept to
+ * the shape's own class (`internalFaces(face().cylinder())`), because the
+ * bucket alone stops naming a through bore's wall the day the bore gets a
+ * floor.
+ */
+const STAGES = ['bucket-round', 'bucket', 'bucket-filter', 'bucket-index', 'bucket-filter-baked', 'model-filter'] as const;
 type Stage = typeof STAGES[number];
 
 /** How far a reference may be from what was clicked and still be it; unit: mm. */
 const SAME_CURVE_MM = 1e-3;
+/** The filters that say what a round shape is and bake no number, in the order they are tried. */
+const ROUND_CLASSES: { kind: 'face' | 'edge'; text: string; add: (builder: any) => unknown }[] = [
+  { kind: 'face', text: 'face().cylinder()', add: (builder) => builder.cylinder() },
+  { kind: 'face', text: 'face().cylinderCurve()', add: (builder) => builder.cylinderCurve() },
+  { kind: 'face', text: 'face().cone()', add: (builder) => builder.cone() },
+  { kind: 'face', text: 'face().torus()', add: (builder) => builder.torus() },
+  { kind: 'face', text: 'face().sphere()', add: (builder) => builder.sphere() },
+  { kind: 'edge', text: 'edge().circle()', add: (builder) => builder.circle() },
+  { kind: 'edge', text: 'edge().arc()', add: (builder) => builder.arc() },
+];
 /** How many places of a bucket an index is tried at. */
 const MOST_INDICES = 256;
 
@@ -161,7 +178,9 @@ const MOST_INDICES = 256;
  * for a diameter — and each shape in the forms a reference can take, most
  * durable first ({@link ReferenceTier}). Durability decides: a bucket
  * alone of a less preferred source is written before a filter of the
- * preferred one.
+ * preferred one. One exception: something round read as round is written
+ * with its class first (`internalFaces(face().cylinder())`), which outlasts
+ * the bucket alone when the feature comes to make other faces.
  *
  * Nothing is written that was not resolved: every form is built as a
  * {@link ViewReference}, resolved the way the annotation's build resolves
@@ -431,6 +450,9 @@ export class DrawingPicks {
     for (const group of this.ordered(candidates, reading)) {
       for (const stage of STAGES) {
         for (const candidate of group) {
+          if (stage === 'bucket-round' && !DrawingPicks.readRound(candidate, reading)) {
+            continue;
+          }
           for (const form of this.forms(candidate, stage)) {
             const found = this.anchored(pick, candidate, form, reading, truth);
             if (found) {
@@ -441,6 +463,13 @@ export class DrawingPicks {
       }
     }
     return null;
+  }
+
+  /** Whether `reading` takes the candidate for its roundness: a circle, a centre, or a curved face's outline — not a rim seen edge-on as a line. */
+  private static readRound(candidate: Candidate, reading: Reading): boolean {
+    return reading.mode === 'round'
+      || (reading.mode === 'point' && reading.snaps.includes('center'))
+      || (reading.mode === 'straight' && candidate.shape instanceof Face);
   }
 
   /** `form` as the answer, when what it is in the view is what `reading` asks for and what was clicked. */
@@ -587,6 +616,16 @@ export class DrawingPicks {
         imports: DrawingPicks.importsOf(text),
         feature: hit.named,
       });
+      if (stage === 'bucket-round') {
+        // The first class the shape is of, and only if the bucket kept to it names the shape alone.
+        const round = ROUND_CLASSES.filter((known) => known.kind === kind).find((known) => this.classed(known, shape, hit));
+        const filter = round ? this.classed(round, shape, hit) : null;
+        const written = round && filter ? form([filter], round.text, 'bucket-filter') : null;
+        if (written && this.names(written.source, shape)) {
+          forms.push(written);
+        }
+        continue;
+      }
       if (stage === 'bucket') {
         if (hit.standing.length === 1) {
           forms.push(form([], '', 'bucket'));
@@ -618,6 +657,17 @@ export class DrawingPicks {
       }
     }
     return forms;
+  }
+
+  /** The filter of a round class, or null when `shape` is not of it. */
+  private classed(round: typeof ROUND_CLASSES[number], shape: Face | Edge, hit: BucketHit): FilterBuilderBase<Shape> | null {
+    const builder = newBuilder(round.kind);
+    round.add(builder);
+    try {
+      return applyBucketFilters<Shape>([shape], [builder], hit.feature).length === 1 ? builder : null;
+    } catch {
+      return null;
+    }
   }
 
   private static importsOf(text: string): string[] {

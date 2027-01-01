@@ -75,7 +75,7 @@ A reference is looked up again each time the part is built. As long as it still 
 What a reference does not survive:
 
 - The feature it names is removed, or renamed by editing its `.name()` in the part's code.
-- The bucket comes to hold something else. `feature('Bore').internalFaces()` is one cylinder while the bore goes through; a bore that stops short has a floor as well, and the reference then names two faces. A filter keeps it to the cylinder: `internalFaces(face().cylinder())`.
+- The bucket comes to hold something else. `feature('Bore').internalFaces()` is one cylinder while the bore goes through; a bore that stops short has a floor as well, and the reference then names two faces. A filter keeps it to the cylinder: `internalFaces(face().cylinder())`. A pick of something round writes that filter for you.
 - The filter matches nothing any more, or the view no longer draws the geometry.
 
 ## Dangling

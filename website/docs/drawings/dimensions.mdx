@@ -83,7 +83,7 @@ Dragging a value pins it. A pinned dimension stays where you put it, and everyth
 
 Click a dimension on the sheet, or its row in the timeline, to open its properties, docked on the right. Each change is written at once.
 
-![The properties of a diameter: Name, View, Value, Decimals, Prefix, Suffix and Reset position](/img/docs/ui/drawing-annotation-properties.png)
+![The properties of a diameter: Name, View, Value, Decimals, Prefix, Suffix and Position](/img/docs/ui/drawing-annotation-properties.png)
 
 | Field | What it does |
 |---|---|
@@ -94,7 +94,7 @@ Click a dimension on the sheet, or its row in the timeline, to open its properti
 | **Supplementary angle** | An angle only: measure the angle beside the one that holds both lines |
 | **Decimals** | How many decimals the value is stated with. **Use default** goes back to the unit's own |
 | **Prefix**, **Suffix** | Text before and after the value, such as `2× ` and ` H7` |
-| **Reset position** | Takes the `.labelAt()` away: FluidCAD places the dimension again |
+| **Position** | Where the value is, and whether you or the sheet placed it. **Reset** takes the `.labelAt()` away: FluidCAD places the dimension again |
 
 ### Delete a dimension
 
@@ -182,7 +182,7 @@ A dimension with no `.labelAt()` is placed by FluidCAD, and placed again on ever
 
 - A pinned dimension never moves by itself. The value stays that far from what it measures when the part changes.
 - Everything placed automatically keeps clear of it.
-- Nothing moves it out of the way of a part that has grown, so a pinned dimension can end up across a view. Drag it to where it belongs, or use **Reset position** to have FluidCAD place it again.
+- Nothing moves it out of the way of a part that has grown, so a pinned dimension can end up across a view. Drag it to where it belongs, or use **Reset** under **Position** to have FluidCAD place it again.
 - Two pinned dimensions are not kept apart from each other.
 
 On a [crop](/docs/drawings/auxiliary-crop-break#cropped-views) or a [detail](/docs/drawings/detail-views), an unplaced dimension stands outside the boundary, and its extension lines start where the drawn edges end.

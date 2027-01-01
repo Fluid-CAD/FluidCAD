@@ -38,7 +38,7 @@ The parent shows no arrow and no letter for an auxiliary view, and the view has 
 
 ![The Auxiliary view tool: the ramp of the block picked in the front view, and a box below and to the left where the view lands](/img/docs/ui/drawing-auxiliary-place.png)
 
-Drag the view to slide it along the line to its parent. Its properties have **Folded about**, which names the edge, **Flip the direction it is seen in** and **Aligned with parent**, with the fields of a [view](/docs/drawings/views#view-properties).
+Drag the view to slide it along the line to its parent. Its properties have **Folded about**, which names the edge, **Flip direction** and **Aligned with parent**, with the fields of a [view](/docs/drawings/views#view-properties).
 
 ### In code
 
@@ -71,9 +71,9 @@ Any view can be cropped: a `view()`, a projected view, a section, a detail or an
 
 ![A crop being drawn on the auxiliary view of the block: the first corner picked and the rectangle following the pointer](/img/docs/ui/drawing-crop.png)
 
-The properties then show the crop's shape and size, **Crop again…** to draw it anew, **Remove crop**, and **Draw the boundary**. While the view is picked, the crop has handles on the sheet: drag a corner to resize it, or the shape to move it.
+Under **Crop**, the properties then show the crop's shape and size with a **✕** to remove it, **Redraw…** to draw it anew, and **Draw the boundary**. While the view is picked, the crop has handles on the sheet: drag a corner to resize it, or the shape to move it.
 
-![The cropped auxiliary view picked: handles at the corners of its crop, and its properties with Crop, Crop again, Remove crop and Draw the boundary](/img/docs/ui/drawing-crop-picked.png)
+![The cropped auxiliary view picked: handles at the corners of its crop, and its properties with the crop's size, Redraw, a remove button and Draw the boundary](/img/docs/ui/drawing-crop-picked.png)
 
 ### In code
 
@@ -110,14 +110,14 @@ A view's automatic centerline along a broken part runs across the gap. Turn the 
 
 ### With the mouse
 
-1. Pick the view and click **Add a break…** in its properties, or choose **Break** in its timeline row's menu.
+1. Pick the view and click **Add break…** in its properties, or choose **Break** in its timeline row's menu.
 2. Drag from where the strip to leave out starts to where it ends, or click the two. Press <kbd>Tab</kbd> first to shorten the view up the sheet instead of across it.
 
 ![A break being drawn on the shaft: the start of the strip picked, and a line at the pointer where it ends](/img/docs/ui/drawing-break.png)
 
-The properties list each break with its **gap** and a **✕** to remove it. While the view is picked, each break has handles on the sheet: drag one to move that side of the strip.
+Under **Breaks**, the properties list each one: the strip it leaves out, its **Gap** and a **✕** to remove it. While the view is picked, each break has handles on the sheet: drag one to move that side of the strip.
 
-![The broken shaft picked: handles on its break, and its properties with the break listed as Across, 60 to 240, its gap and a remove button](/img/docs/ui/drawing-break-picked.png)
+![The broken shaft picked: handles on its break, and its properties with the break listed as 60 to 240, its gap and a remove button](/img/docs/ui/drawing-break-picked.png)
 
 The Dimension tool picks through a break: click the two ends of the shaft and the value is the part's length.
 

@@ -54,7 +54,7 @@ An offset section follows a stepped line, so one view can pass through features 
 
 ![An offset section being placed: the bore and a hole of the flange picked, the stepped line between them, and a box under the plan view](/img/docs/ui/drawing-section-stepped.png)
 
-The tool makes a full or an offset section. A half section, an unfolded one and a section along one of the part's own section planes are made from it: change its **Kind**, or **From the part's section**, in its [properties](#change-a-section).
+The tool makes a full or an offset section. A half section, an unfolded one and a section along one of the part's own section planes are made from it: change its **Kind**, or **Placed by**, in its [properties](#change-a-section).
 
 The tool writes the statement with a letter and a name of its own, `.label('A').name('Section view 1')`, so the letter stays when you add or remove another section. The letter is the next one no section or detail of the drawing has.
 
@@ -66,22 +66,22 @@ A point of a section that the cut itself made, such as the end of a cut face, be
 
 Pick the section, on the sheet or in the timeline. Its cutting line gets handles on the parent and its properties open on the right.
 
-![An offset section picked: handles on the points of its cutting line in the plan view, and its properties with Letter, Cuts through, From the part's section, Kind, Cutting line and Flip](/img/docs/ui/drawing-section-picked.png)
+![An offset section picked: handles on the points of its cutting line in the plan view, and its properties with the name and letter, the scale, and the cutting line's points, kind and direction](/img/docs/ui/drawing-section-picked.png)
 
-- **Drag the section** to slide it along the line to its parent. Clear **Aligned with parent** to move it anywhere.
+- **Drag the section** to slide it along the line to its parent. Turn **Aligned with parent** off to move it anywhere.
 - **Drag a handle** of the cutting line to move that point. A filled handle is a point that follows the part; dragging it writes numbers instead.
 - **Drag the small mark** between two points off the line to add a point there.
 
 | Field | What it does |
 |---|---|
 | **Letter** | The section's letter. Empty: the next one no section or detail has |
-| **Cuts through** | What the line's points are: a feature the cut follows, or numbers. **Remove last** takes the last point off a line with several |
-| **From the part's section** | **No — a line of its own**, or one of the part's `section()` statements. Only the ones square to the parent are listed |
-| **Kind** | **Full**, **Half**, **Offset (stepped)** or **Unfolded (aligned)**. The list offers what the number of points allows. What each one draws is shown under [Half sections](#half-sections), [Offset sections](#offset-sections) and [Unfolded sections](#unfolded-sections) |
-| **The half that is cut** | A half section only: **Towards the line's end** or **Towards the line's start** |
-| **Cutting line** | **Upright** or **Level**, for a line through one point and for a stepped line |
-| **Flip the direction it is seen in** | Turns the arrows round. A section lined up with its parent moves to its other side |
-| **Hatch the cut faces** | Off: no hatch. On: **Angle (degrees)** and **Spacing (mm)** |
+| **Placed by** | Where the cut comes from: **Its own points**, or one of the part's `section()` statements. Only the ones square to the parent are listed, and the field is there when the part has one |
+| **Cuts through** | The line's points, one a row: a feature the cut follows, or numbers for a point placed by hand. The **✕** takes a point off a line with several |
+| **Kind** | **Full**, **Half**, **Offset** or **Unfolded**. The list offers what the number of points allows. What each one draws is shown under [Half sections](#half-sections), [Offset sections](#offset-sections) and [Unfolded sections](#unfolded-sections) |
+| **Half that is cut** | A half section only: **Towards the line's end** or **Towards the line's start** |
+| **Direction** | **Upright** or **Level**, for a line through one point and for a stepped line |
+| **Flip direction** | Turns the arrows round. A section lined up with its parent moves to its other side |
+| **Hatch** | Off: no hatch. On: **Angle (°)** and **Spacing (mm)** |
 | **Aligned with parent** | Off: the section can be placed anywhere |
 
 The other fields are a [view's](/docs/drawings/views#view-properties). **Hidden lines** is off for a section unless you turn it on.

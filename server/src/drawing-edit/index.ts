@@ -17,4 +17,12 @@ export {
   type ViewSideValue,
   type ViewTangentEdgesValue,
 } from './drawing-edit.ts';
+export {
+  AnnotationEdit,
+  type AnnotationCallee,
+  type AnnotationEditSpec,
+  type AnnotationInfo,
+  type AnnotationPropertyChanges,
+  type DimensionOrientationValue,
+} from './annotation-edit.ts';
 export { NewDrawing, type NewDrawingRequest, type NewDrawingViews } from './new-drawing.ts';

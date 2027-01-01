@@ -33,6 +33,7 @@ import { collectIdentifiers } from '../sketch-names.ts';
 import { resolveStatement } from '../apply-feature-edit/producers/bindings.ts';
 import { literalValueOf, renderString } from '../part-catalog/insert-edit.ts';
 import { ChainEdits } from './chain.ts';
+import { AnnotationEdit, type AnnotationEditSpec } from './annotation-edit.ts';
 
 /** The module a drawing file's statements are imported from. */
 export const DRAWING_MODULE = 'fluidcad/drawing';
@@ -57,6 +58,8 @@ export type ViewPropertyChanges = {
   scale?: [number, number] | null;
   hiddenLines?: boolean | null;
   tangentEdges?: ViewTangentEdgesValue | null;
+  /** Whether the view draws the centerlines and center marks of its model's cylinders by itself. */
+  centerlines?: boolean | null;
   /** Degrees counter-clockwise; a `view()` only. */
   rotate?: number | null;
   /** A row of the part's `configurations()`; `'Default'` is none. A `view()` only. */
@@ -107,7 +110,9 @@ export type DrawingEditSpec =
    */
   | { op: 'delete'; line: number; expectedText?: string }
   | { op: 'add-sheet'; size: SheetSizeValue; standard?: SheetStandardValue; orientation?: SheetOrientationValue; name?: string }
-  | { op: 'set-sheet'; line: number; size?: SheetSizeValue; standard?: SheetStandardValue; orientation?: SheetOrientationValue };
+  | { op: 'set-sheet'; line: number; size?: SheetSizeValue; standard?: SheetStandardValue; orientation?: SheetOrientationValue }
+  /** What is written about a view: a dimension, a centerline, a center mark or a note inserted, its values set, a reference of it written again. */
+  | AnnotationEditSpec;
 
 export type DrawingEditResult = {
   newCode: string;
@@ -135,7 +140,7 @@ export type DrawingDeleteAnalysis =
   | { ok: false; reason: string };
 
 /** A statement of a drawing file found by its line. */
-type Located = {
+export type Located = {
   /** The statement's outermost call: its whole chain. */
   call: TSNode;
   /** The call at the root of the chain: `view(…)`, `projectedView(…)`, `sheet(…)`. */
@@ -161,7 +166,7 @@ const ISO_FORMATS: readonly string[] = ['A0', 'A1', 'A2', 'A3', 'A4'];
 const AMERICAN_FORMATS: readonly string[] = ['A', 'B', 'C', 'D', 'E'];
 
 /** What a `view()` has for each chained option it does not set. */
-const VIEW_DEFAULTS = { scale: [1, 1], hiddenLines: true, tangentEdges: 'solid' } as const;
+const VIEW_DEFAULTS = { scale: [1, 1], hiddenLines: true, tangentEdges: 'solid', centerlines: true } as const;
 
 type Inherited = keyof typeof VIEW_DEFAULTS;
 
@@ -208,13 +213,13 @@ export class DrawingEdit extends StatementAnalysis {
     return DrawingEdit.number(value, 1);
   }
 
-  private static number(value: number, decimals: number): string {
+  static number(value: number, decimals: number): string {
     const scale = 10 ** decimals;
     const rounded = Math.round(value * scale) / scale;
     return String(Object.is(rounded, -0) ? 0 : rounded);
   }
 
-  private static point(at: [number, number]): string {
+  static point(at: [number, number]): string {
     return `${DrawingEdit.coordinate(at[0])}, ${DrawingEdit.coordinate(at[1])}`;
   }
 
@@ -268,6 +273,10 @@ export class DrawingEdit extends StatementAnalysis {
         return DrawingEdit.addSheet(code, tree, lines, spec);
       case 'set-sheet':
         return DrawingEdit.setSheet(code, tree, lines, spec);
+      case 'insert-annotation':
+      case 'annotation-properties':
+      case 'reattach-annotation':
+        return AnnotationEdit.apply(code, tree, lines, spec);
       default:
         return { newCode: code, error: `unknown drawing edit ${JSON.stringify((spec as { op?: unknown }).op)}` };
     }
@@ -293,7 +302,7 @@ export class DrawingEdit extends StatementAnalysis {
     return null;
   }
 
-  private static locate(tree: TSTree, lines: string[], line: number): Located | null {
+  static locate(tree: TSTree, lines: string[], line: number): Located | null {
     if (!Number.isInteger(line) || line < 1) {
       return null;
     }
@@ -307,7 +316,7 @@ export class DrawingEdit extends StatementAnalysis {
   }
 
   /** The view statement at `line`, or the reason there is none. */
-  private static locateView(tree: TSTree, lines: string[], line: number): Located | { error: string } {
+  static locateView(tree: TSTree, lines: string[], line: number): Located | { error: string } {
     const located = DrawingEdit.locate(tree, lines, line);
     if (!located || (located.callee !== 'view' && located.callee !== 'projectedView')) {
       return { error: `line ${line} is not a view() or projectedView() statement — the code changed since the drawing was rendered` };
@@ -315,7 +324,7 @@ export class DrawingEdit extends StatementAnalysis {
     return located;
   }
 
-  private static locateSheet(tree: TSTree, lines: string[], line: number): Located | { error: string } {
+  static locateSheet(tree: TSTree, lines: string[], line: number): Located | { error: string } {
     const located = DrawingEdit.locate(tree, lines, line);
     if (!located || located.callee !== 'sheet') {
       return { error: `line ${line} is not a sheet() statement — the code changed since the drawing was rendered` };
@@ -323,12 +332,12 @@ export class DrawingEdit extends StatementAnalysis {
     return located;
   }
 
-  private static argsOf(call: TSNode): TSNode[] {
+  static argsOf(call: TSNode): TSNode[] {
     return (getArgumentsNode(call)?.namedChildren ?? []).filter((arg) => arg.type !== 'comment');
   }
 
   /** The statements of `sheet`'s block that belong to it: those after it, up to the next `sheet()`. */
-  private static sheetStatements(sheet: Located): TSNode[] {
+  static sheetStatements(sheet: Located): TSNode[] {
     const siblings = (sheet.statement.parent?.namedChildren ?? []).filter((node) => node.type !== 'comment');
     const from = siblings.findIndex((node) => node.startIndex === sheet.statement.startIndex);
     const own: TSNode[] = [];
@@ -342,7 +351,7 @@ export class DrawingEdit extends StatementAnalysis {
   }
 
   /** The root callee of the first call a statement evaluates: `view`, `projectedView`, `sheet`, or anything else. */
-  private static statementCallee(statement: TSNode): string | null {
+  static statementCallee(statement: TSNode): string | null {
     for (const call of DrawingEdit.evaluatedCalls(statement)) {
       const callee = chainRootCallee(call);
       if (callee !== null) {
@@ -372,13 +381,13 @@ export class DrawingEdit extends StatementAnalysis {
   }
 
   /** The offset of the end of the line `node` ends on: past a comment that follows it there. */
-  private static lineEnd(code: string, node: TSNode): number {
+  static lineEnd(code: string, node: TSNode): number {
     const lineBreak = code.indexOf('\n', node.endIndex);
     const end = lineBreak < 0 ? code.length : lineBreak;
     return end > 0 && code[end - 1] === '\r' ? end - 1 : end;
   }
 
-  private static lineBreakOf(code: string): string {
+  static lineBreakOf(code: string): string {
     return code.includes('\r\n') ? '\r\n' : '\n';
   }
 
@@ -405,7 +414,7 @@ export class DrawingEdit extends StatementAnalysis {
   }
 
   /** Whether the chain on `call` (`view(…).at(…).name(…)`) calls `method`. */
-  private static chainCalls(call: TSNode, method: string): boolean {
+  static chainCalls(call: TSNode, method: string): boolean {
     for (let node = call; ;) {
       const member = node.parent;
       const outer = member?.parent;
@@ -420,7 +429,7 @@ export class DrawingEdit extends StatementAnalysis {
     }
   }
 
-  private static nameChain(name: string): string {
+  static nameChain(name: string): string {
     return `.name(${renderString(name.replace(/\s+/g, ' ').trim())})`;
   }
 
@@ -517,6 +526,15 @@ export class DrawingEdit extends StatementAnalysis {
         return fail("tangentEdges is 'solid', 'phantom' or 'hidden'");
       } else {
         inherit('tangentEdges', set.tangentEdges, renderString(set.tangentEdges));
+      }
+    }
+    if (set.centerlines !== undefined) {
+      if (set.centerlines === null) {
+        chain.remove('centerlines');
+      } else if (typeof set.centerlines !== 'boolean') {
+        return fail('centerlines is true or false');
+      } else {
+        inherit('centerlines', set.centerlines, String(set.centerlines));
       }
     }
     if (set.rotate !== undefined) {
@@ -629,7 +647,7 @@ export class DrawingEdit extends StatementAnalysis {
     if (method === 'scale') {
       return values.length === 2 && values.every((value) => typeof value === 'number') ? values : UNKNOWN;
     }
-    if (method === 'hiddenLines') {
+    if (method === 'hiddenLines' || method === 'centerlines') {
       return values.length === 0 ? true : typeof values[0] === 'boolean' ? values[0] : UNKNOWN;
     }
     return typeof values[0] === 'string' ? values[0] : UNKNOWN;
@@ -786,12 +804,12 @@ export class DrawingEdit extends StatementAnalysis {
   }
 
   /** A statement as a child of the block it runs in: an `export` around a declaration counts as the statement. */
-  private static blockStatementOf(statement: TSNode): TSNode {
+  static blockStatementOf(statement: TSNode): TSNode {
     return statement.parent?.type === 'export_statement' ? statement.parent : statement;
   }
 
   /** `node`, or the ancestor of it, that is a child of `block`; null when it is not inside. */
-  private static childOf(block: TSNode | null, node: TSNode): TSNode | null {
+  static childOf(block: TSNode | null, node: TSNode): TSNode | null {
     if (!block) {
       return null;
     }
@@ -818,7 +836,7 @@ export class DrawingEdit extends StatementAnalysis {
    * `top`), else `view1`, `view2`, … — the first no identifier of the file
    * has.
    */
-  private static variableFor(tree: TSTree, view: Located): string {
+  static variableFor(tree: TSTree, view: Located): string {
     const used = collectIdentifiers(tree);
     if (view.callee === 'view') {
       const orientation = DrawingEdit.argsOf(view.root)[1];
@@ -870,7 +888,7 @@ export class DrawingEdit extends StatementAnalysis {
    * sheet, or an annotation — a statement `fluidcad/drawing` gives that is
    * none of those, whichever it is. Null for anything else.
    */
-  private static rowKindOf(tree: TSTree, callee: string | null): DrawingRowStatementKind | null {
+  static rowKindOf(tree: TSTree, callee: string | null): DrawingRowStatementKind | null {
     if (callee === 'view' || callee === 'sheet') {
       return callee;
     }

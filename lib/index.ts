@@ -244,6 +244,10 @@ export type { DimensionKind, DimensionOrientation, DimensionProperties } from '.
 export type { CenterlineProperties } from './features/drawing/centerline.js';
 export type { NoteProperties } from './features/drawing/note.js';
 export { AnnotationGhosts } from './features/drawing/annotation-ghosts.js';
+export { DrawingPicks } from './features/drawing/drawing-picks.js';
+export type { DrawingPick, DrawingPickPurpose, DrawingPickSource, DrawingPicksRequest, DrawingPicksResult, PickedFeature, PickedReference, ReferenceTier } from './features/drawing/drawing-picks.js';
+export { DimensionInference } from './drafting/dimension-inference.js';
+export type { InferenceAnchor, InferencePoint, InferredDimension, InferredOrientation, WantedDimension } from './drafting/dimension-inference.js';
 export { ViewCache } from './features/drawing/view-cache.js';
 export type { ViewCacheLimits, ViewCacheStats } from './features/drawing/view-cache.js';
 export { DxfWriter, Sheets, SvgWriter } from './io/drawing/index.js';

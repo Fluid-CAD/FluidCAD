@@ -3,7 +3,7 @@
 import { basename, dirname, join, relative } from 'path';
 import { platform } from '../../../lib/dist/platform/index.js';
 import { isAssemblyDefinition, isPartDefinition, type LoadModuleOptions, type SceneHost } from '../host/scene-host.ts';
-import type { DrawingRender, SceneOptions, SheetWriteOptions } from '../../../lib/dist/index.js';
+import type { DrawingPicksRequest, DrawingPicksResult, DrawingRender, SceneOptions, SheetWriteOptions } from '../../../lib/dist/index.js';
 import { Bytes } from '../bytes.ts';
 import { normalizePath } from '../normalize-path.ts';
 import { detectKind, type FluidScriptKind } from '../file-kind.ts';
@@ -1884,6 +1884,27 @@ export class FluidCadServer {
       return this.drawingOf(scene);
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * Picks in a view of the drawing on screen as the references an
+   * annotation is written with, and the dimension they make (the engine's
+   * `DrawingPicks`): resolved against the last render, reading only.
+   */
+  resolveDrawingPicks(request: DrawingPicksRequest): DrawingPicksResult {
+    const scene = this.previousScenes.get(this.currentFileName);
+    const manager = this.sceneManager;
+    if (!scene || !manager) {
+      return { ok: false, reason: 'No rendered drawing — open and render a drawing first.' };
+    }
+    if (typeof manager.resolveDrawingPicks !== 'function') {
+      return { ok: false, reason: "This project's engine predates drawing annotations; update its fluidcad install." };
+    }
+    try {
+      return manager.resolveDrawingPicks(scene, request);
+    } catch (error) {
+      return { ok: false, reason: (error as Error)?.message ?? String(error) };
     }
   }
 

@@ -246,12 +246,39 @@ export class ViewReferences {
   }
 
   /**
+   * The name a drawing references `feature` of `part` by: the one its
+   * statement gives it with `.name()` (`named`), else its numbered label in
+   * the part's timeline. Null for a row with neither, and for one that is
+   * no feature of the part. The name is not checked to be the feature's
+   * alone: {@link featureNamed} refuses one several rows share.
+   */
+  static nameOf(scene: Scene, part: Part, feature: SceneObject): { name: string; named: boolean } | null {
+    if (feature === part || feature instanceof Exposed || !ViewReferences.membersOf(part).includes(feature)) {
+      return null;
+    }
+    if (feature.hasCustomName()) {
+      return { name: feature.getName(), named: true };
+    }
+    const label = ViewReferences.labels(scene, part).get(feature);
+    return label === undefined ? null : { name: label, named: false };
+  }
+
+  /**
    * The rows whose numbered label is `name`, numbered as the part's own
-   * file numbers them: over the rows of that file, one variant of each of
+   * file numbers them.
+   */
+  private static labelled(scene: Scene, part: Part, name: string): SceneObject[] {
+    const labels = ViewReferences.labels(scene, part);
+    return [...labels.keys()].filter((object) => labels.get(object) === name);
+  }
+
+  /**
+   * The numbered label of each row of the part's file, as that file
+   * numbers them: over the rows of that file, one variant of each of
    * its parts — the view's own for the part it draws, so that a view of
    * another configuration finds "Extrude 2" in the variant it shows.
    */
-  private static labelled(scene: Scene, part: Part, name: string): SceneObject[] {
+  private static labels(scene: Scene, part: Part): Map<SceneObject, string> {
     const partOf = (object: SceneObject): Part | null => {
       let top: Part | null = null;
       for (let current: SceneObject | null = object; current; current = current.getParent()) {
@@ -281,7 +308,14 @@ export class ViewReferences {
         rows.push(object);
       }
     }
-    const labels = DefaultNames.labelsFor(rows);
-    return rows.filter((object) => labels.get(object) === name);
+    const all = DefaultNames.labelsFor(rows);
+    const labels = new Map<SceneObject, string>();
+    for (const object of rows) {
+      const label = all.get(object);
+      if (label !== undefined) {
+        labels.set(object, label);
+      }
+    }
+    return labels;
   }
 }

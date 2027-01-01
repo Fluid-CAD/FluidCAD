@@ -4,6 +4,8 @@ import type {
   AssemblyExportOutcome,
   AssemblyExportPose,
   AssemblySolution,
+  DrawingPicksRequest,
+  DrawingPicksResult,
   DrawingRender,
   ExportOptions,
   ExportResult,
@@ -68,6 +70,9 @@ export type SceneManager = {
   // as an SVG page, by its place among the drawing's sheets; null for a
   // scene that is no drawing's, and a sheet it does not have.
   writeDrawingSheet?(scene: any, sheet: number, options?: SheetWriteOptions): string | null;
+  // Optional: may predate annotations. Picks in a view as the references an
+  // annotation is written with, and the dimension they make.
+  resolveDrawingPicks?(scene: any, request: DrawingPicksRequest): DrawingPicksResult;
   // Optional: may predate drawings. Let go of the projected views kept
   // across renders — a recompute from scratch.
   clearDrawingViews?(): void;

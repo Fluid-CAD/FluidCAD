@@ -5,6 +5,7 @@ import { SceneCompare, type SceneCompareOptions } from "./rendering/scene-compar
 import { AssemblyCompare } from "./rendering/assembly-compare.js";
 import { DrawingScene, type DrawingRender } from "./rendering/drawing-scene.js";
 import { DrawingCompare } from "./rendering/drawing-compare.js";
+import { DrawingPicks, type DrawingPicksRequest, type DrawingPicksResult } from "./features/drawing/drawing-picks.js";
 import { ViewCache, type ViewCacheStats } from "./features/drawing/view-cache.js";
 import { DxfWriter, SvgWriter, type SheetWriteOptions } from "./io/drawing/index.js";
 import { resolveMaterial } from "./common/materials.js";
@@ -299,6 +300,18 @@ class SceneManager {
     return scene.getDrawing({
       material: id => (Object.hasOwn(this.providerMaterials, id) ? this.providerMaterials[id] : undefined) ?? resolveMaterial(id),
     });
+  }
+
+  /**
+   * Picks in a view of a rendered drawing scene as the references an
+   * annotation is written with, and the dimension they make — see
+   * {@link DrawingPicks}. Only reads: nothing of the part is selected.
+   */
+  resolveDrawingPicks(scene: Scene, request: DrawingPicksRequest): DrawingPicksResult {
+    if (!(scene instanceof DrawingScene)) {
+      return { ok: false, reason: 'The scene is no drawing: a pick is resolved in a view of a *.drawing.js file.' };
+    }
+    return DrawingPicks.resolve(scene, request);
   }
 
   /**

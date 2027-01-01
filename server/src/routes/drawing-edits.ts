@@ -21,6 +21,7 @@ import {
   type SheetSizeValue,
   type ViewPropertyChanges,
 } from '../drawing-edit/index.ts';
+import { addAnnotationRoutes } from './drawing-annotations.ts';
 
 export interface DrawingEditsRouterDeps {
   fluidCadServer: FluidCadServer;
@@ -223,31 +224,44 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
   };
 
   /**
-   * Dry-run `edit` against the server's copy of the file for the line the
-   * statement ends up on (and an early refusal), then dispatch it.
+   * Dry-run `edit` against the server's copy of the file: the line the
+   * statement ends up on (absent when the file is not the one on screen),
+   * or null once the edit's refusal is answered.
    */
+  const dryRun = async (res: RouteResponse, filePath: string, edit: DrawingEditSpec): Promise<{ line?: number } | null> => {
+    const code = isCurrent(filePath) ? fluidCadServer.getCurrentCode() : null;
+    if (code === null) {
+      return {};
+    }
+    const dry = await DrawingEdit.apply(code, edit);
+    if (dry.error) {
+      res.status(422).json({ success: false, reason: dry.error });
+      return null;
+    }
+    return dry.line !== undefined ? { line: dry.line } : {};
+  };
+
+  /** Dry-run `edit` for the line its statement ends up on (and an early refusal), then dispatch it. */
   const send = async (
     res: RouteResponse,
     filePath: string,
     edit: DrawingEditSpec,
     options: Parameters<FeatureEditDispatcher['dispatch']>[3] = {},
   ): Promise<void> => {
-    let line: number | undefined;
-    const code = isCurrent(filePath) ? fluidCadServer.getCurrentCode() : null;
-    if (code !== null) {
-      const dry = await DrawingEdit.apply(code, edit);
-      if (dry.error) {
-        res.status(422).json({ success: false, reason: dry.error });
-        return;
-      }
-      line = dry.line;
+    const dry = await dryRun(res, filePath, edit);
+    if (dry) {
+      await dispatcher.dispatch(res, DrawingEdits.spec(filePath, edit), { success: true, filePath, ...dry }, options);
     }
-    await dispatcher.dispatch(res, DrawingEdits.spec(filePath, edit), {
-      success: true,
-      filePath,
-      ...(line !== undefined ? { line } : {}),
-    }, options);
   };
+
+  addAnnotationRoutes(router, {
+    fluidCadServer,
+    dispatcher,
+    location: DrawingEdits.location,
+    refused,
+    dryRun,
+    dispatch: (res, filePath, edit, answer) => dispatcher.dispatch(res, DrawingEdits.spec(filePath, edit), { success: true, filePath, ...answer }),
+  });
 
   // Drag a view: `.at(x, y)`, tenths of a millimetre. A projected view lined
   // up with its parent moves along the line between the two only; the other
@@ -300,13 +314,13 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
     const location = DrawingEdits.location(req.body?.sourceLocation);
     const set = req.body?.set;
     if (!location || !set || typeof set !== 'object' || Array.isArray(set)) {
-      res.status(400).json({ error: 'Invalid request body: { sourceLocation: { filePath, line }, set: { scale?, hiddenLines?, tangentEdges?, rotate?, configuration?, orientation?, side? } }' });
+      res.status(400).json({ error: 'Invalid request body: { sourceLocation: { filePath, line }, set: { scale?, hiddenLines?, tangentEdges?, centerlines?, rotate?, configuration?, orientation?, side? } }' });
       return;
     }
     if (refused(res, location.filePath)) {
       return;
     }
-    const known: (keyof ViewPropertyChanges)[] = ['scale', 'hiddenLines', 'tangentEdges', 'rotate', 'configuration', 'orientation', 'side'];
+    const known: (keyof ViewPropertyChanges)[] = ['scale', 'hiddenLines', 'tangentEdges', 'centerlines', 'rotate', 'configuration', 'orientation', 'side'];
     const changes: Record<string, unknown> = {};
     for (const key of known) {
       if (set[key] !== undefined) {

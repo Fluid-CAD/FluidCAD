@@ -407,6 +407,45 @@ describe("angle()", () => {
     expect(named(drawing, "To an axis").dimension!.value).toBeCloseTo(45, 9);
   });
 
+  it("measures the sector beside that one with .supplement(), whichever order its lines are written in", async () => {
+    const drawing = await sessionOf([
+      "const ramp = front.faces(face().planar().facing([1, 0, 1], 10));",
+      "const ledge = front.feature('Body').sideFaces(face().onPlane('xy', 12));",
+      "angle(ledge, ramp).supplement().labelAt(20, 0).name('Ramp');",
+      "angle(ramp, ledge).supplement().labelAt(-20, 0).name('Across the corner');",
+      "angle(ramp, ledge).supplement().name('Unplaced');",
+      "angle(ledge, ramp).name('Between');",
+    ].join("\n")).render();
+    const [front] = drawing.drawing.sheets[0].views;
+    const corner = onPaper(front, [58, 0, 12]);
+
+    const ramp = named(drawing, "Ramp");
+    expect(ramp.dimension).toMatchObject({ kind: "angle", supplement: true, text: "45°", dangling: false });
+    expect(ramp.dimension!.value).toBeCloseTo(45, 9);
+    expect(named(drawing, "Between").dimension).toMatchObject({ supplement: false, text: "135°" });
+    // On from the ramp, up and to the left, to the base's top carried through the corner: the 45° under the ramp.
+    const frame = ramp.dimension!.frame as { at: [number, number]; startAngle: number; sweep: number };
+    expect(round(frame.at)).toEqual(round([corner.x, corner.y]));
+    expect(frame.startAngle).toBeCloseTo((135 * Math.PI) / 180, 9);
+    expect(frame.sweep).toBeCloseTo(Math.PI / 4, 9);
+    const drawn = drawnBy(drawing, ramp);
+    expect(drawn.arcs).toHaveLength(1);
+    expect(round([drawn.arcs[0].start, drawn.arcs[0].end - drawn.arcs[0].start])).toEqual(round([(135 * Math.PI) / 180, Math.PI / 4]));
+    // The base's top does not reach left of the corner: it is carried out to the arc by an extension line.
+    expect(drawn.lines).toHaveLength(1);
+    expect(onALine(drawn.lines, { x: corner.x - 20, y: corner.y })).toBe(true);
+
+    // The same statement with its lines the other way round is the same sector; its value put across the corner has the arc drawn there.
+    const across = named(drawing, "Across the corner");
+    const same = across.dimension!.frame as typeof frame;
+    expect(round([...same.at, same.startAngle, same.sweep])).toEqual(round([...frame.at, frame.startAngle, frame.sweep]));
+    const opposite = drawnBy(drawing, across);
+    expect(opposite.arcs).toHaveLength(1);
+    expect(round([opposite.arcs[0].start, opposite.arcs[0].end - opposite.arcs[0].start])).toEqual(round([(315 * Math.PI) / 180, Math.PI / 4]));
+    expect(opposite.texts[0].at.y).toBeLessThan(corner.y);
+    expect(named(drawing, "Unplaced").dimension).toMatchObject({ supplement: true, text: "45°", own: { labelAt: false } });
+  });
+
   it("dangles on two parallel lines and on a point, and refuses a statement written wrong", async () => {
     const drawing = await sessionOf([
       "angle(front.feature('Body').sideFaces(face().onPlane('xy')), front.feature('Body').sideFaces(face().onPlane('xy', 12))).name('Parallel');",

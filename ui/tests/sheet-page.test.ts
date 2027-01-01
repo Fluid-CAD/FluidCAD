@@ -103,6 +103,25 @@ describe('SheetPage', () => {
     expect(SheetPage.content(sheet(), { svg: written }).markup).toContain('<g data-ref="sheet-annotations"></g>');
   });
 
+  it('a dangling annotation\'s last good drawing is drawn in its place, and takes the pointer for its row', () => {
+    const ghost = [
+      { kind: 'curve' as const, layer: 'dimensions', width: 'narrow' as const, curve: { kind: 'line' as const, a: { x: 70, y: 199 }, b: { x: 150, y: 199 } } },
+      { kind: 'fill' as const, layer: 'dimensions', outline: [{ x: 70, y: 199 }, { x: 73, y: 199.4 }, { x: 73, y: 198.6 }] },
+      { kind: 'text' as const, layer: 'dimensions', text: '80', at: { x: 110, y: 200 }, height: 3.58, align: 'center' as const, valign: 'baseline' as const },
+    ];
+    const content = SheetPage.content(sheet(), { svg: '<svg viewBox="0 0 420 297"></svg>' }, ['d"3'], [{ id: 'd"3', entities: ghost }]);
+    const drawn = /<g data-ref="sheet-ghosts">(.*?)<\/g>/.exec(content.markup)![1];
+    const own = 'class="sheet-annotation-ghost" data-region="annotation" data-id="d&quot;3" vector-effect="non-scaling-stroke"';
+    expect(drawn).toBe(
+      `<path data-shape="line" d="M 70 98 L 150 98" ${own}/>`
+      + `<path data-shape="fill" d="M 70 98 L 73 97.6 L 73 98.4 Z" ${own}/>`
+      + `<text data-shape="text" x="110" y="97" font-size="5" text-anchor="middle" ${own}>80</text>`,
+    );
+    // Over the views' frames, as the shapes of a sound annotation are; with none, the group is empty.
+    expect(content.markup.indexOf('data-ref="sheet-ghosts"')).toBeGreaterThan(content.markup.indexOf('data-ref="sheet-views"'));
+    expect(SheetPage.content(sheet(), undefined).markup).toContain('<g data-ref="sheet-ghosts"></g>');
+  });
+
   it('a sheet that could not be written is empty paper, and says why', () => {
     const failed = SheetPage.content(sheet(), { error: 'Cannot write B-spline to SVG: no poles' });
     expect(failed.error).toBe('Cannot write B-spline to SVG: no poles');

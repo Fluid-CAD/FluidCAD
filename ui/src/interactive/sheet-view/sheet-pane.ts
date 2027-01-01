@@ -1,8 +1,12 @@
 import { DrawingView, type DrawingDragSession, type DrawingPadding, type DrawingRegion, type DrawingViewState } from '../flat-view/drawing-view';
 import { MM_PER_UNIT } from '../../../../lib/units/units';
+import type { DimensionStyle } from '../../../../lib/dist/io/drawing/sheet-style';
 import type { DrawingPage, DrawingRow, Sheet } from './drawing-payload';
 import { AnnotationRows } from './annotation-rows';
+import { SheetLabels, type OverlayShape } from './sheet-labels';
+import { SheetOverlay } from './sheet-overlay';
 import { SheetPage, type SheetPageContent } from './sheet-page';
+import { SheetPicking, type SheetHit } from './sheet-picking';
 import { ViewDrag, ViewGhost, type GhostPlacement, type PaperDelta, type PaperPoint, type SnapGuide, type ViewSide } from './view-drag';
 
 /** A sheet for the pane to show. */
@@ -58,12 +62,43 @@ export type SheetPaneEvents = {
   onProject?: (parentId: string, side: ViewSide, at: [number, number]) => void;
   /** Escape with a tool armed. */
   onToolCancel?: () => void;
+  /**
+   * The pick tool ({@link SheetPane.armPick}): the pointer moved, over the
+   * curve of a view `hit` tells of or over none. `snap` is false while Alt,
+   * Ctrl or Cmd is held: what is placed then lands on no whole millimetre.
+   */
+  onPickMove?: (hit: SheetHit | null, cursor: PaperPoint, options: { snap: boolean }) => void;
+  /** The pick tool's click: on a curve of a view, or on none. */
+  onPickClick?: (hit: SheetHit | null, cursor: PaperPoint, options: { snap: boolean; clientX: number; clientY: number }) => void;
+  /** Tab with the pick tool armed: the tool's other choice, where it has one. */
+  onToolNext?: () => void;
+  /**
+   * A dimension's value was dropped at a new place: its row's id and the
+   * placement, in the dimension's own frame (`.labelAt(u, v)`). The pane
+   * keeps drawing it there until the next render, or {@link SheetPane.resetPreview}.
+   */
+  onLabelMove?: (rowId: string, labelAt: [number, number]) => void;
+  /** A note was dropped at a new place: where its first line starts now, paper millimetres. */
+  onNoteMove?: (rowId: string, at: [number, number]) => void;
 };
 
 /** The tool that has the pane's clicks. */
 type SheetTool =
   | { kind: 'insert'; spec: InsertGhostSpec }
-  | { kind: 'projected'; parentId: string | null; box?: ModelBox };
+  | { kind: 'projected'; parentId: string | null; box?: ModelBox }
+  | PickTool;
+
+/** A tool that picks the curves of views: what is under the pointer, what was picked, and what the tool draws of what it is making. */
+type PickTool = {
+  kind: 'pick';
+  snaps: boolean;
+  hint: string;
+  hovered: SheetHit | null;
+  /** The curve last pointed at: its centre stays a point to pick once the pointer has left its rim. */
+  last: SheetHit | null;
+  picked: SheetHit[];
+  preview: OverlayShape[];
+};
 
 /** A model's box about its origin, in the model's unit. */
 export type ModelBox = { min: [number, number, number]; max: [number, number, number] };
@@ -78,18 +113,34 @@ const FINEST_MM_PER_PX = 0.01;
 const SMALLEST_FRACTION = 0.1;
 /** How near, in pixels, a dragged view's origin comes to another's level or upright line to be held on it. */
 const SNAP_PX = 6;
+/** How near, in pixels, the pointer comes to a curve of a view to be on it. */
+const PICK_PX = 7;
+/** How near, in pixels, it comes to a point of that curve to be on the point: nearer, or the middle of a short line is all of it. */
+const SNAP_POINT_PX = 5;
+/** The radius of the mark on a point of a curve, in pixels. */
+const SNAP_MARK_PX = 4.5;
 /** How long the arrow keys are waited on before the nudges so far are written as one move, in milliseconds. */
 const NUDGE_WAIT_MS = 400;
 const SVG_NS = 'http://www.w3.org/2000/svg';
+/**
+ * What a dimension carried by the cursor is drawn with on a sheet that came
+ * without a style: sizes near any standard's, for a sheet no engine of this
+ * version sends.
+ */
+const UNSTYLED: DimensionStyle = {
+  textHeight: 3.5, arrowLength: 3, arrowWidth: 0.8, extensionGap: 1, extensionOvershoot: 2, textGap: 1, offset: 10, spacing: 8,
+  text: 'aligned', decimalSeparator: '.', centerlineOvershoot: 3, centerMarkSize: 1.5, leaderLanding: 4,
+};
 
 /**
  * The sheet pane: one sheet of a drawing on a neutral ground, to look at
  * and to pick its views in. Pan by dragging, zoom with the wheel or two
  * fingers, fit; the view under the pointer lights, and a click selects it.
- * So does an annotation — a dimension's lines and value — which is pointed
- * at, selected and deleted as a view is, and is neither dragged nor nudged:
- * it stands where its view and its statement put it, and moves with its
- * view while that is dragged.
+ * So does an annotation — a dimension's lines and value, a note — which is
+ * pointed at, selected and deleted as a view is, and moves with its view
+ * while that is dragged. A dimension is dragged by its value, which moves
+ * in the dimension's own frame ({@link SheetPaneEvents.onLabelMove}), and a
+ * note by its text ({@link SheetPaneEvents.onNoteMove}); neither is nudged.
  *
  * What is drawn is the page an export writes ({@link SheetPage}), on white
  * paper with black lines in either theme, as it prints. The pan and zoom of
@@ -109,6 +160,14 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  * the keys rest. A tool ({@link armInsert}, {@link armProjected}) takes the
  * clicks meanwhile and draws the view to be as a ghost under the pointer.
  *
+ * The pick tool ({@link armPick}) goes below the views: the curve of a view
+ * under the pointer lights, with the points of it a pick can be of — the
+ * ends and the middle of a line, the centre of a circle — and a click tells
+ * whoever armed it ({@link SheetPaneEvents.onPickClick}), who says what is
+ * picked ({@link setPicked}) and what to draw of the annotation being made
+ * ({@link setPreview}). What is under the pointer is worked out from the
+ * sheet's display list ({@link SheetPicking}), not hit-tested on the page.
+ *
  * Pure DOM in the element it is given, which is to be positioned and to
  * clip.
  *
@@ -126,6 +185,8 @@ export class SheetPane {
    * drawn wider than its true width, 0 or more.
    */
   static readonly THIN_VARIABLE = '--sheet-thin';
+  /** Set on the pane: the millimetres of paper a pixel of the screen shows, for what is drawn some pixels wide at any zoom. */
+  static readonly PIXEL_VARIABLE = '--sheet-px';
 
   private readonly drawing: DrawingView;
   private readonly notice: HTMLElement;
@@ -143,9 +204,11 @@ export class SheetPane {
   private nextClearRight = 0;
   private sheet: SheetPaneSheet | null = null;
   private readonly overlay: SVGGElement;
+  /** What a tool or a drag draws of an annotation that is not the page's yet, and the marks on the points of a curve. */
+  private readonly previewLayer: SVGGElement;
   private readonly hint: HTMLElement;
   private tool: SheetTool | null = null;
-  /** The drag of a view under way. */
+  /** The drag of a view, a dimension's value or a note under way. */
   private dragging: { id: string; session: DrawingDragSession } | null = null;
   /** The arrow keys' moves of the selected view not written yet. */
   private nudge: { id: string; delta: PaperDelta; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -164,7 +227,7 @@ export class SheetPane {
       limits: { finest: FINEST_MM_PER_PX, smallest: SMALLEST_FRACTION },
       onHover: region => this.hover(SheetPane.rowOf(region)),
       onClick: (region, event) => this.click(region, event),
-      onDragStart: (region, _event, press) => this.beginDrag(SheetPane.viewOf(region), press),
+      onDragStart: (region, _event, press) => (region.kind === 'annotation' ? this.beginLabelDrag(region.key, press) : this.beginDrag(SheetPane.viewOf(region), press)),
     });
     // The paper is its own colours whatever the theme's text colour is.
     this.drawing.svg.classList.remove('text-base-content');
@@ -173,6 +236,10 @@ export class SheetPane {
     this.overlay.setAttribute('data-ref', 'sheet-overlay');
     this.overlay.setAttribute('pointer-events', 'none');
     this.drawing.svg.appendChild(this.overlay);
+    this.previewLayer = document.createElementNS(SVG_NS, 'g');
+    this.previewLayer.setAttribute('data-ref', 'sheet-preview');
+    this.previewLayer.setAttribute('pointer-events', 'none');
+    this.drawing.svg.appendChild(this.previewLayer);
     // The keys are the pane's while it has the focus, which a press on it gives.
     host.tabIndex = 0;
     host.classList.add('outline-none');
@@ -181,6 +248,11 @@ export class SheetPane {
     this.drawing.svg.addEventListener('pointerleave', () => {
       if (this.tool) {
         this.overlay.replaceChildren();
+      }
+      if (this.tool?.kind === 'pick' && this.tool.hovered) {
+        this.tool.hovered = null;
+        this.markPicks();
+        this.drawPreview();
       }
     });
     host.addEventListener('keydown', event => this.onKey(event));
@@ -196,7 +268,15 @@ export class SheetPane {
     this.flushNudge();
     this.drawing.cancelDrag();
     this.overlay.replaceChildren();
+    this.previewLayer.replaceChildren();
     this.sheet = sheet;
+    if (this.tool?.kind === 'pick') {
+      // The curves are another render's: what was pointed at and picked names none of them.
+      this.tool.hovered = null;
+      this.tool.last = null;
+      this.tool.picked = [];
+      this.tool.preview = [];
+    }
     if (this.tool?.kind === 'projected' && this.tool.parentId !== null && !sheet?.sheet.views.some(view => view.id === (this.tool as { parentId: string }).parentId)) {
       // The view projected from is not on what is shown now (row ids are minted anew by a render): whoever armed the tool names it again.
       this.tool = { kind: 'projected', parentId: null };
@@ -226,7 +306,14 @@ export class SheetPane {
       this.hovered = null;
     }
     this.key = sheet.key;
-    this.content = SheetPage.content(sheet.sheet, sheet.page, (sheet.rows ?? []).filter(row => AnnotationRows.is(row)).map(row => row.id));
+    const index = this.sheetIndex();
+    this.content = SheetPage.content(
+      sheet.sheet,
+      sheet.page,
+      (sheet.rows ?? []).filter(row => AnnotationRows.is(row)).map(row => row.id),
+      // What a dangling annotation of this sheet drew while its reference held: the engine remembers it for the session.
+      (sheet.rows ?? []).filter(row => row.sheet === index && AnnotationRows.dangling(row) && row.ghost && row.ghost.length > 0).map(row => ({ id: row.id, entities: row.ghost! })),
+    );
     const thinnest = this.content.thinnest;
     this.drawing.setContent({
       size: this.content.size,
@@ -235,6 +322,11 @@ export class SheetPane {
       labels: (mmPerPixel) => {
         const widen = thinnest === null ? 0 : Math.max(0, THINNEST_PX * mmPerPixel - thinnest);
         this.host.style.setProperty(SheetPane.THIN_VARIABLE, String(Number(widen.toFixed(4))));
+        this.host.style.setProperty(SheetPane.PIXEL_VARIABLE, String(Number(mmPerPixel.toFixed(5))));
+        // The marks on the points of a curve are some pixels wide at any zoom.
+        if (this.tool?.kind === 'pick') {
+          this.drawPreview();
+        }
         return '';
       },
     });
@@ -285,6 +377,8 @@ export class SheetPane {
       return;
     }
     this.clearTop = clear;
+    // What a tool waits for is said under the banner, not behind it.
+    this.hint.style.top = clear > 0 ? `${clear + 8}px` : '';
     this.drawing.setPadding(this.padding());
   }
 
@@ -323,9 +417,69 @@ export class SheetPane {
     return page && this.content ? ViewDrag.toPaper(page, this.content.size.height) : null;
   }
 
-  /** Put the views back where the page has them: a move the pane still draws was refused. */
+  /** Put the views and the annotations back where the page has them: a move the pane still draws was refused. */
   resetPreview(): void {
     this.preview(new Map(), []);
+    for (const el of this.drawing.svg.querySelectorAll('[data-dragged]')) {
+      el.removeAttribute('data-dragged');
+      el.removeAttribute('transform');
+    }
+    if (this.tool?.kind !== 'pick') {
+      this.previewLayer.replaceChildren();
+    }
+  }
+
+  /**
+   * The pick tool: the curve of a view under the pointer lights and a click
+   * tells of it ({@link SheetPaneEvents.onPickClick}). `snaps`: the points
+   * of a curve are picked too, before the curve they are of. It stays armed
+   * until {@link disarm}; armed again it keeps nothing of what it had.
+   */
+  armPick(options: { hint: string; snaps?: boolean }): void {
+    this.tool = { kind: 'pick', snaps: options.snaps !== false, hint: options.hint, hovered: null, last: null, picked: [], preview: [] };
+    this.overlay.replaceChildren();
+    this.markPicks();
+    this.drawPreview();
+    this.sayHint();
+    // A tool that picks curves lights curves: the row lit under the pointer is put out.
+    this.hover(null);
+  }
+
+  /** What the pick tool says it waits for. */
+  setPickHint(hint: string): void {
+    if (this.tool?.kind === 'pick' && this.tool.hint !== hint) {
+      this.tool.hint = hint;
+      this.sayHint();
+    }
+  }
+
+  /** The curves the pick tool has taken so far: they stay lit. */
+  setPicked(hits: readonly SheetHit[]): void {
+    if (this.tool?.kind === 'pick') {
+      this.tool.picked = [...hits];
+      this.markPicks();
+      this.drawPreview();
+    }
+  }
+
+  /** What the pick tool draws of the annotation it is making; none, nothing. */
+  setPreview(shapes: readonly OverlayShape[]): void {
+    if (this.tool?.kind === 'pick') {
+      this.tool.preview = [...shapes];
+      this.drawPreview();
+    }
+  }
+
+  /** Where a view of the sheet shown lies on the paper: its origin, and the paper millimetres one unit of its drawing is drawn as. Null for a view that is not there. */
+  placement(viewId: string): { at: PaperPoint; factor: number } | null {
+    const view = this.view(viewId);
+    const factor = view ? SheetPicking.factor(view) : 0;
+    return view && factor > 0 ? { at: { x: view.at.x, y: view.at.y }, factor } : null;
+  }
+
+  /** How the sheet shown draws its dimensions: what its style says, which the engine sends with every sheet. */
+  get dimensionStyle(): DimensionStyle {
+    return this.sheet?.sheet.style?.dimension ?? UNSTYLED;
   }
 
   /** The insert tool: the clicks place a view ({@link SheetPaneEvents.onInsert}), whose ghost follows the pointer. */
@@ -356,11 +510,13 @@ export class SheetPane {
     }
     this.tool = null;
     this.overlay.replaceChildren();
+    this.previewLayer.replaceChildren();
+    this.markPicks();
     this.sayHint();
   }
 
   /** The tool armed, by its kind; null for none. */
-  get armed(): 'insert' | 'projected' | null {
+  get armed(): 'insert' | 'projected' | 'pick' | null {
     return this.tool?.kind ?? null;
   }
 
@@ -380,6 +536,19 @@ export class SheetPane {
   }
 
   // -------------------------------------------------------------------------
+
+  /** The place among the drawing's sheets of the one shown, as its rows say it; -1 when none does. */
+  private sheetIndex(): number {
+    const sheet = this.sheet;
+    const first = sheet?.sheet.views[0];
+    const byView = first ? sheet.rows?.find(row => row.id === first.id)?.sheet : undefined;
+    if (byView !== undefined) {
+      return byView;
+    }
+    // A sheet without a view: its key ends in its place ("<file>#<index>").
+    const place = Number(sheet?.key.slice(sheet.key.lastIndexOf('#') + 1));
+    return Number.isInteger(place) ? place : -1;
+  }
 
   private row(viewId: string): DrawingRow | undefined {
     return this.sheet?.rows?.find(row => row.id === viewId);
@@ -542,6 +711,13 @@ export class SheetPane {
     if (!cursor) {
       return;
     }
+    if (tool.kind === 'pick') {
+      // Worked out where the click is: a finger moves nothing before it lands.
+      tool.hovered = this.hitAt(tool, cursor);
+      this.markPicks();
+      this.events.onPickClick?.(tool.hovered, cursor, { snap: !(event.altKey || event.ctrlKey || event.metaKey), clientX: event.clientX, clientY: event.clientY });
+      return;
+    }
     if (tool.kind === 'insert') {
       this.events.onInsert?.(ViewDrag.written(this.insertGhost(tool.spec, cursor).at));
       return;
@@ -570,7 +746,18 @@ export class SheetPane {
     if (!cursor) {
       return;
     }
-    if (tool.kind === 'insert') {
+    if (tool.kind === 'pick') {
+      const hit = this.hitAt(tool, cursor);
+      if (!SheetPicking.same(hit, tool.hovered)) {
+        tool.hovered = hit;
+        this.markPicks();
+      }
+      if (hit) {
+        tool.last = hit;
+      }
+      this.events.onPickMove?.(hit, cursor, { snap: !(event.altKey || event.ctrlKey || event.metaKey) });
+      this.drawPreview();
+    } else if (tool.kind === 'insert') {
       this.drawGhost(this.insertGhost(tool.spec, cursor), null);
     } else if (tool.parentId !== null) {
       const ghost = this.projectedGhost(tool.parentId, cursor);
@@ -578,6 +765,155 @@ export class SheetPane {
         this.drawGhost(ghost, tool.parentId);
       }
     }
+  }
+
+  /** The curve of a view under `cursor`, and the point of it, for the pick tool. */
+  private hitAt(tool: PickTool, cursor: PaperPoint): SheetHit | null {
+    const sheet = this.sheet?.sheet;
+    const scale = this.drawing.unitsPerPixel ?? 0;
+    return sheet && scale > 0 ? SheetPicking.hit(sheet, cursor, PICK_PX * scale, { snaps: tool.snaps, last: tool.last, snapTolerance: SNAP_POINT_PX * scale }) : null;
+  }
+
+  /** Light the curves the pick tool points at and has taken (`data-pick` on the written page's own elements). */
+  private markPicks(): void {
+    const svg = this.drawing.svg;
+    for (const el of svg.querySelectorAll('[data-pick]')) {
+      el.removeAttribute('data-pick');
+    }
+    const tool = this.tool;
+    if (tool?.kind !== 'pick') {
+      return;
+    }
+    const set = (hit: SheetHit | null, value: string) => {
+      if (!hit) {
+        return;
+      }
+      for (const group of svg.querySelectorAll('[data-ref="sheet-page"] g[data-view]')) {
+        if (group.getAttribute('data-view') === hit.viewId) {
+          group.querySelector(`[data-entity="${hit.entity}"]`)?.setAttribute('data-pick', value);
+        }
+      }
+    };
+    set(tool.hovered, 'hover');
+    for (const hit of tool.picked) {
+      set(hit, 'picked');
+    }
+  }
+
+  /** Draw what the pick tool is making, and a mark on each point of a curve it points at or has taken. */
+  private drawPreview(): void {
+    const tool = this.tool;
+    const height = this.content?.size.height;
+    if (tool?.kind !== 'pick' || height === undefined) {
+      return;
+    }
+    const radius = SNAP_MARK_PX * (this.drawing.unitsPerPixel ?? 0);
+    const mark = (hit: SheetHit | null, state: string) => (hit?.snap && radius > 0
+      ? `<circle class="sheet-snap-point" data-state="${state}" data-snap="${hit.snap.kind}" cx="${hit.snap.at.x}" cy="${height - hit.snap.at.y}" r="${radius}" vector-effect="non-scaling-stroke"/>`
+      : '');
+    this.previewLayer.innerHTML = SheetOverlay.markup(tool.preview, height, 'class="sheet-preview" vector-effect="non-scaling-stroke"')
+      + tool.picked.map(hit => mark(hit, 'picked')).join('')
+      + mark(tool.hovered, 'hover');
+  }
+
+  /**
+   * A press on an annotation moved past the slop: a dimension is dragged by
+   * its value, a note by its text, unless a tool has the pane. The value's
+   * text keeps under the pointer where it was taken; the dimension is drawn
+   * anew as it moves, by the engine's own layout, and what the page has of
+   * it is dimmed meanwhile. The drop lands on whole millimetres of the
+   * dimension's frame — of the paper, for a note — unless Alt, Ctrl or Cmd
+   * is held.
+   */
+  private beginLabelDrag(rowId: string, press: { clientX: number; clientY: number }): DrawingDragSession | null {
+    const row = this.row(rowId);
+    const start = this.toPaper(press.clientX, press.clientY);
+    const height = this.content?.size.height;
+    if (!row || this.tool || !start || height === undefined) {
+      return null;
+    }
+    const dimension = row.dimension?.frame && row.dimension.labelAt && row.dimension.text ? row.dimension : null;
+    const note = row.note?.at ? row.note : null;
+    if (!dimension && !note) {
+      return null;
+    }
+    const style = this.dimensionStyle;
+    const width = dimension ? SheetLabels.widthOf(dimension.text!, style) : 0;
+    const from = dimension ? SheetLabels.centerOf(dimension.frame!, dimension.labelAt!, style, width) : null;
+    if (dimension && !from) {
+      return null;
+    }
+    this.flushNudge();
+    if (rowId !== this.selected) {
+      this.events.onPick?.(rowId);
+    }
+    this.host.classList.add('sheet-dragging');
+    const drawn = [...this.drawing.svg.querySelectorAll(SheetPane.ANNOTATION_DRAWN)].filter(el => el.getAttribute('data-source') === rowId);
+    /** Where the pointer has the value now: a dimension's placement, a note's place, and how far that is from where it was. */
+    const at = (event: PointerEvent): { labelAt?: [number, number]; noteAt?: [number, number]; moved: boolean } | null => {
+      const now = this.toPaper(event.clientX, event.clientY);
+      if (!now) {
+        return null;
+      }
+      const whole = !(event.altKey || event.ctrlKey || event.metaKey);
+      const [dx, dy] = [now.x - start.x, now.y - start.y];
+      if (dimension) {
+        const labelAt = SheetLabels.written(SheetLabels.coordsForCenter(dimension.frame!, [from![0] + dx, from![1] + dy], style, width), whole);
+        return { labelAt, moved: labelAt[0] !== dimension.labelAt![0] || labelAt[1] !== dimension.labelAt![1] };
+      }
+      const noteAt = SheetLabels.written([note!.at![0] + dx, note!.at![1] + dy], whole);
+      return { noteAt, moved: noteAt[0] !== note!.at![0] || noteAt[1] !== note!.at![1] };
+    };
+    const draw = (to: NonNullable<ReturnType<typeof at>>) => {
+      if (to.labelAt) {
+        for (const el of drawn) {
+          el.setAttribute('data-dragged', '');
+        }
+        this.previewLayer.innerHTML = SheetOverlay.markup(SheetLabels.shapes({ frame: dimension!.frame! }, to.labelAt, dimension!.text!, style), height, 'class="sheet-preview" vector-effect="non-scaling-stroke"');
+      } else if (to.noteAt) {
+        // The text goes with the pointer; its leader is drawn again by the render that follows the drop.
+        const shift = `translate(${Number((to.noteAt[0] - note!.at![0]).toFixed(4))} ${Number((-(to.noteAt[1] - note!.at![1])).toFixed(4))})`;
+        for (const el of drawn) {
+          el.setAttribute('data-dragged', el.hasAttribute('data-text') ? 'moved' : '');
+          if (el.hasAttribute('data-text')) {
+            el.setAttribute('transform', shift);
+          }
+        }
+      }
+    };
+    const done = () => {
+      this.dragging = null;
+      this.host.classList.remove('sheet-dragging');
+    };
+    const session: DrawingDragSession = {
+      move: (event) => {
+        const to = at(event);
+        if (to) {
+          draw(to);
+        }
+      },
+      end: (event) => {
+        done();
+        const to = at(event);
+        if (!to || !to.moved) {
+          this.resetPreview();
+          return;
+        }
+        // It stays where it was dropped until the render that follows draws it there.
+        draw(to);
+        if (to.labelAt) {
+          this.events.onLabelMove?.(rowId, to.labelAt);
+        } else {
+          this.events.onNoteMove?.(rowId, to.noteAt!);
+        }
+      },
+      cancel: () => {
+        done();
+        this.resetPreview();
+      },
+    };
+    this.dragging = { id: rowId, session };
+    return session;
   }
 
   /** The ghost of a view of `spec` with the middle of its box under the pointer. */
@@ -663,6 +999,7 @@ export class SheetPane {
   private sayHint(): void {
     const tool = this.tool;
     const text = !tool ? ''
+      : tool.kind === 'pick' ? tool.hint
       : tool.kind === 'insert' ? 'Click on the sheet to place the view · Esc to cancel'
       : tool.parentId === null ? 'Click the view to project from · Esc to cancel'
       : 'Move to a side of the view and click to place a projected view · Esc to finish';
@@ -690,6 +1027,11 @@ export class SheetPane {
         taken();
         this.events.onPick?.(null);
       }
+      return;
+    }
+    if (event.key === 'Tab' && this.tool?.kind === 'pick' && !this.dragging && this.events.onToolNext) {
+      taken();
+      this.events.onToolNext();
       return;
     }
     if (this.dragging || this.tool || this.selected === null) {
@@ -777,6 +1119,10 @@ export class SheetPane {
   }
 
   private hover(rowId: string | null): void {
+    // A tool that picks curves lights curves: no row is pointed at meanwhile.
+    if (this.tool?.kind === 'pick') {
+      rowId = null;
+    }
     if (rowId === this.hovered) {
       return;
     }
@@ -806,7 +1152,7 @@ export class SheetPane {
       if (rowId === null) {
         return;
       }
-      for (const el of svg.querySelectorAll(`.sheet-view-frame[data-id], g[data-view], ${SheetPane.ANNOTATION_DRAWN}`)) {
+      for (const el of svg.querySelectorAll(`.sheet-view-frame[data-id], g[data-view], ${SheetPane.ANNOTATION_DRAWN}, .sheet-annotation-ghost[data-id]`)) {
         if ((el.getAttribute('data-id') ?? el.getAttribute('data-view') ?? el.getAttribute('data-source')) === rowId) {
           el.setAttribute(attribute, '');
         }

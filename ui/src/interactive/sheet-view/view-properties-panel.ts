@@ -19,7 +19,14 @@ export type ViewPropertiesEvents = {
 
 const SIDES = ['above', 'below', 'left', 'right'] as const;
 const TANGENT = [['solid', 'Solid'], ['phantom', 'Phantom'], ['hidden', 'Not drawn']] as const;
-const INHERITABLE = ['scale', 'hiddenLines', 'tangentEdges'] as const;
+const INHERITABLE = ['scale', 'hiddenLines', 'tangentEdges', 'centerlines'] as const;
+/** What a view follows its parent in, in words: "This view has no … of its own". */
+const INHERITED_AS: Record<typeof INHERITABLE[number], string> = {
+  scale: 'scale',
+  hiddenLines: 'hidden lines setting',
+  tangentEdges: 'tangent edges setting',
+  centerlines: 'centerlines setting',
+};
 type Inheritable = typeof INHERITABLE[number];
 
 const LABEL = 'text-xs text-base-content/60';
@@ -29,8 +36,10 @@ const SELECT = 'select select-sm select-bordered w-full';
  * The properties of the view selected on a sheet, docked where a feature's
  * dialog is (`PanelShell`): its name, scale, where it is seen from (a
  * `view()`) or the side of its parent it sits on (a projected view), hidden
- * lines, tangent edges, the turn on the paper and the configuration (a
- * `view()`), and whether a projected view is lined up with its parent.
+ * lines, tangent edges, whether it draws the centerlines and center marks
+ * of its model's cylinders by itself, the turn on the paper and the
+ * configuration (a `view()`), and whether a projected view is lined up with
+ * its parent.
  *
  * There is no Apply: each control writes its one change as it is made
  * ({@link ViewPropertiesEvents}), and the render that follows shows the
@@ -38,7 +47,7 @@ const SELECT = 'select select-sm select-bordered w-full';
  * are off ({@link setBusy}); a refusal is said under the panel
  * ({@link setMessage}).
  *
- * A projected view takes its scale, hidden lines and tangent edges from its
+ * A projected view takes its scale, hidden lines, tangent edges and centerlines from its
  * parent unless its own statement sets them: such a value is marked
  * "from <parent>", changing it gives the view its own, and "Use parent's"
  * beside a value of its own takes that back.
@@ -95,6 +104,13 @@ export class ViewPropertiesPanel {
           <select data-role="tangentEdges" class="${SELECT}">
             ${TANGENT.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}
           </select>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <label class="flex items-center gap-2 cursor-pointer" title="Draw the centerlines and center marks of the model's cylinders and holes. Off, only the ones written by hand are drawn.">
+            <input data-role="centerlines" type="checkbox" class="checkbox checkbox-sm checkbox-primary" />
+            <span>Centerlines</span>
+          </label>
+          ${inherit('centerlines')}
         </div>
         <label data-role="rotate-row" class="flex flex-col gap-1">
           <span class="${LABEL}">Rotation (degrees)</span>
@@ -155,6 +171,9 @@ export class ViewPropertiesPanel {
     });
     this.role<HTMLInputElement>('hiddenLines').addEventListener('change', (event) => {
       this.events.onSet({ hiddenLines: (event.target as HTMLInputElement).checked });
+    });
+    this.role<HTMLInputElement>('centerlines').addEventListener('change', (event) => {
+      this.events.onSet({ centerlines: (event.target as HTMLInputElement).checked });
     });
     this.role<HTMLSelectElement>('tangentEdges').addEventListener('change', (event) => {
       this.events.onSet({ tangentEdges: (event.target as HTMLSelectElement).value as 'solid' | 'phantom' | 'hidden' });
@@ -233,11 +252,12 @@ export class ViewPropertiesPanel {
     }
     this.role<HTMLInputElement>('hiddenLines').checked = properties.hiddenLines;
     this.role<HTMLSelectElement>('tangentEdges').value = properties.tangentEdges;
+    this.role<HTMLInputElement>('centerlines').checked = properties.centerlines;
     for (const key of INHERITABLE) {
       const inherited = projected && !properties.own[key];
       const mark = this.role(`${key}-inherited`);
       mark.textContent = inherited ? `from ${parentName || 'its parent'}` : '';
-      mark.title = inherited ? `This view has no ${key === 'scale' ? 'scale' : key === 'hiddenLines' ? 'hidden lines setting' : 'tangent edges setting'} of its own: it follows ${parentName || 'its parent'}. Change it here to give it one.` : '';
+      mark.title = inherited ? `This view has no ${INHERITED_AS[key]} of its own: it follows ${parentName || 'its parent'}. Change it here to give it one.` : '';
       mark.classList.toggle('hidden', !inherited);
       this.role(`${key}-inherit`).classList.toggle('hidden', !(projected && properties.own[key]));
     }

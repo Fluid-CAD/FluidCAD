@@ -40,7 +40,7 @@ function mount() {
       setEnabled: (value: boolean) => enabled.set(id, value),
     }),
   } as unknown as WorkspaceContext;
-  const deps = { onExport: vi.fn(), onInsertTool: vi.fn(), onProjectedTool: vi.fn(), onHistory: vi.fn() };
+  const deps = { onExport: vi.fn(), onInsertTool: vi.fn(), onProjectedTool: vi.fn(), onAnnotationTool: vi.fn(), onHistory: vi.fn() };
   const workspace = new SheetWorkspace(context, deps);
   const ground = body.querySelector<HTMLElement>('[data-ref="sheet-ground"]')!;
   const host = body.querySelector<HTMLElement>('[data-ref="sheet-pane"]')!;
@@ -193,10 +193,20 @@ describe('SheetWorkspace', () => {
     expect(paper().right).toBeGreaterThan(1440 - 16 - 380 - host.getBoundingClientRect().left);
   });
 
-  it('Undo, Redo, Insert view, Projected view, Fit and Export are its buttons', () => {
+  it('Undo, Redo, Insert view, Projected view, Dimension, Centerline, Note, Fit and Export are its buttons', () => {
     const { workspace, handlers, sheet, paper, deps } = mount();
     workspace.show(sheet, 'Sheet 1');
-    expect([...handlers.keys()].sort()).toEqual(['export', 'fit', 'insert-view', 'projected-view', 'redo', 'undo']);
+    expect([...handlers.keys()].sort()).toEqual(['centerline', 'dimension', 'export', 'fit', 'insert-view', 'note', 'projected-view', 'redo', 'undo']);
+    expect(SHEET_WORKSPACE.commands!.map(command => command.id)).toEqual(['undo', 'redo', 'insert-view', 'projected-view', 'dimension', 'centerline', 'note', 'fit', 'export']);
+    // The annotation tools tell the page which, and stay down while they have the pane; the dimension tool has the sketcher's key.
+    for (const tool of ['dimension', 'centerline', 'note'] as const) {
+      handlers.get(tool)!();
+      expect(deps.onAnnotationTool).toHaveBeenLastCalledWith(tool);
+      workspace.setToolPressed(tool, true);
+    }
+    const declared = Object.fromEntries(SHEET_WORKSPACE.commands!.map(command => [command.id, command]));
+    expect([declared.dimension.toggle, declared.centerline.toggle, declared.note.toggle]).toEqual([true, true, true]);
+    expect(declared.dimension.shortcut).toBe('d');
     const fitted = paper();
     handlers.get('fit')!();
     expect(paper()).toEqual(fitted);

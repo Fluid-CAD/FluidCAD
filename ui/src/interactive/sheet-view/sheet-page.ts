@@ -1,6 +1,11 @@
 import { Curves } from '../../../../lib/io/drawing/drawing';
 import { MM_PER_UNIT } from '../../../../lib/units/units';
+import type { SheetEntity } from '../../../../lib/dist/io/drawing/sheet';
 import type { DrawingPage, Sheet } from './drawing-payload';
+import { SheetOverlay } from './sheet-overlay';
+
+/** A dangling annotation's last good drawing: its row's id, and what it drew (`DrawingRow.ghost`). */
+export type SheetGhost = { id: string; entities: readonly SheetEntity[] };
 
 /** A view's place on the page: its row's id and the box its curves fill, in page millimetres (origin top-left, y down). */
 export type SheetViewBox = { id: string; x: number; y: number; width: number; height: number };
@@ -30,14 +35,22 @@ export type SheetPageContent = {
  * page draws with its row's id as `data-source`: a dimension's lines,
  * arrowheads and value) the same shapes again, unseen and wide enough to
  * point at (`data-region="annotation"`, `data-id` the annotation's row) —
- * a line a quarter of a millimetre wide is no target.
+ * a line a quarter of a millimetre wide is no target. A dangling
+ * annotation draws nothing on the written page; where the engine remembers
+ * what it drew before its reference broke ({@link SheetGhost}), that is
+ * drawn in its place (`.sheet-annotation-ghost`, which styles.css draws
+ * red), and takes the pointer for its row as the shapes of a sound one do.
  */
 export class SheetPage {
   /** How far a view's frame stands off its curves, in millimetres of paper: a view of one thin line can still be pointed at. */
   static readonly FRAME_MARGIN = 3;
 
-  /** `annotations`: the row ids of the drawing's annotations, which the written page names as `data-source`. */
-  static content(sheet: Sheet, page: DrawingPage | undefined, annotations: readonly string[] = []): SheetPageContent {
+  /**
+   * `annotations`: the row ids of the drawing's annotations, which the
+   * written page names as `data-source`. `ghosts`: what the dangling ones
+   * of this sheet last drew.
+   */
+  static content(sheet: Sheet, page: DrawingPage | undefined, annotations: readonly string[] = [], ghosts: readonly SheetGhost[] = []): SheetPageContent {
     const { width, height } = sheet.size;
     const views = SheetPage.views(sheet);
     const error = page === undefined
@@ -51,6 +64,7 @@ export class SheetPage {
       + `<rect data-ref="sheet-paper" class="sheet-paper" x="0" y="0" width="${width}" height="${height}" vector-effect="non-scaling-stroke"/>`
       + `<g data-ref="sheet-page">${written}</g>`
       + `<g data-ref="sheet-views">${frames}</g>`
+      + `<g data-ref="sheet-ghosts">${SheetPage.ghosts(ghosts, height)}</g>`
       // Over the frames: a dimension that crosses its view is pointed at before the view is.
       + `<g data-ref="sheet-annotations">${SheetPage.hits(written, annotations)}</g>`;
     return { size: { width, height }, markup, views, error, thinnest: SheetPage.thinnest(written) };
@@ -113,6 +127,15 @@ export class SheetPage {
       .replace(/(<[a-zA-Z][^<>]*?\s)(id|class)=(?=")/g, '$1data-page-$2=')
       .replace(/(<[a-zA-Z][^<>]*?\s)(id|class)=(?=")/g, '$1data-page-$2=')
       .replace(SheetPage.STROKE_WIDTH, '$1stroke-width="$2" style="--sheet-w:$2"');
+  }
+
+  /** Each dangling annotation's last good drawing, on a page `height` millimetres tall: drawn, and what its row is pointed at by. */
+  static ghosts(ghosts: readonly SheetGhost[], height: number): string {
+    return ghosts.map(ghost => SheetOverlay.markup(
+      SheetOverlay.ofEntities(ghost.entities),
+      height,
+      `class="sheet-annotation-ghost" data-region="annotation" data-id="${SheetPage.escape(ghost.id)}" vector-effect="non-scaling-stroke"`,
+    )).join('');
   }
 
   /** What says where a shape is: all a copy of it that only takes the pointer keeps. */

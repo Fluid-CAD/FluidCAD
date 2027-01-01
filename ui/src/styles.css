@@ -1002,6 +1002,89 @@ html.fluidcad-editor-animating {
   stroke-dasharray: 2 4;
 }
 
+/* A tool that picks below the views (SheetPane.armPick): the curve of a view
+   under the pointer, and the ones taken, are drawn in the selection's blue
+   and a pixel and a half wider at any zoom (`--sheet-px` is the paper a
+   pixel shows); a point of a curve a pick can be of wears a ring, filled
+   once it is taken. What the tool is making — a dimension carried by the
+   cursor, and one being dragged — is drawn in the same blue over the page,
+   and what the page has of a dragged one is dimmed until it is dropped. */
+.sheet-pane [data-ref="sheet-page"] [data-pick] {
+  stroke: #2563eb;
+  stroke-dasharray: none;
+  stroke-width: calc((var(--sheet-w, 0.25) + var(--sheet-thin, 0) + 1.5 * var(--sheet-px, 0)) * 1px);
+}
+
+.sheet-pane [data-ref="sheet-page"] [data-pick="picked"] {
+  stroke: #1d4ed8;
+  stroke-width: calc((var(--sheet-w, 0.25) + var(--sheet-thin, 0) + 2.5 * var(--sheet-px, 0)) * 1px);
+}
+
+.sheet-pane .sheet-snap-point {
+  fill: #ffffff;
+  stroke: #2563eb;
+  stroke-width: 1.5px;
+}
+
+.sheet-pane .sheet-snap-point[data-state="picked"] {
+  fill: #2563eb;
+}
+
+.sheet-pane .sheet-preview {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 1.25px;
+  stroke-linecap: round;
+}
+
+.sheet-pane .sheet-preview[data-shape="fill"],
+.sheet-pane .sheet-preview[data-shape="text"] {
+  fill: #2563eb;
+  stroke: none;
+}
+
+.sheet-pane [data-shape="text"] {
+  font-family: 'Liberation Sans', Arial, Helvetica, sans-serif;
+}
+
+.sheet-pane [data-ref="sheet-page"] [data-dragged] {
+  opacity: 0.15;
+}
+
+.sheet-pane [data-ref="sheet-page"] [data-dragged="moved"] {
+  opacity: 1;
+}
+
+/* A dangling annotation's last good drawing (SheetPage.ghosts): where it was
+   before its reference broke, in red and dashed, and what its row is pointed
+   at and picked by on the sheet. No export draws it. */
+.sheet-pane .sheet-annotation-ghost {
+  fill: none;
+  stroke: #dc2626;
+  stroke-width: 1.25px;
+  stroke-dasharray: 5 3;
+  opacity: 0.75;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.sheet-pane .sheet-annotation-ghost[data-shape="fill"],
+.sheet-pane .sheet-annotation-ghost[data-shape="text"] {
+  fill: #dc2626;
+  stroke: none;
+  pointer-events: all;
+}
+
+.sheet-pane .sheet-annotation-ghost[data-hover],
+.sheet-pane .sheet-annotation-ghost[data-selected] {
+  opacity: 1;
+  stroke-width: 2px;
+}
+
+.sheet-pane.sheet-tool-armed .sheet-annotation-ghost {
+  cursor: crosshair;
+}
+
 /* Monaco's overflowing widgets (hover, signature help, suggest, find) are
    hosted here, on `document.body`, so they can paint over the toolbar instead
    of under it — see `overflowWidgetsHost` in editor-pane.ts. The host itself

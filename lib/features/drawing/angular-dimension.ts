@@ -31,16 +31,33 @@ const FARTHEST_ARC_MM = 80;
  * own points, not from the curves drawn: for two lines lying in the view's
  * plane, and for two faces seen edge-on, that is the angle of the model.
  * Of the four sectors the two lines make, the one measured is the one that
- * holds both of them: from the corner towards the middle of each.
+ * holds both of them: from the corner towards the middle of each — or,
+ * with `.supplement()`, the one beside it.
  */
 export class AngularDimensionObject extends DimensionBase {
+  private supplementary = false;
+
   constructor(scene: Scene, sheet: SheetObject, a: unknown, b: unknown, unit: LengthUnit) {
     super(scene, sheet, unit, "angle()");
     this.take([a, b], "two references to straight lines of a view's model — angle(front.feature('Base').startEdges(), front.feature('Ramp').sideFaces(0)).");
   }
 
+  /**
+   * Measures the angle beside the one that holds both lines: what is left
+   * of a half turn, between one line and the other carried on through the
+   * corner. A ramp that meets a floor at 135° is stated as its 45°.
+   */
+  supplement(): this {
+    this.supplementary = true;
+    return this;
+  }
+
   protected statedKind(): DimensionKind {
     return 'angle';
+  }
+
+  protected override statedSupplement(): boolean {
+    return this.supplementary;
   }
 
   override getDisplayType(): string {
@@ -99,6 +116,12 @@ export class AngularDimensionObject extends DimensionBase {
     if (sweep > Math.PI) {
       [from, to] = [to, from];
       sweep = turn - sweep;
+    }
+    if (this.supplementary) {
+      // Beside the sector that holds both: on from its second line to its first carried through the corner.
+      const carried = { angle: from.angle + Math.PI, stretch: [-from.stretch[1], -from.stretch[0]] as [number, number] };
+      [from, to] = [to, carried];
+      sweep = Math.PI - sweep;
     }
     const frame: AngularFrame = { type: 'angular', at: corner, startAngle: from.angle, sweep };
     const value = (sweep * 180) / Math.PI;

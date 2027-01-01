@@ -462,7 +462,7 @@ describe('SheetPane: annotations', () => {
     expect(frame('front').hasAttribute('data-hover')).toBe(false);
   });
 
-  it('is not dragged and not nudged, and Delete deletes the one selected', () => {
+  it('is not dragged while its row tells no frame to place its value in, is not nudged, and Delete deletes the one selected', () => {
     const { pointer, client, hit, drawn, key, pane, onMove, onDelete } = mounted();
     pointer('pointerdown', client(130, 197), hit('length'));
     pointer('pointermove', client(140, 190), undefined, { buttons: 1 });

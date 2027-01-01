@@ -147,6 +147,88 @@ describe('DrawingRail: annotations', () => {
   });
 });
 
+describe('DrawingRail: the kinds of annotation', () => {
+  const dimension = (kind: string, text: string, dangling = false) =>
+    ({ kind, view: 'v1', orientation: null, labelAt: null, value: 1, modelUnit: 'mm', text: dangling ? null : text, dangling, own: {} });
+  const annotations = [
+    { id: 'a1', type: 'dimension', name: 'Bore', more: { dimension: dimension('diameter', 'Ø12 H7') } },
+    { id: 'a2', type: 'dimension', name: 'Corner', more: { dimension: dimension('radius', 'R10') } },
+    { id: 'a3', type: 'dimension', name: 'Ramp', more: { dimension: dimension('angle', '45°') } },
+    { id: 'a4', type: 'dimension', name: 'Bore position', more: { dimension: dimension('linear', '20', true), status: 'error', message: "'Block' has no feature 'Bore'." } },
+    { id: 'a5', type: 'centerline', name: 'Symmetry', more: { centerline: { view: 'v1', dangling: false } } },
+    { id: 'a6', type: 'center-mark', name: 'Corner centre', more: { centerline: { view: 'v1', dangling: false } } },
+    { id: 'a7', type: 'note', name: 'Finish', more: { note: { view: 'v1', text: 'RAMP MACHINED', at: [10, 10], leader: true, dangling: false, own: { at: false } } } },
+    { id: 'a8', type: 'note', name: 'General', more: { note: { view: null, text: 'BREAK ALL EDGES\n0.5 MAX', at: [30, 30], leader: false, dangling: false, own: { at: true } } } },
+  ];
+  const result = [...RESULT.slice(0, 5), ...annotations.map((annotation, index) => row(annotation.id, annotation.type, annotation.name, 's1', 8 + index)), ...RESULT.slice(5)] as unknown as SceneObjectRender[];
+  const drawing = {
+    ...DRAWING,
+    rows: [
+      ...DRAWING.rows.slice(0, 3),
+      ...annotations.map(annotation => ({ id: annotation.id, kind: annotation.type, name: annotation.name, parentId: 's1', sheet: 0, status: 'ok', warnings: [], ...annotation.more })),
+      ...DRAWING.rows.slice(3),
+    ],
+  } as unknown as DrawingPayload;
+
+  function mounted(events: Record<string, unknown> = {}) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const editor = { gotoSource: vi.fn(), renameFeature: vi.fn(), renamePart: vi.fn() };
+    const rail = new DrawingRail(container, { savePreference: vi.fn(), rollback: vi.fn(), editor } as unknown as EngineClient, events);
+    rail.timeline.setPanelOpen(true);
+    rail.update(result, drawing, 0, FILE);
+    const rows = () => [...container.querySelectorAll<HTMLElement>('[data-index]')];
+    const named = (name: string) => rows().find(el => el.querySelector('span.truncate')!.textContent === name)!;
+    return { container, rows, named };
+  }
+
+  it('lists a centerline, a center mark and a note under the view they are of, and a note on its sheet under the sheet', () => {
+    const { rows } = mounted();
+    expect(rows().map(el => el.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+      'Overview', 'View 1', 'Bore Ø12 H7', 'Corner R10', 'Ramp 45°', 'Bore position', 'Symmetry', 'Corner centre', 'Finish RAMP MACHINED',
+      'Projected view 1', 'General BREAK ALL EDGES…', 'Sheet 2', 'View 2',
+    ]);
+    const listed = DrawingRail.rowsOf(result, drawing);
+    expect(Object.fromEntries(listed.filter(item => /^a/.test(String(item.id))).map(item => [item.id, item.parentId])))
+      .toEqual({ a1: 'v1', a2: 'v1', a3: 'v1', a4: 'v1', a5: 'v1', a6: 'v1', a7: 'v1', a8: 's1' });
+  });
+
+  it('each kind wears its own icon: a diameter, a radius and an angle told from a length', () => {
+    const { named } = mounted();
+    const icon = (name: string) => named(name).querySelector('img')!.getAttribute('src')!.replace(/^.*\//, '').replace(/\.png.*$/, '');
+    expect(['Bore', 'Corner', 'Ramp', 'Bore position', 'Symmetry', 'Corner centre', 'Finish'].map(icon))
+      .toEqual(['dimension-diameter', 'dimension-radius', 'dimension-angle', 'dimension', 'centerline', 'center-mark', 'note']);
+    const listed = DrawingRail.rowsOf(result, drawing);
+    expect(listed.find(item => item.id === 'a1')!.uniqueType).toBe('drawing-diameter');
+    // A row nothing changes of is the render's own.
+    expect(listed.find(item => item.id === 'a8')).toBe(result.find(item => item.id === 'a8'));
+  });
+
+  it('a row under its view keeps no place for a chevron, its value gives way before its name, and its dots lie over the row\'s end', () => {
+    const { named } = mounted({ onRemove: vi.fn() });
+    const bore = named('Bore');
+    // Its icon is the row's first child: a view's row has a chevron or the place of one before it.
+    expect(bore.firstElementChild!.tagName).toBe('IMG');
+    expect(named('Projected view 1').firstElementChild!.tagName).toBe('SPAN');
+    expect(bore.querySelector('span.truncate')!.className).toContain('shrink-0');
+    expect(bore.querySelector('[data-row-detail]')!.className).toContain('shrink-[99]');
+    expect(bore.className).toContain('relative');
+    expect(bore.querySelector('[data-row-menu]')!.className).toContain('[@media(hover:hover)]:absolute');
+  });
+
+  it('a dangling one\'s menu offers Re-attach, which tells the page; a sound one\'s does not', () => {
+    const onReattach = vi.fn();
+    const { named, container } = mounted({ onReattach, onRemove: vi.fn() });
+    named('Bore position').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
+    expect([...container.querySelectorAll<HTMLElement>('[data-action]')].map(el => el.dataset.action)).toEqual(['own:reattach', 'rename', 'remove']);
+    container.querySelector<HTMLElement>('[data-action="own:reattach"]')!.click();
+    expect(onReattach).toHaveBeenCalledWith('a4');
+    expect(container.querySelector('[data-action]')).toBeNull();
+    named('Bore').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
+    expect([...container.querySelectorAll<HTMLElement>('[data-action]')].map(el => el.dataset.action)).toEqual(['rename', 'remove']);
+  });
+});
+
 describe('DrawingRail', () => {
   it('lists the sheets and their views, and none of the parts the views draw', () => {
     const { container, rows } = mount();

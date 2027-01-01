@@ -53,7 +53,7 @@ export type SheetEditsDrawing = {
 
 /** The sheet pane, as the edits use it (`SheetPane`). */
 export type SheetEditsPane = {
-  readonly armed: 'insert' | 'projected' | null;
+  readonly armed: 'insert' | 'projected' | 'pick' | null;
   readonly projectedParent: string | null;
   readonly projectedMeasured: boolean;
   resetPreview(): void;
@@ -165,7 +165,7 @@ export class SheetEdits {
     }
     const picked = drawing.picked;
     // While a tool has the pane the sheet is to be clicked on, all of it: the panel is out of the way.
-    // A view's panel: an annotation has no properties of a view, and no panel yet.
+    // A view's panel: an annotation has a panel of its own (`SheetAnnotations`).
     if (!picked || !AnnotationRows.isView(picked) || !picked.properties || pane.armed !== null) {
       properties.hide();
       return;

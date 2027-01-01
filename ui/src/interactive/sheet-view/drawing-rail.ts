@@ -7,7 +7,21 @@ import { AnnotationRows } from './annotation-rows';
 import { DrawingPayloads, type DrawingPayload, type DrawingRow, type SheetSummary } from './drawing-payload';
 
 /** The types of a drawing's own rows, as a render names them, when no drawing came to tell them by. */
-const DRAWING_ROW_TYPES: ReadonlySet<string> = new Set(['sheet', 'view', 'projected-view', 'dimension']);
+const DRAWING_ROW_TYPES: ReadonlySet<string> = new Set(['sheet', 'view', 'projected-view', 'dimension', 'centerline', 'center-mark', 'note']);
+
+/** Two links of a chain: a reference tied to the model again. */
+const ICON_REATTACH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l6 -6"/><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"/><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"/></svg>';
+
+/**
+ * The unique type a dimension's row is listed under by what it measures, so
+ * a diameter, a radius and an angle each wear their own icon
+ * (`UNIQUE_TYPE_ICONS`); a length keeps the row's own.
+ */
+const DIMENSION_ROW_TYPES: Readonly<Record<string, string>> = {
+  diameter: 'drawing-diameter',
+  radius: 'drawing-radius',
+  angle: 'drawing-angle',
+};
 
 export type DrawingRailEvents = {
   /** A sheet of the Sheets list was clicked. */
@@ -20,6 +34,8 @@ export type DrawingRailEvents = {
   onRenameAnswer?: (answer: RenameResult) => void;
   /** The column changed its width. */
   onWidthChange?: () => void;
+  /** Re-attach of a dangling annotation's menu, by its row's id. Absent: the menu has none. */
+  onReattach?: (rowId: string) => void;
   /** Remove of a row's menu: a sheet's, a view's or an annotation's, by its id. Absent: the menu has no Remove. */
   onRemove?: (rowId: string) => void;
   /** The Sheets list's "+"; `anchor` is the button. Absent: no button. */
@@ -37,10 +53,12 @@ export type DrawingRailEvents = {
  * of its views, a click showing the statement in the code. The parts a
  * drawing draws are rendered with it (their rows come first in the render)
  * but are no rows of the drawing: only the sheets, the views and their
- * annotations are listed. An annotation — a dimension, and the kinds that
- * follow it — is listed under the view it measures, in the order written,
- * with what the sheet states for it after its name ("Length 80"); one
- * that names no view stays under its sheet.
+ * annotations are listed. An annotation — a dimension, a centerline, a
+ * center mark, a note — is listed under the view it measures or marks, in
+ * the order written, with what the sheet states for it after its name
+ * ("Length 80", a note's first line); one that names no view stays under
+ * its sheet. The centerlines and center marks a view draws by itself are no
+ * statements and no rows: the view's properties switch them.
  * A row that did not build is red as a feature's is, with the reason as its
  * tooltip — a dangling annotation among them — and its notices wear
  * the timeline's warning mark. A row's menu renames it and removes it; the
@@ -83,6 +101,15 @@ export class DrawingRail {
         }
       };
     }
+    if (events.onReattach) {
+      // A dangling annotation is put right from its row: the tool asks for what its reference is to name now.
+      this.timeline.statementActions = (row) => {
+        const own = row.id == null ? undefined : this.rows.get(row.id);
+        return own && AnnotationRows.dangling(own)
+          ? [{ id: 'reattach', label: 'Re-attach', icon: ICON_REATTACH, run: () => events.onReattach?.(own.id) }]
+          : [];
+      };
+    }
     this.sheets = new SheetsPanel({
       onSelect: index => this.events.onSheet?.(index),
       ...(events.onSheetAdd ? { onAdd: events.onSheetAdd } : {}),
@@ -116,9 +143,10 @@ export class DrawingRail {
       const parentId = view !== null && rows.has(view) ? view : row.parentId;
       const failed = own.status === 'error';
       const message = own.message ?? row.errorMessage;
-      listed.push(parentId === row.parentId && (!failed || (row.hasError === true && row.errorMessage === message))
+      const uniqueType = (own.dimension ? DIMENSION_ROW_TYPES[own.dimension.kind] : undefined) ?? row.uniqueType;
+      listed.push(parentId === row.parentId && uniqueType === row.uniqueType && (!failed || (row.hasError === true && row.errorMessage === message))
         ? row
-        : { ...row, parentId, ...(failed ? { hasError: true, ...(message ? { errorMessage: message } : {}) } : {}) });
+        : { ...row, parentId, ...(uniqueType !== undefined ? { uniqueType } : {}), ...(failed ? { hasError: true, ...(message ? { errorMessage: message } : {}) } : {}) });
     }
     return listed;
   }

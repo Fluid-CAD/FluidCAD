@@ -495,6 +495,21 @@ describe('DrawingMode: annotations', () => {
     expect(gotoSource).toHaveBeenLastCalledWith({ filePath: A, line: 13, column: 3 });
   });
 
+  it('tells the references a row\'s statement is written with, as the render states them', () => {
+    const { mode } = mount();
+    mode.render(A, dimensioned(), [
+      { id: 'Length', type: 'dimension', object: { references: ["front.feature('Body').startEdges(0)", "front.feature('Bore').internalFaces()", 7] } },
+      { id: 'Finish', type: 'note', object: { text: 'RAMP', leader: "top.faces(face().planar())" } },
+      { id: 'General', type: 'note', object: { text: 'DEBURR' } },
+      { id: 'v1', type: 'view' },
+    ] as never);
+    expect(mode.statedReferences('Length')).toEqual(["front.feature('Body').startEdges(0)", "front.feature('Bore').internalFaces()"]);
+    expect(mode.statedReferences('Finish')).toEqual(['top.faces(face().planar())']);
+    expect(mode.statedReferences('General')).toEqual([]);
+    expect(mode.statedReferences('v1')).toEqual([]);
+    expect(mode.statedReferences('nowhere')).toEqual([]);
+  });
+
   it('a dimension is picked as a view is, is no view of the sheet, and a row pointed at is lit on the sheet it is on', () => {
     const { mode, pane, rail } = mount();
     const lit = vi.spyOn(pane, 'setHighlighted');

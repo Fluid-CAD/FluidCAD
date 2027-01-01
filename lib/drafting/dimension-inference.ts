@@ -10,7 +10,9 @@
 //   * one cylinder from the side → its diameter, across the outline
 //   * one straight line         → its length
 //   * two parallel lines        → the distance between them
-//   * two lines that cross      → the angle between them
+//   * two lines that cross      → the angle between them: of the sector
+//                                 that holds both, or of the one beside it
+//                                 when that is the one asked for
 //   * a point and a line        → the distance, square to the line
 //   * two points                → the distance between them: across the
 //                                 paper with the cursor above or below the
@@ -64,13 +66,16 @@ export class DimensionInference {
    * The dimension `anchors` — one or two — make with the cursor at
    * `cursor`. `wanted` asks for one kind: the answer is that kind, or the
    * reason the anchors do not make it. `orientation` fixes a linear
-   * dimension's, whatever the cursor says.
+   * dimension's, whatever the cursor says. `supplement` asks an angle for
+   * the sector beside the one that holds both lines: what is left of a
+   * half turn.
    */
   static of(
     anchors: InferenceAnchor[],
     cursor: InferencePoint | null = null,
     wanted: WantedDimension | null = null,
     orientation: InferredOrientation | null = null,
+    supplement = false,
   ): InferredDimension {
     const [first, second] = anchors;
     if (!first) {
@@ -88,7 +93,7 @@ export class DimensionInference {
       if (wanted === 'angle' || (wanted === null && crossing !== null)) {
         return crossing === null
           ? { kind: null, reason: 'The two lines are parallel in this view: there is no angle between them.' }
-          : { kind: 'angle', orientation: null, value: crossing };
+          : { kind: 'angle', orientation: null, value: supplement ? 180 - crossing : crossing };
       }
       if (crossing !== null) {
         return { kind: null, reason: 'The two lines are not parallel in this view: a linear dimension measures between parallel lines.' };

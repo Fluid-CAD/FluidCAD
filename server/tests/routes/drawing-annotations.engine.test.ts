@@ -9,6 +9,7 @@ import { applyFeatureEdit } from '../../src/apply-feature-edit/index.ts';
 import { FluidCadServer } from '../../src/fluidcad-server/index.ts';
 import type { SceneRenderedData } from '../../src/fluidcad-server/render-types.ts';
 import { postToRouter } from '../fixtures/post-to-router.ts';
+import { DimensionFrames } from '../../../lib/drafting/dimension-frame.ts';
 import { OVER_VITE, projectHost, type ProjectSceneHost } from '../fixtures/project-host.ts';
 
 // The annotation routes over a real engine: a project on disk, a server
@@ -404,6 +405,90 @@ describe.skipIf(OVER_VITE)('the annotation routes over a real engine', () => {
       expect(answer).toMatchObject({ kind: 'linear', orientation: 'horizontal', value: 60 });
       expect(body()[answer.line - 1]).toMatch(/^ {2}dimension\(view1\.feature\('Bore'\)\.internalFaces\(\)\.center\(\), view1\.feature\('Holes'\)\.internalFaces\(.+\)\.center\(\)\)\.horizontal\(\);$/);
       expect(built(answer).dimension).toMatchObject({ kind: 'linear', orientation: 'horizontal', value: 60 });
+    });
+
+    it('the sector beside the one that holds both lines: the ramp\'s 45°, written as .supplement() and taken off again', async () => {
+      const picks = [pick('Front', line(58, 12, 100, 12)), pick('Front', line(58, 12, 40, 30))];
+      const would = (await post('/drawing/resolve-picks', { view: loc('Front'), picks, supplement: true })).body;
+      expect(would.dimension).toMatchObject({ kind: 'angle', supplement: true });
+      expect(would.dimension.value).toBeCloseTo(45, 9);
+      const answer = await edit('/drawing/insert-dimension', { view: loc('Front'), picks, supplement: true, labelAt: [18, 1], name: 'Ramp' });
+      expect(answer).toMatchObject({ kind: 'angle', unit: 'deg', supplement: true });
+      expect(answer.value).toBeCloseTo(45, 9);
+      expect(body()[answer.line - 1]).toMatch(/^ {2}angle\(front\..*, front\..*\)\.supplement\(\)\.labelAt\(18, 1\)\.name\('Ramp'\);$/);
+      expect(built(answer).dimension).toMatchObject({ kind: 'angle', supplement: true, text: '45°', labelAt: [18, 1] });
+
+      // The panel's switch: off is the sector that holds both lines, on is the one beside it.
+      await edit('/drawing/annotation-properties', { sourceLocation: loc('Ramp'), set: { supplement: null } });
+      expect(body()[row('Ramp').sourceLocation!.line - 1]).not.toContain('supplement');
+      expect(row('Ramp').dimension).toMatchObject({ supplement: false, text: '135°' });
+      await edit('/drawing/annotation-properties', { sourceLocation: loc('Ramp'), set: { supplement: true } });
+      expect(row('Ramp').dimension).toMatchObject({ supplement: true, text: '45°' });
+
+      // No other statement has a sector to take the other of.
+      const before = text();
+      const res = await post('/drawing/annotation-properties', { sourceLocation: { filePath: drawingFile, line: rows().find((candidate) => candidate.dimension?.kind === 'radius')!.sourceLocation!.line }, set: { supplement: true } });
+      expect(res.status).toBe(422);
+      expect(res.body.reason).toContain('only an angle() has a supplement');
+      expect(text()).toBe(before);
+    });
+
+    it('one point left to the rule waits for a second pick: it resolves, makes no dimension, and is not written alone', async () => {
+      const corner = pick('Front', line(0, 0, 100, 0), { snap: 'end', point: [100, 0] });
+      const would = await post('/drawing/resolve-picks', { view: loc('Front'), picks: [corner] });
+      expect(would.status).toBe(200);
+      expect(would.body.dimension).toBeNull();
+      expect(would.body.references).toMatchObject([{ anchor: { kind: 'point', at: { x: 100, y: 0 } } }]);
+      const before = text();
+      const res = await post('/drawing/insert-dimension', { view: loc('Front'), picks: [corner] });
+      expect(res.status).toBe(422);
+      expect(res.body).toEqual({ success: false, reason: 'One point measures nothing: pick a second point or an edge.' });
+      // Asked for as a length it is refused as before.
+      expect((await post('/drawing/resolve-picks', { view: loc('Front'), picks: [corner], kind: 'linear' })).status).toBe(422);
+      expect(text()).toBe(before);
+    });
+
+    it('the frame a page works out from the picks\' anchors is the frame the build places the value in', async () => {
+      const bore = pick('Top', circle(6));
+      const hole = pick('Top', (curve) => circle(4)(curve, { layer: '', curve }) && curve.center!.y > 0);
+      const other = pick('Top', (curve) => circle(4)(curve, { layer: '', curve }) && curve.center!.y < 0);
+      const cases: { view: string; picks: unknown[]; more?: Record<string, unknown> }[] = [
+        // One line; two parallel lines; a line and a cylinder seen from the side; a point and a line.
+        { view: 'Front', picks: [pick('Front', line(0, 0, 100, 0))] },
+        { view: 'Front', picks: [pick('Front', line(0, 0, 100, 0)), pick('Front', line(0, 30, 40, 30))] },
+        { view: 'Front', picks: [pick('Front', line(0, 0, 0, 30)), pick('Front', line(14, 8, 14, 30, 'hidden-outline'))] },
+        { view: 'Front', picks: [pick('Front', line(0, 0, 100, 0), { snap: 'end', point: [100, 0] }), pick('Front', line(0, 0, 0, 30))] },
+        // A line that leans, measured across the paper.
+        { view: 'Front', picks: [pick('Front', line(58, 12, 40, 30))], more: { orientation: 'horizontal' } },
+        // Two points: across, up and along.
+        { view: 'Top', picks: [bore, hole], more: { orientation: 'horizontal' } },
+        { view: 'Top', picks: [hole, bore], more: { orientation: 'vertical' } },
+        { view: 'Top', picks: [bore, other], more: { orientation: 'aligned' } },
+        // A circle, an arc, and both sectors of two crossing lines, in either order.
+        { view: 'Top', picks: [bore] },
+        { view: 'Top', picks: [pick('Top', circle(10))] },
+        { view: 'Front', picks: [pick('Front', line(58, 12, 100, 12)), pick('Front', line(58, 12, 40, 30))] },
+        { view: 'Front', picks: [pick('Front', line(58, 12, 40, 30)), pick('Front', line(58, 12, 100, 12))], more: { supplement: true } },
+        { view: 'Front', picks: [pick('Front', line(0, 0, 0, 30)), pick('Front', line(58, 12, 40, 30))], more: { supplement: true } },
+      ];
+      const round = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (_key, number) => (typeof number === 'number' ? Math.round(number * 1e6) / 1e6 + 0 : number)));
+      for (const given of cases) {
+        const request = { view: loc(given.view), picks: given.picks, ...given.more };
+        const would = (await post('/drawing/resolve-picks', request)).body;
+        expect(would.reason).toBeUndefined();
+        const answer = await edit('/drawing/insert-dimension', request);
+        const made = built(answer);
+        const placed = (rendered.drawing!.drawing.sheets[made.sheet].views[row(given.view).view!] as any);
+        const framed = DimensionFrames.of(
+          would.references.map((reference: { anchor: unknown }) => reference.anchor),
+          { kind: would.dimension.kind, orientation: would.dimension.orientation, supplement: would.dimension.supplement === true },
+          { at: placed.at, factor: placed.scale.paper / placed.scale.model },
+        );
+        const frame = { ...made.dimension!.frame } as Record<string, unknown>;
+        // An arc's drawn sweep is the build's to know: it places nothing.
+        delete frame.arc;
+        expect(round(framed?.frame), JSON.stringify(request)).toEqual(round(frame));
+      }
     });
 
     it('a kind asked for that the picks do not make is refused in words, and nothing is written', async () => {

@@ -52,6 +52,8 @@ export type AnnotationPropertyChanges = {
   labelAt?: [number, number] | null;
   /** A `dimension()` only. */
   orientation?: DimensionOrientationValue | null;
+  /** An `angle()` only: `true` measures the sector beside the one that holds both lines (`.supplement()`); `false` or null takes the call off. */
+  supplement?: boolean | null;
   /** How many decimals a dimension's value is stated to, 0 to 8. */
   precision?: number | null;
   prefix?: string | null;
@@ -77,6 +79,8 @@ export type AnnotationEditSpec =
     /** A note's text. */
     text?: string;
     orientation?: DimensionOrientationValue;
+    /** An `angle()` of the sector beside the one that holds both lines: `.supplement()`. */
+    supplement?: boolean;
     labelAt?: [number, number];
     precision?: number;
     prefix?: string;
@@ -281,6 +285,9 @@ export class AnnotationEdit extends StatementAnalysis {
     if (spec.orientation !== undefined && (!AnnotationEdit.isOrientation(spec.orientation) || spec.callee !== 'dimension')) {
       return fail("only a dimension() measures 'horizontal', 'vertical' or 'aligned'");
     }
+    if (spec.supplement !== undefined && (typeof spec.supplement !== 'boolean' || (spec.supplement && spec.callee !== 'angle'))) {
+      return fail('only an angle() has a supplement');
+    }
     if ((spec.precision !== undefined || spec.prefix !== undefined || spec.suffix !== undefined) && !dimension) {
       return fail(`${spec.callee}() states no value: it takes no precision, prefix or suffix`);
     }
@@ -329,6 +336,7 @@ export class AnnotationEdit extends StatementAnalysis {
     const written = filtered.texts.map((reference) => `${variable}.${reference}`);
     const text = (note ? `${local}(${renderString(spec.text!)})` : `${local}(${written.join(', ')})`)
       + (spec.orientation !== undefined && spec.orientation !== 'aligned' ? `.${spec.orientation}()` : '')
+      + (spec.supplement === true ? '.supplement()' : '')
       + (spec.labelAt ? `.${note ? 'at' : 'labelAt'}(${AnnotationEdit.coordinates(spec.labelAt)})` : '')
       + (note && written.length > 0 ? `.leader(${written[0]})` : '')
       + (spec.precision !== undefined ? `.precision(${spec.precision})` : '')
@@ -392,6 +400,19 @@ export class AnnotationEdit extends StatementAnalysis {
       }
       if (set.orientation !== null && set.orientation !== 'aligned') {
         chain.set(set.orientation, '');
+      }
+    }
+    if (set.supplement !== undefined) {
+      if (callee !== 'angle') {
+        return fail(`only an angle() has a supplement — ${callee}() measures no sector`);
+      }
+      if (set.supplement !== null && typeof set.supplement !== 'boolean') {
+        return fail('supplement is true or false');
+      }
+      if (set.supplement === true) {
+        chain.set('supplement', '');
+      } else {
+        chain.remove('supplement');
       }
     }
     if (set.precision !== undefined) {

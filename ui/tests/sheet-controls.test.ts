@@ -169,6 +169,25 @@ describe('ViewPropertiesPanel', () => {
     expect(events.onSet).toHaveBeenLastCalledWith({ scale: [1, 2] });
   });
 
+  it('switches the centerlines a view draws by itself, which a projected view has from its parent until it has its own', () => {
+    const { panel, role, shown, events } = mount();
+    panel.show(row('Front', { centerlines: true, own: { ...none, centerlines: false } } as never), '');
+    const centerlines = role<HTMLInputElement>('centerlines');
+    expect(centerlines.checked).toBe(true);
+    expect(shown('centerlines-inherited')).toBe(false);
+    centerlines.checked = false;
+    centerlines.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(events.onSet).toHaveBeenLastCalledWith({ centerlines: false });
+    panel.show(row('Top', { parent: 'Front', side: 'below', aligned: true, centerlines: false, own: { ...none, centerlines: false } } as never), 'Front');
+    expect(role<HTMLInputElement>('centerlines').checked).toBe(false);
+    expect([shown('centerlines-inherited'), role('centerlines-inherited').textContent]).toEqual([true, 'from Front']);
+    expect(role('centerlines-inherited').title).toContain('centerlines setting');
+    panel.show(row('Top', { parent: 'Front', side: 'below', aligned: true, centerlines: true, own: { ...none, centerlines: true } } as never), 'Front');
+    expect(shown('centerlines-inherit')).toBe(true);
+    role('centerlines-inherit').click();
+    expect(events.onSet).toHaveBeenLastCalledWith({ centerlines: null });
+  });
+
   it('each control asks for its one change', () => {
     const { panel, role, events } = mount();
     panel.show(row('Front', { configurations: ['Default', 'Wide'] }), '');

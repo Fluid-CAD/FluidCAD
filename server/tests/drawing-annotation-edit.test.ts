@@ -161,6 +161,16 @@ describe('insert-annotation', () => {
     expect(await written({ callee: 'centerline', references: [`feature('A').startFaces()`, `feature('A').endFaces()`] })).toBe(`centerline(front.feature('A').startFaces(), front.feature('A').endFaces());`);
   });
 
+  it('writes an angle of the sector beside the one that holds both lines, before its place', async () => {
+    const result = await apply(PLAIN, {
+      op: 'insert-annotation', callee: 'angle', viewLine: 6, references: [`feature('Base').sideFaces(0)`, `feature('Rib').sideFaces()`], supplement: true, labelAt: [18, 1],
+    });
+    expect(added(PLAIN, result.newCode)).toContain(`angle(front.feature('Base').sideFaces(0), front.feature('Rib').sideFaces()).supplement().labelAt(18, 1);`);
+    const plain = await apply(PLAIN, { op: 'insert-annotation', callee: 'angle', viewLine: 6, references: [`feature('Base').sideFaces(0)`, `feature('Rib').sideFaces()`], supplement: false });
+    expect(plain.newCode).not.toContain('supplement');
+    expect(await refusal(PLAIN, { op: 'insert-annotation', callee: 'dimension', viewLine: 6, references: [`feature('Base').startFaces()`], supplement: true })).toBe('only an angle() has a supplement');
+  });
+
   it('imports the filters a reference calls, once', async () => {
     const first = await apply(PLAIN, { op: 'insert-annotation', callee: 'radius', viewLine: 6, references: [`faces(face().cylinderCurve().nearest('y'))`] });
     expect(first.newCode.split('\n').slice(0, 3)).toEqual([
@@ -279,6 +289,21 @@ describe('annotation-properties', () => {
       ]);
     }
     expect(await set(thickness, 'aligned')).toBe(ANNOTATED);
+  });
+
+  it('sets an angle to the sector beside the one that holds both lines, and back', async () => {
+    const code = ANNOTATED.replace(`  centerMark(bore);`, `  angle(top.feature('Base').sideFaces(0), top.feature('Rib').sideFaces()).labelAt(20, 0);\n  centerMark(bore);`)
+      .replace('dimension, diameter, note, centerMark }', 'dimension, diameter, angle, note, centerMark }');
+    const line = lineOf(code, 'angle(top');
+    const beside = (await apply(code, { op: 'annotation-properties', line, set: { supplement: true } })).newCode;
+    expect(added(code, beside)).toEqual([`angle(top.feature('Base').sideFaces(0), top.feature('Rib').sideFaces()).labelAt(20, 0).supplement();`]);
+    // Written once, however often it is set; false and null both take it off.
+    expect((await apply(beside, { op: 'annotation-properties', line, set: { supplement: true } })).newCode).toBe(beside);
+    for (const off of [false, null]) {
+      expect((await apply(beside, { op: 'annotation-properties', line, set: { supplement: off } })).newCode).toBe(code);
+    }
+    expect(await refusal(ANNOTATED, { op: 'annotation-properties', line: thickness, set: { supplement: true } })).toBe('only an angle() has a supplement — dimension() measures no sector');
+    expect(await refusal(code, { op: 'annotation-properties', line, set: { supplement: 'yes' as never } })).toBe('supplement is true or false');
   });
 
   it('sets and clears how a value is stated', async () => {

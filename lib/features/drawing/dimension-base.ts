@@ -59,6 +59,8 @@ export type DimensionProperties = {
   /** What is written before the value (and before its ⌀ or R), and after it. */
   prefix: string;
   suffix: string;
+  /** An angle measures the sector beside the one that holds both its lines: its statement says `.supplement()`. */
+  supplement: boolean;
   /**
    * The statement is sound but what it names is not there to measure: a
    * feature that is gone or renamed, a bucket or a filter that names
@@ -223,6 +225,11 @@ export abstract class DimensionBase extends AnnotationObject {
     return null;
   }
 
+  /** Whether an angle's statement asks for the sector beside the one that holds both lines. */
+  protected statedSupplement(): boolean {
+    return false;
+  }
+
   /** See {@link DimensionProperties}. */
   getProperties(): DimensionProperties {
     const kind = this.built?.kind ?? this.statedKind();
@@ -238,6 +245,7 @@ export abstract class DimensionBase extends AnnotationObject {
       precision: this.ownPrecision ?? (kind === 'angle' ? ANGLE_DECIMALS : UNIT_DISPLAY_DECIMALS[this.unit]),
       prefix: this.ownPrefix ?? '',
       suffix: this.ownSuffix ?? '',
+      supplement: this.statedSupplement(),
       dangling: this.isDangling(),
       own: {
         orientation: this.statedOrientation() !== null,
@@ -538,6 +546,7 @@ export abstract class DimensionBase extends AnnotationObject {
       view: this.getView()?.id ?? null,
       references: this.references.map((reference) => reference.describe()),
       ...(this.statedOrientation() !== null ? { orientation: this.statedOrientation() } : {}),
+      ...(this.statedSupplement() ? { supplement: true } : {}),
       ...(this.label ? { labelAt: [...this.label] } : {}),
       ...(this.ownPrecision !== null ? { precision: this.ownPrecision } : {}),
       ...(this.ownPrefix !== null ? { prefix: this.ownPrefix } : {}),

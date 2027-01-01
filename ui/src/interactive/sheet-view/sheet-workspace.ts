@@ -6,6 +6,9 @@ const ICON_UNDO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" st
 const ICON_REDO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 9.5 3-3-3-3"/><path d="M13.5 6.5h-7a3.5 3.5 0 0 0 0 7H8"/></svg>';
 const ICON_INSERT_VIEW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="8" height="7" rx="0.5"/><path d="M12.5 9.5v5M10 12h5"/></svg>';
 const ICON_PROJECTED_VIEW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="5" width="5" height="6" rx="0.5"/><path d="M6.5 8h3" stroke-dasharray="1.2 1.2"/><rect x="9.5" y="5" width="5" height="6" rx="0.5" stroke-dasharray="2 1.4"/></svg>';
+const ICON_DIMENSION = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3v7M13.5 3v7M2.5 5.5h11"/><path d="m4.5 4-2 1.5 2 1.5M11.5 4l2 1.5-2 1.5"/><rect x="2.5" y="11" width="11" height="2.5" rx="0.5" stroke-opacity="0.55"/></svg>';
+const ICON_CENTERLINE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="4.5" stroke-opacity="0.55"/><path d="M8 1.5v2.2M8 6.5v3M8 12.3v2.2M1.5 8h2.2M6.5 8h3M12.3 8h2.2"/></svg>';
+const ICON_NOTE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13.5 6.5 8H9"/><path d="m2 13.5 .6-2.4M2 13.5l2.4-.5"/><path d="M10.5 5.5h4M10.5 8h4M10.5 10.5h2.5"/></svg>';
 const ICON_FIT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>';
 const ICON_EXPORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2v8M5 5l3-3 3 3M3 10v4h10v-4"/></svg>';
 
@@ -15,7 +18,8 @@ const ICON_EXPORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" 
  * file kind names it, `FileKinds.CORE`). It applies to drawing scenes only,
  * keeps the panel column on screen (the Sheets list and the timeline are a
  * drawing's own), and its buttons — Undo, Redo, Insert view, Projected
- * view, Fit, Export — are all the toolbar shows meanwhile: a drawing has
+ * view, Dimension, Centerline, Note, Fit, Export — are all the toolbar
+ * shows meanwhile: a drawing has
  * none of the model's tools, and the page's own Undo and Redo are under the
  * workspace's buttons with the rest. Undo and Redo are always there, greyed
  * while the history has no step their way (`SheetWorkspace.setHistory`).
@@ -33,6 +37,9 @@ export const SHEET_WORKSPACE: WorkspaceSpec = {
     { id: 'redo', title: 'Redo the edit undone', label: 'Redo', icon: ICON_REDO, disabled: true },
     { id: 'insert-view', title: 'Insert a view of a part: choose it, then click on the sheet', label: 'Insert view', icon: ICON_INSERT_VIEW, toggle: true, keywords: ['view', 'add'] },
     { id: 'projected-view', title: 'Project a view off the selected one: move to a side of it and click', label: 'Projected view', icon: ICON_PROJECTED_VIEW, toggle: true, keywords: ['view', 'projection'] },
+    { id: 'dimension', title: 'Dimension: click an edge, a circle or two things of a view, then where its value goes', label: 'Dimension', icon: ICON_DIMENSION, toggle: true, shortcut: 'd', keywords: ['dimension', 'length', 'diameter', 'radius', 'angle', 'measure'] },
+    { id: 'centerline', title: 'Center mark of a circle, or a centerline of a cylinder or between two edges', label: 'Centerline', icon: ICON_CENTERLINE, toggle: true, keywords: ['centerline', 'center mark', 'centre', 'axis', 'symmetry'] },
+    { id: 'note', title: 'Note: click on the sheet to write one, or first on an edge for a leader', label: 'Note', icon: ICON_NOTE, toggle: true, keywords: ['note', 'text', 'leader', 'annotation'] },
     { id: 'fit', title: 'Fit the sheet to the pane', label: 'Fit', icon: ICON_FIT, keywords: ['zoom'] },
     { id: 'export', title: 'Export the drawing\'s sheets as SVG', label: 'Export', icon: ICON_EXPORT, keywords: ['svg'] },
   ],
@@ -45,11 +52,17 @@ export type SheetWorkspaceDeps = SheetPaneEvents & {
   onInsertTool?(): void;
   /** The Projected view button. */
   onProjectedTool?(): void;
+  /** The Dimension, Centerline and Note buttons. */
+  onAnnotationTool?(tool: SheetAnnotationTool): void;
   /** The Undo and Redo buttons: the editor's history, as the page's own buttons step it. */
   onHistory?(action: 'undo' | 'redo'): void;
   /** The count of dangling annotations beside the caption was pressed. */
   onDangling?(): void;
 };
+
+/** The annotation tools of the sheet's toolbar, by their button's id. */
+export type SheetAnnotationTool = 'dimension' | 'centerline' | 'note';
+const ANNOTATION_TOOLS: readonly SheetAnnotationTool[] = ['dimension', 'centerline', 'note'];
 
 /** What the sheet says beside its caption: a count to act on ("2 dangling dimensions"), and the whole of it as a tooltip. */
 export type SheetNotice = { text: string; title: string };
@@ -88,7 +101,7 @@ export class SheetWorkspace implements WorkspaceInstance {
   /** The banner the pane's fit is watched for, once it is on the page. */
   private banner: HTMLElement | null = null;
   private resizes: ResizeObserver | null = null;
-  private readonly commands: Record<'insert-view' | 'projected-view' | 'undo' | 'redo', WorkspaceCommand>;
+  private readonly commands: Record<'insert-view' | 'projected-view' | SheetAnnotationTool | 'undo' | 'redo', WorkspaceCommand>;
 
   constructor(workspace: WorkspaceContext, deps: SheetWorkspaceDeps) {
     this.root = workspace.root;
@@ -121,6 +134,11 @@ export class SheetWorkspace implements WorkspaceInstance {
       onInsert: deps.onInsert,
       onProject: deps.onProject,
       onToolCancel: deps.onToolCancel,
+      onPickMove: deps.onPickMove,
+      onPickClick: deps.onPickClick,
+      onToolNext: deps.onToolNext,
+      onLabelMove: deps.onLabelMove,
+      onNoteMove: deps.onNoteMove,
     });
     // The pane's room changes without the host laying anything out: the code
     // column sliding open moves its left edge, and the panel column with it.
@@ -136,18 +154,24 @@ export class SheetWorkspace implements WorkspaceInstance {
     workspace.command('export').onRun(() => deps.onExport());
     workspace.command('insert-view').onRun(() => deps.onInsertTool?.());
     workspace.command('projected-view').onRun(() => deps.onProjectedTool?.());
+    for (const tool of ANNOTATION_TOOLS) {
+      workspace.command(tool).onRun(() => deps.onAnnotationTool?.(tool));
+    }
     workspace.command('undo').onRun(() => deps.onHistory?.('undo'));
     workspace.command('redo').onRun(() => deps.onHistory?.('redo'));
     this.commands = {
       'insert-view': workspace.command('insert-view'),
       'projected-view': workspace.command('projected-view'),
+      dimension: workspace.command('dimension'),
+      centerline: workspace.command('centerline'),
+      note: workspace.command('note'),
       undo: workspace.command('undo'),
       redo: workspace.command('redo'),
     };
   }
 
   /** A tool's button is down (its tool has the pane) or up. */
-  setToolPressed(tool: 'insert-view' | 'projected-view', pressed: boolean): void {
+  setToolPressed(tool: 'insert-view' | 'projected-view' | SheetAnnotationTool, pressed: boolean): void {
     this.commands[tool].setPressed(pressed);
   }
 

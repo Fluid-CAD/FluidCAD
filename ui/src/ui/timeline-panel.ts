@@ -323,6 +323,12 @@ export class TimelinePanel {
    */
   rowDetail?: (obj: SceneObjectRender) => string | null;
   /**
+   * With {@link TimelinePanelOptions.statements}: what a row's menu offers
+   * beside Rename and Remove, in order — a drawing's "Re-attach" of a
+   * dangling annotation. `icon` is SVG markup of the app's own.
+   */
+  statementActions?: (obj: SceneObjectRender) => { id: string; label: string; icon: string; run(): void }[];
+  /**
    * With {@link TimelinePanelOptions.statements}: the pointer came over a
    * row, or left the rows (null) — the host lights what the row stands for.
    */
@@ -1779,7 +1785,7 @@ export class TimelinePanel {
       iconSrc = iconUrl(isSheetMetalPart ? 'box-sheet-metal' : isActivePart ? 'box-blue' : 'box');
     }
 
-    let itemClass = `group flex items-center gap-1 px-3 py-1.5 ${PANEL_ROW_COMFORTABLE} cursor-pointer hover:bg-base-content/[0.06] text-sm`;
+    let itemClass = `group ${this.statements ? 'relative ' : ''}flex items-center gap-1 px-3 py-1.5 ${PANEL_ROW_COMFORTABLE} cursor-pointer hover:bg-base-content/[0.06] text-sm`;
     const indent = TimelinePanel.indentClass(depth);
     if (indent) {
       itemClass += ` ${indent}`;
@@ -1832,7 +1838,8 @@ export class TimelinePanel {
       : '';
     const detail = this.statements && !unevaluated ? this.rowDetail?.(obj) : null;
     const detailSpan = detail
-      ? `<span class="shrink-0 text-xs tabular-nums opacity-60" data-row-detail>${this.escapeHtml(detail)}</span>`
+      // It gives way before the name does: a value cut short says less than a name cut short hides.
+      ? `<span class="min-w-0 shrink-[99] truncate text-xs tabular-nums opacity-60" data-row-detail>${this.escapeHtml(detail)}</span>`
       : '';
     // A non-fatal notice (an unknown material id) — the row built, so it
     // keeps its colour and gets a warning triangle carrying the message.
@@ -1847,9 +1854,12 @@ export class TimelinePanel {
       chevron = `<span data-toggle="${obj.id}" class="flex items-center justify-center w-5 h-5 ${PANEL_ROW_FOLD_COMFORTABLE} opacity-50 hover:opacity-100 transition-transform ${rotation}">
         ${ICON_CHEVRON_RIGHT}
       </span>`;
-    } else {
+    } else if (!(this.statements && depth >= 2)) {
       chevron = '<span class="w-4"></span>';
     }
+    // A statement under its view (a drawing's dimension under the view it
+    // measures) holds nothing to fold: it has no place kept for a chevron, and
+    // its name has that much more of a narrow column.
 
     // A consumed sketch, plane or axis (one a feature hid in this world)
     // carries an eye: shown ones wear it always, hidden ones reveal it on
@@ -1910,7 +1920,13 @@ export class TimelinePanel {
         : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 ';
       // Beside an eye the dots follow it: a second `ml-auto` would split the
       // row's free space between the two and strand the eye mid-row.
-      const menuPush = eyeBtn ? '' : 'ml-auto ';
+      // A statement's dots lie over the end of its row under a pointer that
+      // hovers, where they show on hover alone: hidden, they take nothing of
+      // the width a name and its value have. A finger sees them always, in
+      // the row's own flow.
+      const menuPush = this.statements
+        ? 'ml-auto [@media(hover:hover)]:absolute [@media(hover:hover)]:right-2 [@media(hover:hover)]:top-1/2 [@media(hover:hover)]:-translate-y-1/2 [@media(hover:hover)]:bg-base-200 '
+        : eyeBtn ? '' : 'ml-auto ';
       menuBtn = `<button class="${menuPush}btn btn-ghost btn-square btn-xs h-5 min-h-0 ${PANEL_ROW_BTN_COMFORTABLE} ${menuVisibility}text-base-content/40 hover:text-base-content/70 shrink-0 [&>svg]:size-4" data-row-menu="${index}" title="${menuTitle}" aria-label="${this.escapeAttribute(`${menuTitle}: ${name}`)}" aria-haspopup="menu">${ICON_DOTS_VERTICAL}</button>`;
     }
 
@@ -1943,7 +1959,8 @@ export class TimelinePanel {
     const activeDot = isActivePart
       ? `<span class="ml-0.5 w-1.5 h-1.5 rounded-full ${partTone.dot} shrink-0" title="Active part — new features land inside its body"></span>`
       : '';
-    const nameClass = isActivePart ? 'truncate font-semibold' : 'truncate';
+    // Beside what it comes to (a statement's value) the name is whole for as long as the row has room for it: the value is cut first.
+    const nameClass = isActivePart ? 'truncate font-semibold' : detail ? 'truncate shrink-0 max-w-[calc(100%-1.75rem)]' : 'truncate';
     const rowTarget = unevaluated
       ? `data-history-index="${displayIndex}" data-evaluated="false" tabindex="0" title="Not evaluated. Name and structure are from the last complete evaluation."`
       : `data-index="${index}" data-rollback-index="${rollbackIndex}"`;
@@ -2149,8 +2166,13 @@ export class TimelinePanel {
       }
       // Remove where the host takes it on (a drawing's rows): it confirms what goes along.
       const removes = this.onRemoveFeature !== undefined;
+      const extra = this.statementActions?.(obj) ?? [];
       dropdown.innerHTML = `
-        <ul class="menu menu-xs p-1 min-w-[160px]">
+        <ul class="menu menu-xs p-1 min-w-[160px]">${extra.map(action => `
+          <li><button data-action="own:${this.escapeAttribute(action.id)}" class="flex items-center gap-2">
+            <span class="flex items-center justify-center w-4 h-4 shrink-0 [&>svg]:size-3.5">${action.icon}</span>
+            <span>${this.escapeHtml(action.label)}</span>
+          </button></li>`).join('')}
           <li><button data-action="rename" class="flex items-center gap-2">
             <span class="flex items-center justify-center w-4 h-4 shrink-0 [&>svg]:size-3.5">${ICON_PENCIL}</span>
             <span>Rename</span>
@@ -2173,6 +2195,13 @@ export class TimelinePanel {
         this.closeDropdown();
         this.onRemoveFeature?.(obj);
       });
+      for (const button of dropdown.querySelectorAll('[data-action^="own:"]')) {
+        const action = extra.find(candidate => `own:${candidate.id}` === button.getAttribute('data-action'));
+        button.addEventListener('click', () => {
+          this.closeDropdown();
+          action?.run();
+        });
+      }
       this.closeDropdownOnOutsideClick(dropdown);
       return;
     }

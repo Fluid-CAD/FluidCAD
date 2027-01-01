@@ -100,6 +100,18 @@ export class DrawingMode {
     return part?.sourceLocation?.filePath ?? null;
   }
 
+  /**
+   * The references a row's statement is written with, as the render states
+   * them (`front.feature('Bore').internalFaces()`): a dimension's, a
+   * centerline's or a center mark's one or two, a note's leader. None for a
+   * row that has none, or whose render does not say.
+   */
+  statedReferences(rowId: string): string[] {
+    const stated = this.shown?.result.find(row => row.id === rowId)?.object as { references?: unknown; leader?: unknown } | undefined;
+    const references = Array.isArray(stated?.references) ? stated.references : typeof stated?.leader === 'string' ? [stated.leader] : [];
+    return references.filter((reference): reference is string => typeof reference === 'string');
+  }
+
   /** The row picked, in the render on screen; null for none. */
   get picked(): DrawingRow | null {
     return this.pickedRow();

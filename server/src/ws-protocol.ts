@@ -344,7 +344,9 @@ export type SerializedAssembly = {
  *   millimetres) and the `frame` that is read in (span, radial or angular,
  *   as `lib/drafting/dimension-label.ts` has them), its `value` — a length
  *   in the model's unit (`modelUnit`) or an angle in degrees — the `text`
- *   the sheet states, its `precision`, `prefix` and `suffix`, `own` (what
+ *   the sheet states, its `precision`, `prefix` and `suffix`, `supplement`
+ *   (an angle measures the sector beside the one that holds both its
+ *   lines), `own` (what
  *   its statement sets itself) and `dangling` — its references name
  *   nothing to measure any more, with `status: 'error'` and the reason in
  *   `message`. A `centerline` or `center-mark` row has `centerline`

@@ -103,6 +103,8 @@ export type DrawingPicksRequest = {
   cursor?: [number, number];
   /** A linear dimension's orientation, fixed whatever the cursor says. */
   orientation?: InferredOrientation;
+  /** An angle of the sector beside the one that holds both lines: `.supplement()`. */
+  supplement?: boolean;
   /**
    * How many references the annotation the picks are for has, when the
    * picks are not all of them: one pick to replace one end of a dimension
@@ -115,7 +117,7 @@ export type DrawingPicksResult =
   | {
     ok: true;
     references: PickedReference[];
-    /** The dimension the picks make, for a dimension's purpose; null for a centerline, a center mark or a leader. */
+    /** The dimension the picks make, for a dimension's purpose; null for a centerline, a center mark or a leader, and for one point alone left to the rule, which waits for a second pick. */
     dimension: Exclude<InferredDimension, { kind: null }> | null;
     /** The unit a length is in: the model's. */
     unit: LengthUnit;
@@ -207,11 +209,13 @@ export class DrawingPicks {
         let dimension: Exclude<InferredDimension, { kind: null }> | null = null;
         if (ends === picks.length && (purpose === 'auto' || purpose === 'linear' || purpose === 'diameter' || purpose === 'radius' || purpose === 'angle')) {
           const cursor = request.cursor ? { x: request.cursor[0], y: request.cursor[1] } : null;
-          const inferred = DimensionInference.of(references.map((reference) => reference.anchor), cursor, purpose === 'auto' ? null : purpose, request.orientation ?? null);
-          if ('reason' in inferred) {
+          const inferred = DimensionInference.of(references.map((reference) => reference.anchor), cursor, purpose === 'auto' ? null : purpose, request.orientation ?? null, request.supplement === true);
+          // One point left to the rule is the first of two picks: it makes no dimension yet, and is no refusal.
+          const waiting = purpose === 'auto' && references.length === 1 && references[0].anchor.kind === 'point';
+          if ('reason' in inferred && !waiting) {
             return { ok: false, reason: inferred.reason };
           }
-          dimension = inferred;
+          dimension = 'reason' in inferred ? null : inferred;
         }
         return { ok: true, references, dimension, unit: placed.drawing.unit };
       } finally {

@@ -15,6 +15,9 @@ export type AnnotationKind = {
  */
 export const ANNOTATION_KINDS: Readonly<Record<string, AnnotationKind>> = {
   dimension: { one: 'dimension', many: 'dimensions' },
+  centerline: { one: 'centerline', many: 'centerlines' },
+  'center-mark': { one: 'center mark', many: 'center marks' },
+  note: { one: 'note', many: 'notes' },
 };
 
 /** What an annotation of a kind {@link ANNOTATION_KINDS} does not list is called. */
@@ -23,13 +26,14 @@ const ANNOTATION: AnnotationKind = { one: 'annotation', many: 'annotations' };
 /** The rows a drawing is built of: everything else on a sheet annotates them. */
 const STRUCTURE_KINDS: ReadonlySet<string> = new Set(['sheet', 'view', 'projected-view']);
 
-/** What a row's annotation says of itself, whichever kind it is: the part of `DrawingRow.dimension` every kind is read by. */
+/** What a row's annotation says of itself, whichever kind it is: the part of `DrawingRow.dimension`, `.centerline` and `.note` every kind is read by. */
 type AnnotationProperties = { view?: string | null; text?: string | null; dangling?: boolean };
 
 /**
- * A drawing's annotations as the page reads them — a dimension, and the
- * kinds that follow it: rows that draw on a sheet, measure a view and hold
- * nothing. Read by `row.kind` and by the few values every kind states (the
+ * A drawing's annotations as the page reads them — a dimension, a
+ * centerline, a center mark, a note: rows that draw on a sheet, measure or
+ * mark a view and hold nothing. The centerlines and center marks a view
+ * draws by itself are no rows: they are the view's, and no statement. Read by `row.kind` and by the few values every kind states (the
  * view it is of, the text the sheet states, whether it dangles), so a new
  * kind is listed and drawn without a line here changing.
  */
@@ -54,10 +58,17 @@ export class AnnotationRows {
     return AnnotationRows.is(row) ? AnnotationRows.properties(row)?.view ?? null : null;
   }
 
-  /** What the sheet states for an annotation (a dimension's value); null when it states nothing, or did not build. */
+  /**
+   * What the sheet states for an annotation — a dimension's value, the
+   * first line of a note; null when it states nothing, or did not build.
+   */
   static textOf(row: DrawingRow): string | null {
     const text = AnnotationRows.is(row) ? AnnotationRows.properties(row)?.text : null;
-    return typeof text === 'string' && text !== '' ? text : null;
+    if (typeof text !== 'string' || text === '') {
+      return null;
+    }
+    const [first, ...rest] = text.split('\n');
+    return rest.length > 0 ? `${first}…` : first;
   }
 
   /** Whether an annotation's references name nothing to measure any more. */
@@ -82,6 +93,6 @@ export class AnnotationRows {
   }
 
   private static properties(row: DrawingRow): AnnotationProperties | undefined {
-    return row.dimension;
+    return row.dimension ?? row.centerline ?? row.note;
   }
 }

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  addDrawingSheet, alignDrawingView, createDrawing, deleteDrawingRow, insertDrawingView, insertProjectedDrawingView,
-  measurePartFile, moveDrawingView, previewDrawingDelete, setDrawingSheet, setDrawingViewProperties,
+  addDrawingSheet, alignDrawingView, createDrawing, deleteDrawingRow, insertDrawingCenterline, insertDrawingDimension, insertDrawingNote,
+  insertDrawingView, insertProjectedDrawingView, measurePartFile, moveDrawingView, previewDrawingDelete, reattachDrawingAnnotation,
+  resolveDrawingPicks, setDrawingAnnotationProperties, setDrawingSheet, setDrawingViewProperties,
 } from '../src/api/drawing-edits';
 
 // The requests of the drawing's edits, as the server's routes take them
@@ -61,6 +62,35 @@ describe('the drawing edits\' requests', () => {
 
     await createDrawing({ part: '/ws/bracket.part.js', size: 'A3', standard: 'iso', orientation: 'landscape', views: 'three-view+iso', scale: 'auto' });
     expect(last()).toEqual({ route: 'drawing/create', body: { part: '/ws/bracket.part.js', size: 'A3', standard: 'iso', orientation: 'landscape', views: 'three-view+iso', scale: 'auto' } });
+  });
+
+  it('each annotation edit posts its route\'s body, and answers what the server named on the way', async () => {
+    const pick = { sources: [{ body: 0, sub: { type: 'edge' as const, index: 3 } }], entity: 4 };
+    const end = { ...pick, snap: 'end' as const, point: [100, 0] as [number, number] };
+    answer.body = { success: true, references: [{ text: 'edges(0)', tier: 'bucket', snap: null, feature: null, anchor: { kind: 'point', at: { x: 0, y: 0 } } }], dimension: null };
+    expect((await resolveDrawingPicks({ view: at, picks: [pick, end] })).references).toHaveLength(1);
+    expect(last()).toEqual({ route: 'drawing/resolve-picks', body: { view: at, picks: [pick, end] } });
+
+    answer.body = { success: true, filePath: FILE, line: 12, named: [{ filePath: '/ws/p.part.js', line: 4, name: 'Extrude 2' }] };
+    expect(await insertDrawingDimension({ view: at, picks: [pick, end], kind: 'angle', supplement: true, labelAt: [18, 1] }))
+      .toEqual({ success: true, filePath: FILE, line: 12, named: [{ filePath: '/ws/p.part.js', line: 4, name: 'Extrude 2' }] });
+    expect(last()).toEqual({ route: 'drawing/insert-dimension', body: { view: at, picks: [pick, end], kind: 'angle', supplement: true, labelAt: [18, 1] } });
+
+    await insertDrawingCenterline({ view: at, picks: [pick], kind: 'centerline' });
+    expect(last()).toEqual({ route: 'drawing/insert-centerline', body: { view: at, picks: [pick], kind: 'centerline' } });
+    await insertDrawingNote({ sheet: { filePath: FILE, line: 5 }, text: 'DEBURR', at: [30, 30] });
+    expect(last()).toEqual({ route: 'drawing/insert-note', body: { sheet: { filePath: FILE, line: 5 }, text: 'DEBURR', at: [30, 30] } });
+    await insertDrawingNote({ view: at, pick, text: 'RAMP', at: [60, 40] });
+    expect(last().body).toEqual({ view: at, pick, text: 'RAMP', at: [60, 40] });
+    await setDrawingAnnotationProperties(at, { labelAt: null, precision: 1 });
+    expect(last()).toEqual({ route: 'drawing/annotation-properties', body: { sourceLocation: at, set: { labelAt: null, precision: 1 } } });
+    await reattachDrawingAnnotation({ sourceLocation: at, index: 1, view: { filePath: FILE, line: 6 }, pick });
+    expect(last()).toEqual({ route: 'drawing/reattach', body: { sourceLocation: at, index: 1, view: { filePath: FILE, line: 6 }, pick } });
+    await setDrawingViewProperties(at, { centerlines: false });
+    expect(last().body).toEqual({ sourceLocation: at, set: { centerlines: false } });
+
+    answer = { ok: false, status: 422, body: { success: false, reason: 'Pick a circle, an arc, or a cylinder seen from the side.', pick: 0 } };
+    expect(await resolveDrawingPicks({ view: at, picks: [pick], kind: 'diameter' })).toEqual({ success: false, reason: 'Pick a circle, an arc, or a cylinder seen from the side.' });
   });
 
   it('a delete is asked about first with dryRun, and answers what goes along', async () => {

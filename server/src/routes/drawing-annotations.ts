@@ -88,6 +88,10 @@ function pickOf(pick: DrawingPick): DrawingPick {
  * request is one edit of the drawing — one undo step — and what is written
  * is what was shown.
  *
+ * An angle is of the sector that holds both its lines, or with
+ * `supplement: true` of the one beside it (`.supplement()`), which is how
+ * the sector under the cursor is the one written.
+ *
  * A pick that lands on a feature with no `.name()` names it first: its
  * statement in the part's file takes `.name('<its numbered label>')`, an
  * edit of that file and an undo step of its own, reported as `named`. A
@@ -224,12 +228,13 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
   // What the picks would be written as, and the dimension they make: nothing is written.
   router.post('/drawing/resolve-picks', async (req, res) => {
     const view = location(req.body?.view);
-    const { picks, kind, cursor, orientation } = req.body ?? {};
+    const { picks, kind, cursor, orientation, supplement } = req.body ?? {};
     if (!view || !Array.isArray(picks) || picks.length < 1 || picks.length > 2 || !picks.every(isPick)
       || (kind !== undefined && !PICK_PURPOSES.includes(kind))
       || (cursor !== undefined && !DrawingEdit.isPoint(cursor))
-      || (orientation !== undefined && !AnnotationEdit.isOrientation(orientation))) {
-      res.status(400).json({ error: `Invalid request body: { view: { filePath, line }, picks: [${PICK_SHAPE}] (one or two), kind?: 'auto' | 'linear' | 'diameter' | 'radius' | 'angle' | 'centerline' | 'center-mark' | 'leader', cursor?: [x, y], orientation?: 'horizontal' | 'vertical' | 'aligned' }` });
+      || (orientation !== undefined && !AnnotationEdit.isOrientation(orientation))
+      || (supplement !== undefined && typeof supplement !== 'boolean')) {
+      res.status(400).json({ error: `Invalid request body: { view: { filePath, line }, picks: [${PICK_SHAPE}] (one or two), kind?: 'auto' | 'linear' | 'diameter' | 'radius' | 'angle' | 'centerline' | 'center-mark' | 'leader', cursor?: [x, y], orientation?: 'horizontal' | 'vertical' | 'aligned', supplement?: boolean }` });
       return;
     }
     const row = viewRow(res, view);
@@ -239,6 +244,7 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
     const result = resolve(res, {
       view: row.id, picks: picks.map(pickOf), purpose: kind ?? 'auto',
       ...(cursor !== undefined ? { cursor } : {}), ...(orientation !== undefined ? { orientation } : {}),
+      ...(supplement === true ? { supplement } : {}),
     });
     if (!result) {
       return;
@@ -246,7 +252,9 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
     res.json({
       success: true,
       references: result.references.map(stated),
-      dimension: result.dimension ? { ...result.dimension, unit: result.dimension.kind === 'angle' ? 'deg' : result.unit } : null,
+      dimension: result.dimension
+        ? { ...result.dimension, unit: result.dimension.kind === 'angle' ? 'deg' : result.unit, ...(result.dimension.kind === 'angle' ? { supplement: supplement === true } : {}) }
+        : null,
       wouldName: wouldName(result.references),
     });
   });
@@ -254,17 +262,18 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
   // A dimension of one or two picks: the kind asked for, else the one the picks make (`DimensionInference`).
   router.post('/drawing/insert-dimension', async (req, res) => {
     const view = location(req.body?.view);
-    const { picks, kind, cursor, orientation, labelAt, precision, prefix, suffix, name } = req.body ?? {};
+    const { picks, kind, cursor, orientation, supplement, labelAt, precision, prefix, suffix, name } = req.body ?? {};
     if (!view || !Array.isArray(picks) || picks.length < 1 || picks.length > 2 || !picks.every(isPick)
       || (kind !== undefined && !DIMENSION_KINDS.includes(kind))
       || (cursor !== undefined && !DrawingEdit.isPoint(cursor))
       || (orientation !== undefined && !AnnotationEdit.isOrientation(orientation))
+      || (supplement !== undefined && typeof supplement !== 'boolean')
       || (labelAt !== undefined && !DrawingEdit.isPoint(labelAt))
       || (precision !== undefined && !AnnotationEdit.isPrecision(precision))
       || (prefix !== undefined && !AnnotationEdit.isAffix(prefix))
       || (suffix !== undefined && !AnnotationEdit.isAffix(suffix))
       || (name !== undefined && typeof name !== 'string')) {
-      res.status(400).json({ error: `Invalid request body: { view: { filePath, line }, picks: [${PICK_SHAPE}] (one or two), kind?: 'auto' | 'linear' | 'diameter' | 'radius' | 'angle', cursor?: [x, y], orientation?: 'horizontal' | 'vertical' | 'aligned', labelAt?: [u, v], precision?: 0–8, prefix?, suffix?, name? }` });
+      res.status(400).json({ error: `Invalid request body: { view: { filePath, line }, picks: [${PICK_SHAPE}] (one or two), kind?: 'auto' | 'linear' | 'diameter' | 'radius' | 'angle', cursor?: [x, y], orientation?: 'horizontal' | 'vertical' | 'aligned', supplement?: boolean, labelAt?: [u, v], precision?: 0–8, prefix?, suffix?, name? }` });
       return;
     }
     if (refused(res, view.filePath)) {
@@ -277,11 +286,16 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
     const result = resolve(res, {
       view: row.id, picks: picks.map(pickOf), purpose: kind ?? 'auto',
       ...(cursor !== undefined ? { cursor } : {}), ...(orientation !== undefined ? { orientation } : {}),
+      ...(supplement === true ? { supplement } : {}),
     });
     if (!result) {
       return;
     }
-    const dimension = result.dimension!;
+    const dimension = result.dimension;
+    if (!dimension) {
+      res.status(422).json({ success: false, reason: 'One point measures nothing: pick a second point or an edge.' });
+      return;
+    }
     const callee: AnnotationCallee = dimension.kind === 'linear' ? 'dimension' : dimension.kind;
     await write(res, view.filePath, {
       op: 'insert-annotation',
@@ -289,6 +303,7 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
       viewLine: view.line,
       references: result.references.map((reference) => reference.text),
       ...(dimension.kind === 'linear' && dimension.orientation !== 'aligned' ? { orientation: dimension.orientation } : {}),
+      ...(dimension.kind === 'angle' && supplement === true ? { supplement: true } : {}),
       ...(labelAt !== undefined ? { labelAt } : {}),
       ...(precision !== undefined ? { precision } : {}),
       ...(prefix !== undefined ? { prefix } : {}),
@@ -299,6 +314,7 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
       orientation: dimension.orientation,
       value: dimension.value,
       unit: dimension.kind === 'angle' ? 'deg' : result.unit,
+      ...(dimension.kind === 'angle' ? { supplement: supplement === true } : {}),
     });
   });
 
@@ -387,13 +403,13 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
     const at = location(req.body?.sourceLocation);
     const set = req.body?.set;
     if (!at || !set || typeof set !== 'object' || Array.isArray(set)) {
-      res.status(400).json({ error: "Invalid request body: { sourceLocation: { filePath, line }, set: { labelAt?: [u, v] | null, orientation?: 'horizontal' | 'vertical' | 'aligned' | null, precision?: 0–8 | null, prefix?: text | null, suffix?: text | null, text? } }" });
+      res.status(400).json({ error: "Invalid request body: { sourceLocation: { filePath, line }, set: { labelAt?: [u, v] | null, orientation?: 'horizontal' | 'vertical' | 'aligned' | null, supplement?: boolean | null, precision?: 0–8 | null, prefix?: text | null, suffix?: text | null, text? } }" });
       return;
     }
     if (refused(res, at.filePath)) {
       return;
     }
-    const known: (keyof AnnotationPropertyChanges)[] = ['labelAt', 'orientation', 'precision', 'prefix', 'suffix', 'text'];
+    const known: (keyof AnnotationPropertyChanges)[] = ['labelAt', 'orientation', 'supplement', 'precision', 'prefix', 'suffix', 'text'];
     const changes: Record<string, unknown> = {};
     for (const key of known) {
       if (set[key] !== undefined) {

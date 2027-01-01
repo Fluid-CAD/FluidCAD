@@ -33,6 +33,8 @@ export type DrawingViewPropertyChanges = {
   scale?: DrawingScale | null;
   hiddenLines?: boolean | null;
   tangentEdges?: DrawingTangentEdges | null;
+  /** Whether the view draws the centerlines and center marks of its model's cylinders by itself. */
+  centerlines?: boolean | null;
   rotate?: number | null;
   configuration?: string | null;
   orientation?: string;
@@ -167,6 +169,129 @@ export function setDrawingSheet(request: SetDrawingSheetRequest): Promise<Drawin
 /** "Create drawing of…": write a new drawing file of a part beside it. */
 export function createDrawing(request: CreateDrawingRequest): Promise<CreateDrawingResult> {
   return post<CreateDrawingResult>('create', request);
+}
+
+// --- annotations (`server/src/routes/drawing-annotations.ts`) ----------------
+
+/** What is under the cursor in a view, as the server reads it: the sources of one curve, its place, and a point of it. */
+export type DrawingPick = {
+  sources: { body: number; sub: { type: 'edge' | 'face'; index: number } }[];
+  entity?: number;
+  snap?: 'start' | 'end' | 'center';
+  point?: [number, number];
+};
+
+export type DrawingDimensionKind = 'linear' | 'diameter' | 'radius' | 'angle';
+export type DrawingDimensionOrientation = 'horizontal' | 'vertical' | 'aligned';
+
+/** A pick as the reference it would be written as, and what it is in its view (`InferenceAnchor`, the view's own coordinates). */
+export type DrawingPickedReference = {
+  text: string;
+  tier: string;
+  snap: 'start' | 'end' | 'center' | null;
+  feature: { name: string; named: boolean } | null;
+  anchor: DrawingPickAnchor;
+};
+
+type Point = { x: number; y: number };
+export type DrawingPickAnchor =
+  | { kind: 'point'; at: Point }
+  | { kind: 'line'; a: Point; b: Point; trueLength?: number }
+  | { kind: 'circle'; center: Point; radius: number; sweep?: number }
+  | { kind: 'silhouettes'; lines: [[Point, Point], [Point, Point]]; diameter: number };
+
+export type ResolveDrawingPicksRequest = {
+  view: DrawingRowLocation;
+  picks: DrawingPick[];
+  kind?: 'auto' | DrawingDimensionKind | 'centerline' | 'center-mark' | 'leader';
+  cursor?: [number, number];
+  orientation?: DrawingDimensionOrientation;
+  supplement?: boolean;
+};
+
+/** What the picks would be written as; nothing is written. */
+export type ResolveDrawingPicksResult = {
+  success: boolean;
+  reason?: string;
+  references?: DrawingPickedReference[];
+  dimension?: { kind: DrawingDimensionKind; orientation: DrawingDimensionOrientation | null; value: number; unit: string; supplement?: boolean } | null;
+};
+
+/**
+ * An annotation edit's answer: an edit's, with the features a pick named in
+ * their part's file on the way (`named`) and those that kept a numbered
+ * label, with why (`unnamed`).
+ */
+export type DrawingAnnotationResult = DrawingEditResult & {
+  named?: { filePath: string; line: number; name: string }[];
+  unnamed?: { name: string; reason: string }[];
+};
+
+export type InsertDrawingDimensionRequest = {
+  view: DrawingRowLocation;
+  picks: DrawingPick[];
+  kind?: 'auto' | DrawingDimensionKind;
+  cursor?: [number, number];
+  orientation?: DrawingDimensionOrientation;
+  /** An angle of the sector beside the one that holds both lines. */
+  supplement?: boolean;
+  labelAt?: [number, number];
+};
+
+export type InsertDrawingCenterlineRequest = {
+  view: DrawingRowLocation;
+  picks: DrawingPick[];
+  kind?: 'centerline' | 'center-mark';
+};
+
+/** A note on a sheet, or with a leader to a pick in a view; `at` is where its first line starts, paper millimetres. */
+export type InsertDrawingNoteRequest = { text: string; at?: [number, number] }
+  & ({ sheet: DrawingRowLocation } | { view: DrawingRowLocation; pick: DrawingPick });
+
+/** What an annotation's panel and a drag change: each key one chained call, null taking the call off. */
+export type DrawingAnnotationPropertyChanges = {
+  labelAt?: [number, number] | null;
+  orientation?: DrawingDimensionOrientation | null;
+  supplement?: boolean | null;
+  precision?: number | null;
+  prefix?: string | null;
+  suffix?: string | null;
+  text?: string;
+};
+
+export type ReattachDrawingAnnotationRequest = {
+  sourceLocation: DrawingRowLocation;
+  /** Which of its references: 0 when left out. */
+  index?: 0 | 1;
+  /** The view picked in. */
+  view: DrawingRowLocation;
+  pick: DrawingPick;
+};
+
+export function resolveDrawingPicks(request: ResolveDrawingPicksRequest): Promise<ResolveDrawingPicksResult> {
+  return post<ResolveDrawingPicksResult>('resolve-picks', request);
+}
+
+export function insertDrawingDimension(request: InsertDrawingDimensionRequest): Promise<DrawingAnnotationResult> {
+  return post<DrawingAnnotationResult>('insert-dimension', request);
+}
+
+/** A center mark of one circle, a centerline of a cylinder seen from the side or between two picks. */
+export function insertDrawingCenterline(request: InsertDrawingCenterlineRequest): Promise<DrawingAnnotationResult> {
+  return post<DrawingAnnotationResult>('insert-centerline', request);
+}
+
+export function insertDrawingNote(request: InsertDrawingNoteRequest): Promise<DrawingAnnotationResult> {
+  return post<DrawingAnnotationResult>('insert-note', request);
+}
+
+export function setDrawingAnnotationProperties(sourceLocation: DrawingRowLocation, set: DrawingAnnotationPropertyChanges): Promise<DrawingAnnotationResult> {
+  return post<DrawingAnnotationResult>('annotation-properties', { sourceLocation, set });
+}
+
+/** Write one reference of an annotation again from a pick: how a dangling one is put right. */
+export function reattachDrawingAnnotation(request: ReattachDrawingAnnotationRequest): Promise<DrawingAnnotationResult> {
+  return post<DrawingAnnotationResult>('reattach', request);
 }
 
 /** A part file's box, in its own unit: what a view to be is sized by before it is drawn. */

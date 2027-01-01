@@ -82,6 +82,16 @@ describe("DimensionInference.of — two picks", () => {
     expect(DimensionInference.of([line(0, 0, 10, 0), line(0, 0, 0, 10)], null, "linear")).toMatchObject({ kind: null });
   });
 
+  it("two lines that cross are the angle beside that one when it is the one asked for: what is left of a half turn", () => {
+    const beside = (a: InferenceAnchor, b: InferenceAnchor) => (DimensionInference.of([a, b], null, null, null, true) as { kind: string; value: number });
+    expect(beside(line(58, 12, 100, 12), line(58, 12, 40, 30)).value).toBeCloseTo(45, 12);
+    expect(beside(line(40, 30, 58, 12), line(100, 12, 58, 12)).value).toBeCloseTo(45, 12);
+    expect(beside(line(0, 0, 10, 0), line(0, 0, 0, 10))).toMatchObject({ kind: "angle", value: 90 });
+    // Asked of anything else it changes nothing: only an angle has a sector beside it.
+    expect(DimensionInference.of([line(0, 0, 80, 0), line(10, 10, 60, 10)], null, null, null, true)).toEqual({ kind: "linear", orientation: "aligned", value: 10 });
+    expect(DimensionInference.of([circle(0, 0, 6)], null, null, null, true)).toEqual({ kind: "diameter", orientation: null, value: 12 });
+  });
+
   it("a point and a line are the distance square to the line", () => {
     expect(DimensionInference.of([point(40, 30), line(80, 0, 80, 10)])).toEqual({ kind: "linear", orientation: "aligned", value: 40 });
     expect(DimensionInference.of([line(0, 0, 80, 0), point(40, 30)])).toEqual({ kind: "linear", orientation: "aligned", value: 30 });

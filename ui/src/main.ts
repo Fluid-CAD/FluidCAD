@@ -95,6 +95,9 @@ import { DrawingRail } from './interactive/sheet-view/drawing-rail';
 import { SHEET_WORKSPACE, SheetWorkspace } from './interactive/sheet-view/sheet-workspace';
 import { SheetExportDialog } from './ui/sheet-export-dialog';
 import { SheetEdits } from './interactive/sheet-view/sheet-edits';
+import { SheetAnnotations } from './interactive/sheet-view/sheet-annotations';
+import { AnnotationPropertiesPanel } from './interactive/sheet-view/annotation-properties-panel';
+import { NoteEntryPopover } from './ui/note-entry-popover';
 import { ViewPropertiesPanel } from './interactive/sheet-view/view-properties-panel';
 import { InsertViewPanel } from './interactive/sheet-view/insert-view-panel';
 import { SheetSettingsPopover } from './ui/sheet-settings-popover';
@@ -746,6 +749,10 @@ function buildDrawingRail(): Extract<LeftRail, { kind: 'drawing' }> {
     onWidthChange: () => panelRail.sync(),
     // The mouse's edits of the drawing (SheetEdits): each one request, one step of the editor's history.
     onRemove: (rowId) => void sheetEdits.remove(rowId),
+    onReattach: (rowId) => {
+      sheetEdits.cancelTool();
+      sheetAnnotations.reattach(rowId);
+    },
     onSheetAdd: (anchor) => void sheetEdits.addSheet(anchor),
     onSheetAction: (action, sheet, anchor) => void sheetEdits.sheetAction(action, sheet, anchor),
   });
@@ -3660,9 +3667,27 @@ const sheetWorkspace = workspaceHost.register(SHEET_WORKSPACE, SheetWorkspace.mo
   onDelete: (viewId) => void sheetEdits.remove(viewId),
   onInsert: (at) => void sheetEdits.insert(at),
   onProject: (parentId, side, at) => void sheetEdits.project(parentId, side, at),
-  onToolCancel: () => sheetEdits.cancelTool(),
-  onInsertTool: () => sheetEdits.toggleInsert(),
-  onProjectedTool: () => sheetEdits.toggleProjected(),
+  // Escape: an annotation tool steps back a pick before it is put down; a view tool is put down.
+  onToolCancel: () => (sheetAnnotations.armed !== null ? sheetAnnotations.escape() : sheetEdits.cancelTool()),
+  // One tool has the pane: arming one puts the other kind down first.
+  onInsertTool: () => {
+    sheetAnnotations.cancelTool();
+    sheetEdits.toggleInsert();
+  },
+  onProjectedTool: () => {
+    sheetAnnotations.cancelTool();
+    sheetEdits.toggleProjected();
+  },
+  // The annotations with the mouse (SheetAnnotations): the tools' picks, a dragged value, a dragged note.
+  onAnnotationTool: (tool) => {
+    sheetEdits.cancelTool();
+    sheetAnnotations.toggle(tool);
+  },
+  onPickMove: (hit, cursor, options) => sheetAnnotations.pickMove(hit, cursor, options),
+  onPickClick: (hit, cursor, options) => void sheetAnnotations.pickClick(hit, cursor, options),
+  onToolNext: () => sheetAnnotations.next(),
+  onLabelMove: (rowId, labelAt) => void sheetAnnotations.moveLabel(rowId, labelAt),
+  onNoteMove: (rowId, at) => void sheetAnnotations.moveNote(rowId, at),
   // The page's own Undo and Redo are under the sheet's buttons: these step the same history.
   onHistory: (action) => void runEditorHistory(action),
   onDangling: () => drawingMode.pickDangling(),
@@ -3675,6 +3700,7 @@ const drawingMode = new DrawingMode({
   changed: () => {
     editorHistory.refresh();
     sheetEdits.changed();
+    sheetAnnotations.changed();
   },
 });
 // The sheet's Undo and Redo: greyed without a step to take, whenever that changes.
@@ -3710,6 +3736,28 @@ const sheetEdits: SheetEdits = new SheetEdits({
   askSheet: (anchor, request) => sheetSettingsPopover.open(anchor, request),
   setToolPressed: (tool, pressed) => sheetWorkspace.instance.setToolPressed(tool, pressed),
   thumbnails: drawingPartThumbnails,
+});
+// A drawing's annotations with the mouse: the dimension, centerline and note tools, a dragged value,
+// the picked annotation's properties, and re-attaching one whose reference broke.
+const noteEntryPopover = new NoteEntryPopover(container);
+const sheetAnnotations: SheetAnnotations = new SheetAnnotations({
+  api: drawingEditsApi,
+  drawing: drawingMode,
+  pane: () => sheetWorkspace.instance.pane,
+  panel: new AnnotationPropertiesPanel(container, {
+    onSet: (changes) => void sheetAnnotations.setProperties(changes),
+    onRename: (name) => sheetAnnotations.renamePicked(name),
+    onReattach: () => {
+      sheetEdits.cancelTool();
+      sheetAnnotations.reattachPicked();
+    },
+    onDelete: () => void sheetEdits.removePicked(),
+    onClose: () => drawingMode.pickView(null),
+  }),
+  askNote: (at) => noteEntryPopover.open(at),
+  rename: (location, name) => void engineClient.editor?.renameFeature(location, name).then(showRenameAnswer),
+  toast: (message) => showToast(message),
+  setToolPressed: (tool, pressed) => sheetWorkspace.instance.setToolPressed(tool, pressed),
 });
 // "Create drawing of…" for a part: a new drawing file beside the part, opened in a tab. Asked for from
 // the part's tab menu, from the `+` picker while the part's tab is active, and from Quick Find on the part's bench.

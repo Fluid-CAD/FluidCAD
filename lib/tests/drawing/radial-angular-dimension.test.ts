@@ -132,6 +132,27 @@ describe("AngularDimensions.layout", () => {
     expect(upright.arcs[1].a0).toBeGreaterThan(Math.PI / 4);
   });
 
+  it("draws the arc across the corner for a value placed in the sector opposite the measured one", () => {
+    // Between the two lines carried on through the corner: the same angle, and no arc round to it.
+    const layout = AngularDimensions.layout({ frame: right, label: [-20, 0], rays: [[0, 30], [5, 30]], textWidth: 8, style: ALIGNED })!;
+    expect(layout.arcs).toHaveLength(1);
+    expect(layout.arcs[0].a0).toBeCloseTo(Math.PI, 9);
+    expect(layout.arcs[0].sweep).toBeCloseTo(Math.PI / 2, 9);
+    expect(layout.arrows).toHaveLength(2);
+    expect(close(layout.arrows[0][0], [-10, 10])).toBe(true);
+    expect(close(layout.arrows[1][0], [10, -10])).toBe(true);
+    // Neither line reaches across the corner: each is carried out to the arc, from a blank past its end —
+    // the second's end stops 5 short of the corner, and its extension line runs on through it.
+    expect(layout.extensions).toHaveLength(2);
+    expect(hasLine(layout.extensions, [10 - 1, 10], [10 - 22, 10])).toBe(true);
+    expect(hasLine(layout.extensions, [10, 10 + 4], [10, 10 - 22])).toBe(true);
+    const out = 20 + ALIGNED.textGap;
+    expect(layout.text.at[0]).toBeLessThan(10);
+    expect(Math.hypot(layout.text.at[0] - 10, layout.text.at[1] - 10)).toBeGreaterThanOrEqual(out - 1e-9);
+    // Beside the sector, not across from it, the arc is still carried round.
+    expect(AngularDimensions.layout({ frame: right, label: [0, 20], rays: [[0, 30], [0, 30]], textWidth: 8, style: ALIGNED })!.arcs).toHaveLength(2);
+  });
+
   it("carries the arc on to a value placed beside the sector, and is nothing on the corner itself", () => {
     const layout = AngularDimensions.layout({ frame: right, label: [0, 20], rays: [[0, 30], [0, 30]], textWidth: 8, style: ALIGNED })!;
     expect(layout.arcs.length).toBe(2);

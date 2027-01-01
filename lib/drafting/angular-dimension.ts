@@ -9,7 +9,9 @@
 // outside an arc too short for them, an extension line where the arc passes
 // beyond the end of a measured line (or before its start), and the value
 // either lying along the arc's tangent outside it, or upright in a break of
-// the arc.
+// the arc. A value placed across the corner, in the sector opposite the
+// measured one, has the arc drawn there: the same angle, between the two
+// lines carried on through the corner.
 //
 // Pure numbers, in the caller's unit — millimetres of paper for a drawing.
 
@@ -72,14 +74,18 @@ export class AngularDimensions {
     const corner = frame.at;
     const out = placed.push;
     const at = Math.atan2(out[1], out[0]);
-    const start = frame.startAngle;
-    const end = frame.startAngle + frame.sweep;
+    // Across the corner the two lines make the same angle: the arc is drawn where the value was put.
+    const opposite = !angleWithinSweep(frame.startAngle, frame.sweep, at, 1e-6) && angleWithinSweep(frame.startAngle + Math.PI, frame.sweep, at, 1e-6);
+    const start = frame.startAngle + (opposite ? Math.PI : 0);
+    const end = start + frame.sweep;
+    const rays = opposite ? input.rays.map(([near, far]) => [-far, -near]) : input.rays;
+    const reach = opposite ? null : placed.arc.witness ?? null;
     const on = (angle: number): Vec2 => add(corner, scale(unit(angle), radius));
     const upright = style.text === 'horizontal';
     const tangent = placed.along;
     // How much of the arc the value's text covers, as an angle.
     const extent = (upright ? input.textWidth * Math.abs(tangent[0]) + style.textHeight * Math.abs(tangent[1]) : input.textWidth) / radius;
-    const within = angleWithinSweep(start, frame.sweep, at, 1e-6);
+    const within = opposite || angleWithinSweep(start, frame.sweep, at, 1e-6);
 
     const arcs: ArcStretch[] = [];
     if (within && upright) {
@@ -101,12 +107,12 @@ export class AngularDimensions {
     } else {
       arcs.push({ center: corner, radius, a0: start, sweep: frame.sweep });
     }
-    if (placed.arc.witness) {
+    if (reach) {
       // Out to a value beside the sector: under the whole of one lying along it, up to the near side of an upright one.
-      const turn = placed.arc.witness.sweep >= 0 ? 1 : -1;
-      const reach = Math.abs(placed.arc.witness.sweep) + (upright ? -(extent / 2 + style.textGap / radius) : extent / 2);
-      if (reach > EPS) {
-        arcs.push({ ...placed.arc.witness, sweep: turn * reach });
+      const turn = reach.sweep >= 0 ? 1 : -1;
+      const run = Math.abs(reach.sweep) + (upright ? -(extent / 2 + style.textGap / radius) : extent / 2);
+      if (run > EPS) {
+        arcs.push({ ...reach, sweep: turn * run });
       }
     }
 
@@ -130,7 +136,7 @@ export class AngularDimensions {
 
     const extensions: [Vec2, Vec2][] = [];
     [start, end].forEach((angle, index) => {
-      const [near, far] = input.rays[index];
+      const [near, far] = rays[index];
       const ray = unit(angle);
       const along = (distance: number): Vec2 => add(corner, scale(ray, distance));
       if (radius > far + EPS) {

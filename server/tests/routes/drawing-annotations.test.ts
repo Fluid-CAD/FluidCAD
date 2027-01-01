@@ -307,8 +307,48 @@ describe('the annotation routes — what they ask and write', () => {
     });
     const res = await post('/drawing/resolve-picks', { view: at(6), picks: [PICK, PICK] });
     expect(asked[0].purpose).toBe('auto');
-    expect(res.body.dimension).toEqual({ kind: 'angle', orientation: null, value: 45, unit: 'deg' });
+    expect(res.body.dimension).toEqual({ kind: 'angle', orientation: null, value: 45, unit: 'deg', supplement: false });
     expect(res.body.wouldName).toEqual([{ filePath: partFile, line: 7, name: 'Extrude 1' }]);
+    expect(relayed).toEqual([]);
+  });
+
+  it('an angle of the sector beside the one that holds both lines is asked of the engine and written as .supplement()', async () => {
+    const lines = [reference(`feature('Boss').sideFaces(0)`, { name: 'Boss', named: true, line: 8 }), reference(`feature('Boss').sideFaces(1)`, { name: 'Boss', named: true, line: 8 })];
+    answer = (request) => ({ ok: true, unit: 'mm', dimension: { kind: 'angle', orientation: null, value: request.supplement ? 45 : 135 }, references: lines });
+    let res = await post('/drawing/resolve-picks', { view: at(6), picks: [PICK, PICK], supplement: true });
+    expect(asked[0].supplement).toBe(true);
+    expect(res.body.dimension).toEqual({ kind: 'angle', orientation: null, value: 45, unit: 'deg', supplement: true });
+
+    res = await post('/drawing/insert-dimension', { view: at(6), picks: [PICK, PICK], supplement: true, labelAt: [18, 1] });
+    expect(res.body).toMatchObject({ success: true, kind: 'angle', value: 45, unit: 'deg', supplement: true });
+    expect((await applied(relayed[0].spec, code)).split('\n')[res.body.line - 1].trim())
+      .toBe(`angle(front.feature('Boss').sideFaces(0), front.feature('Boss').sideFaces(1)).supplement().labelAt(18, 1);`);
+
+    // Left out, or false, it is the sector that holds both: nothing is asked and nothing written of it.
+    relayed = [];
+    asked.length = 0;
+    res = await post('/drawing/insert-dimension', { view: at(6), picks: [PICK, PICK], supplement: false });
+    expect(asked[0].supplement).toBeUndefined();
+    expect(res.body).toMatchObject({ kind: 'angle', value: 135, supplement: false });
+    expect((await applied(relayed[0].spec, code)).split('\n')[res.body.line - 1]).not.toContain('supplement');
+
+    // A dimension that is no angle has no sector: the word is not written on it.
+    relayed = [];
+    answer = () => ({ ok: true, unit: 'mm', dimension: { kind: 'linear', orientation: 'aligned', value: 30 }, references: [lines[0]] });
+    res = await post('/drawing/insert-dimension', { view: at(6), picks: [PICK], supplement: true });
+    expect(res.body.supplement).toBeUndefined();
+    expect((await applied(relayed[0].spec, code)).split('\n')[res.body.line - 1]).not.toContain('supplement');
+    expect((await post('/drawing/insert-dimension', { view: at(6), picks: [PICK], supplement: 'yes' })).status).toBe(400);
+  });
+
+  it('one point the engine holds for a second pick resolves with no dimension, and is not written alone', async () => {
+    answer = () => ({ ok: true, unit: 'mm', dimension: null, references: [reference(`feature('Boss').endEdges().end()`, { name: 'Boss', named: true, line: 8 })] });
+    const would = await post('/drawing/resolve-picks', { view: at(6), picks: [{ ...PICK, snap: 'end', point: [40, 30] }] });
+    expect(would.status).toBe(200);
+    expect(would.body).toMatchObject({ success: true, dimension: null });
+    const res = await post('/drawing/insert-dimension', { view: at(6), picks: [{ ...PICK, snap: 'end', point: [40, 30] }] });
+    expect(res.status).toBe(422);
+    expect(res.body).toEqual({ success: false, reason: 'One point measures nothing: pick a second point or an edge.' });
     expect(relayed).toEqual([]);
   });
 

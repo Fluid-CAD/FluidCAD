@@ -15,6 +15,10 @@ import { drawingSceneFor } from "./scope.js";
  * its axis. The angle is the one the view shows between them, worked out
  * from the model, in degrees; of the sectors the two lines make, the one
  * that holds both — from the corner towards the middle of each.
+ * `.supplement()` measures the one beside it instead, what is left of a
+ * half turn: the 45° of a ramp that meets a floor at 135°.
+ *
+ *     angle(front.feature('Body').sideFaces(0), front.feature('Ramp').sideFaces()).supplement();
  *
  * `.labelAt(u, v)` places the value as it does in a sketch: `u`
  * millimetres of paper out along the bisector from the corner, `v` to its

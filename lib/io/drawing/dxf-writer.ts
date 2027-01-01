@@ -247,8 +247,9 @@ export class DxfWriter {
    *   machine, not filled, and no longer text.
    * - **Dimensions are exploded**: a dimension is on the sheet as lines,
    *   arrowheads and a text (`DIMENSION_LAYER`), and is written as that —
-   *   `LINE`s, each arrowhead a closed `LWPOLYLINE` of its outline (not
-   *   filled), the value a `TEXT` — on the layer `DIMENSIONS`. No
+   *   `LINE`s and each arrowhead a closed `LWPOLYLINE` of its outline (not
+   *   filled) on the layer `DIMENSIONS`, the value a `TEXT` on the layer
+   *   `TEXT` with the sheet's other text. No
    *   `DIMENSION` entity and no dimension style: the file states what the
    *   page shows, and a program that opens it cannot re-measure it.
    * - **No block, no group, no source.** A view is not a block reference,

@@ -17,9 +17,13 @@ import type { ViewCenterlineSet } from "./view-centerlines.js";
 import { ViewFrames } from "./view-frames.js";
 import { SectionLines } from "../../drafting/section-line.js";
 import type { SheetObject } from "./sheet.js";
+import { Placements } from "../../drafting/placement.js";
+import type { Obstacle } from "../../drafting/placement.js";
 
 /** Below this two points of a cutting line are one, in the model's unit: they fix no direction. */
 const SAME_POINT = 1e-9;
+/** How many places an end of a cutting line the sheet may choose is tried at, each a step further out than the one before. */
+const CUTTING_LINE_STEPS = 6;
 
 /**
  * A section view's row beside what every view's has (`ViewProperties`):
@@ -559,12 +563,7 @@ export class SectionViewObject extends DrawingViewObject {
   }
 
   protected override furnish(placed: PlacedView): SheetEntity[] {
-    const parent = this.parentPlaced();
     const sheetStyle = this.sheet.getStyle();
-    const style = SheetStyles.section(sheetStyle);
-    const { line, drawn } = this.resolved!;
-    const { sight } = line;
-    const letter = this.letters.letterOf(this);
     const source = this.id;
     const entities: SheetEntity[] = [];
 
@@ -581,6 +580,31 @@ export class SectionViewObject extends DrawingViewObject {
       entities.push(...set.entities);
       set.lines.forEach(([a, b]) => this.sheet.addCenterline(a, b));
     }
+    return entities;
+  }
+
+  /**
+   * The cutting line on the parent, with an arrow and the section's letter
+   * at each end.
+   *
+   * The line runs through the statement's points. Where the statement
+   * gives no ends — a line through one point, or `.stepped()` — it runs
+   * across the parent's outline and a little past it, and each end is then
+   * the sheet's to choose: it is carried further out, a step at a time,
+   * until its arrow and its letter stand clear of what is on the sheet (a
+   * dimension the user placed beside the view). At an end the letter
+   * stands behind the arrow, or failing that on the line run on; the first
+   * of the two that is free is taken.
+   */
+  protected override furnishMarks(_placed: PlacedView): SheetEntity[] {
+    const parent = this.parentPlaced();
+    const sheetStyle = this.sheet.getStyle();
+    const style = SheetStyles.section(sheetStyle);
+    const { line, drawn } = this.resolved!;
+    const { sight } = line;
+    const letter = this.letters.letterOf(this);
+    const source = this.id;
+    const entities: SheetEntity[] = [];
 
     // The cutting line on the parent: through the statement's points, or across the parent's outline and a little past it.
     const along: Vec2 = { x: sight.y, y: -sight.x };
@@ -601,17 +625,69 @@ export class SectionViewObject extends DrawingViewObject {
         path = [at(Math.min(...reach) - style.overshoot), at(Math.max(...reach) + style.overshoot)];
       }
     }
-    this.drawnLine = path;
     const move = (point: Vec2, direction: Vec2, by: number): Vec2 => ({ x: point.x + direction.x * by, y: point.y + direction.y * by });
-    const runs = path.slice(1).map((point, index): { run: Vec2; length: number } => {
-      const length = Math.hypot(point.x - path[index].x, point.y - path[index].y);
-      return { run: length > 0 ? { x: (point.x - path[index].x) / length, y: (point.y - path[index].y) / length } : along, length };
-    });
+    const runOf = (from: Vec2, to: Vec2): { run: Vec2; length: number } => {
+      const length = Math.hypot(to.x - from.x, to.y - from.y);
+      return { run: length > 0 ? { x: (to.x - from.x) / length, y: (to.y - from.y) / length } : along, length };
+    };
+    // The way each end is seen: the section's own, or — unfolded — that of the stretch the end is on.
+    const sights = line.kind === 'unfolded'
+      ? SectionProjection.stretches(this.resolved!.parent, line).map((stretch) => stretch.sight)
+      : [sight];
+
+    /** What stands at an end of the line `end`, the line running on from it along `run` and the section seen along `seen`: the arrow, and the letter at the first or the second of its places. */
+    const ending = (end: Vec2, run: Vec2, seen: Vec2, second: boolean) => {
+      // The arrow shows the way the section is seen: its head at the line's end, or leaving from it.
+      const tail = style.arrows === 'toward' ? move(end, seen, -style.arrowShaft) : end;
+      const tip = style.arrows === 'toward' ? end : move(end, seen, style.arrowShaft);
+      const base = move(tip, seen, -style.arrowLength);
+      // The letter stands clear of the arrow: behind its tail, or beside the corner it leaves from, on the line run on.
+      const behind = move(tail, seen, -0.9 * style.letterHeight);
+      const beyond = move(end, run, 1.1 * style.letterHeight);
+      const at = (style.arrows === 'toward') !== second ? behind : beyond;
+      const text: SheetText = { kind: 'text', layer: SECTION_LAYER, text: letter, at, height: style.letterHeight, align: 'center', valign: 'middle', source };
+      return { end, tail, tip, base, seen, text, room: SectionViewObject.room(SheetTexts.box(text, sheetStyle)) };
+    };
+    // The ends the statement leaves to the sheet may be carried out; the ones it states stay where they are.
+    const free = drawn === null || this.steppedThrough;
+    const obstacles = this.sheet.getOccupied();
+    const paper = this.sheet.getFrameBox();
+    const step = 1.2 * style.letterHeight;
+    const settled: ReturnType<typeof ending>[] = [];
+    // A half section has one arrow: at the end of the half that cuts.
+    for (const last of line.kind === 'half' ? [true] : [false, true]) {
+      const end = last ? path[path.length - 1] : path[0];
+      const inner = last ? path[path.length - 2] : path[1];
+      const { run } = runOf(inner, end);
+      const seen = last ? sights[sights.length - 1] : sights[0];
+      const candidates: ReturnType<typeof ending>[] = [];
+      for (let out = 0; out < (free ? CUTTING_LINE_STEPS : 1); out++) {
+        for (const second of [false, true]) {
+          candidates.push(ending(move(end, run, out * step), run, seen, second));
+        }
+      }
+      // Against what is on the sheet and the end placed before this one; the parent's own outline is no obstacle to a line drawn on it.
+      const others = settled.flatMap((other): Obstacle[] => [{ ...other.room, kind: 'text', owner: this.parentView }]);
+      const { candidate } = Placements.choose(candidates, (candidate) => Placements.conflicts(
+        { texts: [candidate.room], lines: [[candidate.tail, candidate.tip]] },
+        [...obstacles, ...others],
+        { own: this.parentView, within: true, paper },
+      ));
+      settled.push(candidate);
+      if (last) {
+        path[path.length - 1] = candidate.end;
+      } else {
+        path[0] = candidate.end;
+      }
+    }
+    this.drawnLine = path;
+    const runs = path.slice(1).map((point, index) => runOf(path[index], point));
     entities.push({
       kind: 'curve', layer: SECTION_LAYER, width: style.cuttingWidth, lineType: style.cuttingLine,
       curve: path.length === 2 ? { kind: 'line', a: path[0], b: path[1] } : { kind: 'polyline', points: path, closed: false },
       source,
     });
+    path.slice(1).forEach((point, index) => this.sheet.occupyLine(path[index], point, 'line', this.parentView));
     // A wide unbroken stroke over each end of the line, and over each of its corners, along both stretches that meet there.
     path.forEach((point, index) => {
       for (const [stretch, way] of [[runs[index - 1], -1], [runs[index], 1]] as const) {
@@ -622,50 +698,34 @@ export class SectionViewObject extends DrawingViewObject {
         }
       }
     });
-    // The way each end is seen: the section's own, or — unfolded — that of the stretch the end is on.
-    const sights = line.kind === 'unfolded'
-      ? SectionProjection.stretches(this.resolved!.parent, line).map((stretch) => stretch.sight)
-      : [sight];
-    const ends: [Vec2, Vec2, 1 | -1, Vec2][] = [
-      [path[0], runs[0].run, -1, sights[0]],
-      [path[path.length - 1], runs[runs.length - 1].run, 1, sights[sights.length - 1]],
-    ];
-    // A half section has one arrow: at the end of the half that cuts.
-    for (const [end, run, outward, seen] of line.kind === 'half' ? ends.slice(1) : ends) {
-      // The arrow shows the way the section is seen: its head at the line's end, or leaving from it.
-      const tail = style.arrows === 'toward' ? move(end, seen, -style.arrowShaft) : end;
-      const tip = style.arrows === 'toward' ? end : move(end, seen, style.arrowShaft);
-      const base = move(tip, seen, -style.arrowLength);
+    for (const { tail, tip, base, seen, text, room } of settled) {
       const across: Vec2 = { x: seen.y, y: -seen.x };
       entities.push(
         { kind: 'curve', layer: SECTION_LAYER, width: 'wide', curve: { kind: 'line', a: tail, b: base }, source },
         { kind: 'fill', layer: SECTION_LAYER, outline: [tip, move(base, across, style.arrowWidth / 2), move(base, across, -style.arrowWidth / 2)], source },
+        text,
       );
-      // The letter stands clear of the arrow: behind its tail, or beside the corner it leaves from, on the line run on.
-      const at = style.arrows === 'toward' ? move(tail, seen, -0.9 * style.letterHeight) : move(end, run, outward * 1.1 * style.letterHeight);
-      const text: SheetText = { kind: 'text', layer: SECTION_LAYER, text: letter, at, height: style.letterHeight, align: 'center', valign: 'middle', source };
-      entities.push(text);
-      this.sheet.occupy(SectionViewObject.room(SheetTexts.box(text, sheetStyle)), 'annotation', this.parentView);
-    }
-
-    // The label under the view; its scale when that is not the one the sheet states (its first view's).
-    if (placed.bounds) {
-      const stated = this.sheetScale() ?? placed.scale;
-      const differs = stated.paper * placed.scale.model !== stated.model * placed.scale.paper;
-      const label: SheetText = {
-        kind: 'text',
-        layer: SECTION_LAYER,
-        text: ViewLabels.section(letter, this.sheet.getStandard(), differs ? placed.scale : null),
-        at: { x: (placed.bounds.min.x + placed.bounds.max.x) / 2, y: placed.bounds.min.y - style.labelGap },
-        height: style.letterHeight,
-        align: 'center',
-        valign: 'top',
-        source,
-      };
-      entities.push(label);
-      this.sheet.occupy(SectionViewObject.room(SheetTexts.box(label, sheetStyle)), 'annotation', this);
+      this.sheet.occupyLine(tail, tip, 'line', this.parentView);
+      this.sheet.occupy(room, 'text', this.parentView);
     }
     return entities;
+  }
+
+  /** The label under the view; its scale when that is not the one the sheet states (its first view's). */
+  protected override furnishLabel(placed: PlacedView): SheetEntity[] {
+    if (!placed.bounds) {
+      return [];
+    }
+    const style = SheetStyles.section(this.sheet.getStyle());
+    const stated = this.sheetScale() ?? placed.scale;
+    const differs = stated.paper * placed.scale.model !== stated.model * placed.scale.paper;
+    const text = ViewLabels.section(this.letters.letterOf(this), this.sheet.getStandard(), differs ? placed.scale : null);
+    return [this.labelUnder(placed.bounds, text, style.letterHeight, style.labelGap, SECTION_LAYER)];
+  }
+
+  /** The cutting line as the last build drew it on the parent, from end to end; null before it built. */
+  getCuttingLine(): readonly Vec2[] | null {
+    return this.drawnLine;
   }
 
   /** The scale the sheet's title block states: that of the first of its views that built. */

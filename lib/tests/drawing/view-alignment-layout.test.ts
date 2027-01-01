@@ -99,15 +99,17 @@ describe("a projected view freed from its parent — .aligned(false)", () => {
   });
 
   it("sits where an aligned one would when it was never placed, and .aligned(true) lines it up again", async () => {
-    const drawing = await render([
+    const sheetOf = (second: string) => render([
       "sheet('A3');",
       "const front = view(bracket, 'front').at(120, 170);",
-      "projectedView(front, 'right');",
-      "projectedView(front, 'right').aligned(false);",
+      second,
       "projectedView(front, 'right').aligned(false).aligned(true).at(300, 60);",
       "projectedView(front, 'right').aligned().at(300, 60);",
     ].join("\n"));
-    const [front, plain, freed, again, bare] = drawing.drawing.sheets[0].views;
+    // Each on a sheet of its own: two views nobody placed on the same side do not share a place.
+    const [, plain] = (await sheetOf("projectedView(front, 'right');")).drawing.sheets[0].views;
+    const drawing = await sheetOf("projectedView(front, 'right').aligned(false);");
+    const [front, freed, again, bare] = drawing.drawing.sheets[0].views;
     expect(freed.at).toEqual(plain.at);
     expect(paperBox(freed).min.x - paperBox(front).max.x).toBeCloseTo(PROJECTED_VIEW_GAP_MM, 9);
     expect(again.at).toEqual({ x: 300, y: 170 });

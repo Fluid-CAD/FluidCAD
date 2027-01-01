@@ -41,6 +41,8 @@ const PARALLEL = 1e-9;
 export class CenterlineObject extends AnnotationObject {
   protected readonly layer = CENTERLINE_LAYER;
   private references: ViewReference[] = [];
+  /** Where the last build drew: each center mark, and each centerline from end to end, in paper millimetres. */
+  private drawn: Pick<ViewCenterlineSet, 'marks' | 'lines'> | null = null;
 
   constructor(scene: Scene, sheet: SheetObject, private readonly kind: 'centerline' | 'center-mark', given: unknown[]) {
     super(scene, sheet);
@@ -72,7 +74,14 @@ export class CenterlineObject extends AnnotationObject {
     return { view: this.getView()?.id ?? null, dangling: this.isDangling() };
   }
 
-  protected reset(): void {}
+  protected reset(): void {
+    this.drawn = null;
+  }
+
+  /** Where the last build drew its center mark or its centerline; null when it did not build. */
+  getDrawn(): Pick<ViewCenterlineSet, 'marks' | 'lines'> | null {
+    return this.drawn;
+  }
 
   signature(): string {
     const view = this.getView();
@@ -116,10 +125,19 @@ export class CenterlineObject extends AnnotationObject {
     if (set.entities.length === 0) {
       throw new DanglingReference(`${this.statement()}: what it is drawn on has no length on the sheet at this scale.`);
     }
-    this.entities = set.entities;
-    set.marks.forEach((mark) => this.sheet.addCenterMark(mark));
-    set.lines.forEach(([from, to]) => this.sheet.addCenterline(from, to));
-    this.setWarnings(this.beyondSheet(this.kind === 'center-mark' ? 'center mark' : 'centerline'));
+    this.layOut(() => {
+      this.entities = [...set.entities];
+      set.marks.forEach((mark) => this.sheet.addCenterMark(mark));
+      set.lines.forEach(([from, to]) => this.sheet.addCenterline(from, to));
+      // A value keeps off a centerline; a dimension line may cross it.
+      for (const entity of set.entities) {
+        if (entity.kind === 'curve' && entity.curve.kind === 'line') {
+          this.sheet.occupyLine(entity.curve.a, entity.curve.b, 'extension', this.getView());
+        }
+      }
+      this.setWarnings(this.beyondSheet(this.kind === 'center-mark' ? 'center mark' : 'centerline'));
+    });
+    this.drawn = { marks: set.marks, lines: set.lines };
   }
 
   private static plain(anchor: DimensionAnchor): Exclude<DimensionAnchor, { kind: 'silhouettes' }> {

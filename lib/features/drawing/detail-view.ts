@@ -1,8 +1,9 @@
 import type { Solid } from "../../common/solid.js";
 import { BuildError } from "../../common/build-error.js";
 import type { Scene } from "../../rendering/scene.js";
-import { Curves, DRAWING_TOLERANCE_MM, DrawingClip, SECTION_LAYER, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
-import type { ClipShape, Curve2D, Drawing2D, HatchPattern, SheetEntity, SheetText, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
+import { Curves, DRAWING_TOLERANCE_MM, DrawingClip, Hatches, SECTION_LAYER, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
+import type { ClipShape, Curve2D, Drawing2D, DrawingBounds, HatchPattern, SheetEntity, SheetText, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
+import { Placements } from "../../drafting/placement.js";
 import type { LengthUnit } from "../../units/units.js";
 import { ViewLabels } from "./view-labels.js";
 import type { ViewLetters, ViewPoint, ViewPointInfo } from "./view-labels.js";
@@ -13,6 +14,8 @@ import type { SheetObject } from "./sheet.js";
 
 /** How many times its parent's scale a detail view is drawn at when its statement states none. */
 const DETAIL_ENLARGEMENT = 2;
+/** The bearings a detail's letter is tried at round its boundary on the parent, in degrees: up and to the right first. */
+const LETTER_BEARINGS = [45, 135, -45, -135, 0, 90, 180, -90];
 
 /**
  * A detail view's row beside what every view's has (`ViewProperties`): the
@@ -198,7 +201,9 @@ export class DetailViewObject extends DrawingViewObject {
   /**
    * Where the model's origin lands on the sheet: so that the circle's
    * centre is where `.at(x, y)` says. A detail never placed sits to the
-   * right of its parent, its centre level with the circle's.
+   * right of its parent, its centre level with the circle's — further to
+   * the right where another view is in the way, and where the sheet has no
+   * room on that line, at the free place nearest it.
    */
   protected override resolvedPosition(drawing: Drawing2D, scale: ViewScale): Vec2 {
     const parent = this.parentPlaced();
@@ -206,11 +211,16 @@ export class DetailViewObject extends DrawingViewObject {
     const box = DrawingClip.box(shape);
     const middle: Vec2 = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 };
     const factor = Sheets.factor({ drawing, scale });
-    const centre = this.position ?? {
+    if (this.position) {
+      return { x: this.position.x - middle.x * factor, y: this.position.y - middle.y * factor };
+    }
+    const centre = {
       x: (parent.bounds?.max.x ?? parent.at.x) + PROJECTED_VIEW_GAP_MM + ((box.max.x - box.min.x) / 2) * factor,
       y: Sheets.toPaper(parent, middle).y,
     };
-    return { x: centre.x - middle.x * factor, y: centre.y - middle.y * factor };
+    // On to the right past whatever other view is there; with no room on that line, the free place nearest it.
+    const own = { min: { x: box.min.x * factor, y: box.min.y * factor }, max: { x: box.max.x * factor, y: box.max.y * factor } };
+    return this.clearSpot({ x: centre.x - middle.x * factor, y: centre.y - middle.y * factor }, own, { x: 1, y: 0 }, 'anywhere');
   }
 
   /** A detail of an unfolded section is seen as that section is: each stretch in its own frame. */
@@ -244,10 +254,6 @@ export class DetailViewObject extends DrawingViewObject {
 
   protected override furnish(placed: PlacedView): SheetEntity[] {
     const parent = this.parentPlaced();
-    const sheetStyle = this.sheet.getStyle();
-    const style = SheetStyles.section(sheetStyle);
-    const circle = this.resolved!;
-    const letter = this.letters.letterOf(this);
     const source = this.id;
     const boundary = this.boundary(placed);
     const entities: SheetEntity[] = [];
@@ -256,49 +262,81 @@ export class DetailViewObject extends DrawingViewObject {
     if (pattern) {
       entities.push(...this.hatches(placed, pattern, boundary));
     }
-
-    // On the parent: the circle or the rectangle, and the letter beside it, up and to the right.
-    const shown = DetailViewObject.onPaper(parent, circle);
-    const [shownBox, boundaryBox] = [DrawingClip.box(shown), DrawingClip.box(boundary)];
-    const clear = style.labelGap / 2 + style.letterHeight / 2;
-    const mark: SheetText = {
-      kind: 'text',
-      layer: SECTION_LAYER,
-      text: letter,
-      at: DrawingClip.isCircle(shown)
-        ? { x: shown.center.x + (shown.radius + style.labelGap / 2 + style.letterHeight / 2) * Math.SQRT1_2, y: shown.center.y + (shown.radius + style.labelGap / 2 + style.letterHeight / 2) * Math.SQRT1_2 }
-        : { x: shownBox.max.x + clear, y: shownBox.max.y + clear },
-      height: style.letterHeight,
-      align: 'center',
-      valign: 'middle',
-      source,
-    };
-    // Round the detail: its boundary, and the label under it, which states the scale.
-    const label: SheetText = {
-      kind: 'text',
-      layer: SECTION_LAYER,
-      text: ViewLabels.detail(letter, this.sheet.getStandard(), placed.scale),
-      at: DrawingClip.isCircle(boundary)
-        ? { x: boundary.center.x, y: boundary.center.y - boundary.radius - style.labelGap }
-        : { x: (boundaryBox.min.x + boundaryBox.max.x) / 2, y: boundaryBox.min.y - style.labelGap },
-      height: style.letterHeight,
-      align: 'center',
-      valign: 'top',
-      source,
-    };
+    // On the parent: the circle or the rectangle. Round the detail: its boundary.
     entities.push(
-      { kind: 'curve', layer: SECTION_LAYER, width: 'narrow', curve: DetailViewObject.outline(shown), source },
-      mark,
+      { kind: 'curve', layer: SECTION_LAYER, width: 'narrow', curve: DetailViewObject.outline(DetailViewObject.onPaper(parent, this.resolved!)), source },
       { kind: 'curve', layer: SECTION_LAYER, width: 'narrow', curve: DetailViewObject.outline(boundary), source },
-      label,
     );
-    for (const [text, owner] of [[mark, this.parentView], [label, this]] as const) {
-      const box = SheetTexts.box(text, sheetStyle);
-      const xs = box.map((point) => point.x);
-      const ys = box.map((point) => point.y);
-      this.sheet.occupy({ min: { x: Math.min(...xs), y: Math.min(...ys) }, max: { x: Math.max(...xs), y: Math.max(...ys) } }, 'annotation', owner);
-    }
     return entities;
+  }
+
+  /** The circle or the rectangle on the parent keeps text off it, and off what it encloses. */
+  protected override occupyFixed(_placed: PlacedView): void {
+    const parent = this.parentView.getPlaced();
+    if (!parent || !this.resolved) {
+      return;
+    }
+    const shown = DetailViewObject.onPaper(parent, this.resolved);
+    this.sheet.occupy(DrawingClip.box(shown), 'line', this.parentView, DrawingClip.isCircle(shown) ? shown : undefined);
+  }
+
+  protected override resolvedClip(): ClipShape | undefined {
+    return this.resolved ?? undefined;
+  }
+
+  /**
+   * The detail's letter on the parent, beside the circle or the rectangle.
+   *
+   * It is tried round the boundary — up and to the right first, then the
+   * other three corners, then the four sides — and stands at the first
+   * place that is clear of what is on the sheet and not on a hatched face
+   * of the parent. Where every place is taken, at the one that runs into
+   * least; the hatch is then left out round it.
+   */
+  protected override furnishMarks(_placed: PlacedView): SheetEntity[] {
+    const parent = this.parentPlaced();
+    const sheetStyle = this.sheet.getStyle();
+    const style = SheetStyles.section(sheetStyle);
+    const shown = DetailViewObject.onPaper(parent, this.resolved!);
+    const box = DrawingClip.box(shown);
+    const clear = style.labelGap / 2 + style.letterHeight / 2;
+    const letter = this.letters.letterOf(this);
+    const marks = LETTER_BEARINGS.map((degrees): SheetText => {
+      const angle = (degrees * Math.PI) / 180;
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      const at = DrawingClip.isCircle(shown)
+        ? { x: shown.center.x + (shown.radius + clear) * cos, y: shown.center.y + (shown.radius + clear) * sin }
+        : {
+          x: (box.min.x + box.max.x) / 2 + Math.sign(Math.round(cos * 2)) * ((box.max.x - box.min.x) / 2 + clear),
+          y: (box.min.y + box.max.y) / 2 + Math.sign(Math.round(sin * 2)) * ((box.max.y - box.min.y) / 2 + clear),
+        };
+      return { kind: 'text', layer: SECTION_LAYER, text: letter, at, height: style.letterHeight, align: 'center', valign: 'middle', source: this.id };
+    });
+    // The parent's hatched faces, as polygons of the paper: a letter whose box has a corner or its middle in one is on hatch.
+    const hatched = this.parentView.getHatchPattern()
+      ? (parent.drawing.regions ?? []).map((region) => ({
+        outer: Hatches.polygon(region.outer.map((curve) => Sheets.curve(parent, curve)), 0.05),
+        holes: region.holes.map((hole) => Hatches.polygon(hole.map((curve) => Sheets.curve(parent, curve)), 0.05)),
+      }))
+      : [];
+    const onHatch = (room: DrawingBounds): boolean => {
+      const points = [room.min, room.max, { x: room.min.x, y: room.max.y }, { x: room.max.x, y: room.min.y }, { x: (room.min.x + room.max.x) / 2, y: (room.min.y + room.max.y) / 2 }];
+      return hatched.some((region) => points.some((point) => Placements.insidePolygon(point, region.outer) && !region.holes.some((hole) => Placements.insidePolygon(point, hole))));
+    };
+    const obstacles = this.sheet.getOccupied();
+    const paper = this.sheet.getFrameBox();
+    const room = (mark: SheetText) => Placements.boxOf(SheetTexts.box(mark, sheetStyle));
+    const { candidate: mark } = Placements.choose(marks, (candidate) =>
+      Placements.conflicts({ texts: [room(candidate)] }, obstacles, { own: this.parentView, within: true, paper }) + (onHatch(room(candidate)) ? 1 : 0));
+    this.sheet.occupy(room(mark), 'text', this.parentView);
+    return [mark];
+  }
+
+  /** The label under the detail, which states its scale. */
+  protected override furnishLabel(placed: PlacedView): SheetEntity[] {
+    const style = SheetStyles.section(this.sheet.getStyle());
+    const text = ViewLabels.detail(this.letters.letterOf(this), this.sheet.getStandard(), placed.scale);
+    return [this.labelUnder(DrawingClip.box(this.boundary(placed)), text, style.letterHeight, style.labelGap, SECTION_LAYER)];
   }
 
   /** What a panel shows of the detail beside the view's own values, and what it needs to write the statement again. */

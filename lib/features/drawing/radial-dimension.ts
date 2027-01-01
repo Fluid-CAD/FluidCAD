@@ -14,9 +14,14 @@ import type { DimensionKind } from "./dimension-base.js";
 import { DanglingReference } from "./view-reference.js";
 import type { PlacedView } from "./view.js";
 import type { SheetObject } from "./sheet.js";
+import { Placements } from "../../drafting/placement.js";
 
 /** The bearings a value nobody placed is tried at around a whole circle, in degrees. */
 const BEARINGS = [45, 135, -45, -135];
+/** The bearings tried where none of those is free, in degrees. */
+const OTHER_BEARINGS = [20, 160, -20, -160, 70, 110, -70, -110];
+/** How many rows out from its view a value nobody placed is tried at along each bearing. */
+const RADIAL_ROWS = 3;
 
 /**
  * A diameter or a radius on a sheet: `diameter(ref)`, `radius(ref)`, a row
@@ -68,8 +73,10 @@ export class RadialDimensionObject extends DimensionBase {
       const measure = DimensionBase.across({ kind: 'line', a: one[0], b: one[1] }, { kind: 'line', a: other[0], b: other[1] }, null, [name, name]);
       measure.value = anchor.diameter;
       const text = this.valueText(convertLength(anchor.diameter, modelUnit, this.unit), this.unit, 'diameter', style);
-      const { label, frame } = this.drawSpan(placed, measure, style, text);
-      this.finish({ kind: 'diameter', orientation: 'aligned', label, frame, value: anchor.diameter, modelUnit, text }, []);
+      this.layOut(() => {
+        const { label, frame } = this.drawSpan(placed, measure, style, text);
+        this.finish({ kind: 'diameter', orientation: 'aligned', label, frame, value: anchor.diameter, modelUnit, text }, []);
+      });
       return;
     }
 
@@ -92,27 +99,32 @@ export class RadialDimensionObject extends DimensionBase {
       const value = this.text({ text, at: layout.text.at, height: dimension.textHeight, align: layout.text.align, valign: layout.text.valign, rotation: layout.text.rotation });
       return { label, layout, value };
     };
-    const { label, layout, value: stated } = this.label ? laidOut(this.label) : this.placed(placed, frame, textWidth, style, laidOut);
-
-    for (const [a, b] of layout.lines) {
-      this.entities.push(this.line(a, b));
-    }
-    for (const stretch of layout.arcs) {
-      this.entities.push(this.arc(stretch));
-    }
-    for (const arrow of layout.arrows) {
-      this.entities.push(this.fill(arrow));
-    }
-    this.entities.push(stated);
-    this.sheet.occupy(AnnotationObject.textRoom(stated, style), 'annotation', this.getView());
-    this.finish({ kind: this.kind, orientation: null, label, frame, value, modelUnit, text }, []);
+    this.layOut(() => {
+      const { label, layout, value: stated } = this.label ? laidOut(this.label) : this.placed(placed, frame, textWidth, style, laidOut);
+      for (const [a, b] of layout.lines) {
+        this.entities.push(this.line(a, b));
+        this.occupyStroke(a, b, 'line');
+      }
+      for (const stretch of layout.arcs) {
+        this.entities.push(this.arc(stretch));
+      }
+      for (const arrow of layout.arrows) {
+        this.entities.push(this.fill(arrow));
+      }
+      this.entities.push(stated);
+      this.sheet.occupy(AnnotationObject.textRoom(stated, style), 'text', this.getView());
+      this.finish({ kind: this.kind, orientation: null, label, frame, value, modelUnit, text }, []);
+    });
   }
 
   /**
    * Where the value of a dimension nobody placed goes: out of its view's
    * outline by the style's offset, along the bearing that gets there
-   * soonest and finds the paper free — through the middle of an arc first,
-   * so the leader lands on what is drawn.
+   * soonest — through the middle of an arc first, so the leader lands on
+   * what is drawn — and finds the paper free: the value clear of
+   * everything, the leader crossing no text and no other view. Where no
+   * bearing is free there, a row further out, and another; with none at
+   * all, the place that runs into least.
    */
   private placed<T extends { layout: RadialDimensionLayout; value: SheetText }>(
     placed: PlacedView,
@@ -130,22 +142,29 @@ export class RadialDimensionObject extends DimensionBase {
       const reach = (from: number, d: number, low: number, high: number) => (Math.abs(d) < 1e-9 ? Infinity : ((d > 0 ? high : low) - from) / d);
       return Math.max(Math.min(reach(cx, dir[0], box.min.x, box.max.x), reach(cy, dir[1], box.min.y, box.max.y)), 0);
     };
-    const bearings = BEARINGS.map((degrees) => (degrees * Math.PI) / 180);
-    const candidates = bearings.map((angle) => ({ angle, out: Math.max(exit(angle), frame.radius) })).sort((a, b) => a.out - b.out);
+    const ways = (bearings: number[]) => bearings
+      .map((degrees) => (degrees * Math.PI) / 180)
+      .map((angle) => ({ angle, out: Math.max(exit(angle), frame.radius) }))
+      .sort((a, b) => a.out - b.out);
+    // The diagonals first, whichever leaves the view soonest; the flatter and the steeper bearings only where none of those is free.
+    const candidates = [...ways(BEARINGS), ...ways(OTHER_BEARINGS)];
     if (frame.arc) {
       const middle = frame.arc.a0 + frame.arc.sweep / 2;
       candidates.unshift({ angle: middle, out: Math.max(exit(middle), frame.radius) });
     }
-    let first: T | null = null;
-    for (const { angle, out } of candidates) {
+    const places = Array.from({ length: RADIAL_ROWS }, (_, row) => candidates.map((candidate) => ({ ...candidate, row }))).flat();
+    const point = ([x, y]: Pair) => ({ x, y });
+    const tried = new Map<(typeof places)[number], T>();
+    const { candidate: place } = Placements.choose(places, (place) => {
       // A value lying along its leader is centred on the point it attaches at: half of it is nearer the view.
-      const reach = out + dimension.offset + (dimension.text === 'aligned' ? textWidth / 2 : 0);
-      const candidate = laidOut([Math.cos(angle) * reach, Math.sin(angle) * reach]);
-      first ??= candidate;
-      if (this.isFree(AnnotationObject.textRoom(candidate.value, style))) {
-        return candidate;
-      }
-    }
-    return first!;
+      const reach = place.out + dimension.offset + place.row * dimension.spacing + (dimension.text === 'aligned' ? textWidth / 2 : 0);
+      const candidate = laidOut([Math.cos(place.angle) * reach, Math.sin(place.angle) * reach]);
+      tried.set(place, candidate);
+      return this.conflictsOf({
+        texts: [AnnotationObject.textRoom(candidate.value, style)],
+        leaders: candidate.layout.lines.map(([a, b]): [{ x: number; y: number }, { x: number; y: number }] => [point(a), point(b)]),
+      });
+    });
+    return tried.get(place)!;
   }
 }

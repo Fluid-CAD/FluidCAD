@@ -211,6 +211,12 @@ export type SheetHatch = {
   pattern: HatchPattern;
   origin: Vec2;
   clip?: ClipShape | ClipShape[];
+  /**
+   * Places the lines are left out of: each the corners of a convex shape
+   * of the paper, in turn — the box of a text that lies on the hatch, with
+   * a margin. The area is the same; only the lines stop short.
+   */
+  gaps?: Vec2[][];
   /** As a curve's. */
   source?: string;
 };

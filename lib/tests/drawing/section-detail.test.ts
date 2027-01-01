@@ -11,11 +11,11 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { fileURLToPath } from "node:url";
 import { BrowserEngineHost } from "../../browser/index.js";
 import type { BrowserRenderResult } from "../../browser/index.js";
-import { CENTERLINE_LAYER, Curves, DxfReader, DxfWriter, HATCH_LAYER, Hatches, SECTION_LAYER, Sheets, SvgWriter } from "../../io/drawing/index.js";
+import { CENTERLINE_LAYER, Curves, DxfReader, DxfWriter, HATCH_LAYER, Hatches, SECTION_LAYER, SheetFrames, Sheets, SvgWriter } from "../../io/drawing/index.js";
 import type { ClipCircle, Curve2D, Sheet, SheetCurve, SheetEntity, SheetHatch, SheetText, SheetView, Vec2 } from "../../io/drawing/index.js";
 import { ViewCache } from "../../features/drawing/view-cache.js";
 import { ViewLabels } from "../../features/drawing/view-labels.js";
-import { PROJECTED_VIEW_GAP_MM } from "../../features/drawing/view.js";
+import { PROJECTED_VIEW_GAP_MM, VIEW_CLEARANCE_MM } from "../../features/drawing/view.js";
 import { SheetFurniture } from "../../features/drawing/sheet-furniture.js";
 import type { DrawingRender, DrawingRow } from "../../rendering/drawing-scene.js";
 import { ScriptProject } from "../helpers/script-project.js";
@@ -303,7 +303,13 @@ describe("a section view — where it is and which way it looks", () => {
     const asmeFront = viewOf(asme, "Front");
     expect(viewOf(asme, "Across").at.y).toBe(asmeFront.at.y);
     expect(Sheets.bounds(viewOf(asme, "Across"))!.min.x).toBeCloseTo(Sheets.bounds(asmeFront)!.max.x + PROJECTED_VIEW_GAP_MM, 9);
-    expect(Sheets.bounds(viewOf(asme, "Plan"))!.min.y).toBeCloseTo(Sheets.bounds(asmeFront)!.max.y + PROJECTED_VIEW_GAP_MM, 9);
+    // Above, lined up — and, where the usual gap would take it over the frame's top edge, pulled back to lie inside it.
+    const asmePlan = Sheets.bounds(viewOf(asme, "Plan"))!;
+    const top = SheetFrames.frame(asme.drawing.sheets[0].size, "asme").max.y;
+    expect(viewOf(asme, "Plan").at.x).toBe(asmeFront.at.x);
+    expect(asmePlan.min.y).toBeCloseTo(Math.min(Sheets.bounds(asmeFront)!.max.y + PROJECTED_VIEW_GAP_MM, top - (asmePlan.max.y - asmePlan.min.y)), 9);
+    expect(asmePlan.min.y).toBeGreaterThan(Sheets.bounds(asmeFront)!.max.y + VIEW_CLEARANCE_MM);
+    expect(asmePlan.max.y).toBeLessThanOrEqual(top + 1e-9);
   });
 
   it("moves along that line with .at(), and anywhere once .aligned(false) frees it", async () => {

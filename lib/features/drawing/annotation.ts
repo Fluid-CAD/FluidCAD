@@ -8,9 +8,11 @@ import { AnnotationGhosts } from "./annotation-ghosts.js";
 import { DanglingReference } from "./view-reference.js";
 import type { DrawingViewObject, PlacedView } from "./view.js";
 import type { SheetObject } from "./sheet.js";
+import { Placements } from "../../drafting/placement.js";
+import type { Probe } from "../../drafting/placement.js";
 
-/** The blank kept between an annotation nobody placed and what is already on the sheet, in millimetres of paper. */
-export const CLEARANCE_MM = 1;
+/** What a leader crossing a line costs beside a conflict: it only tells free places apart. */
+const LEADER_CROSSING = 0.01;
 
 /**
  * Something written on a sheet about a view's model: a dimension, a
@@ -33,6 +35,13 @@ export abstract class AnnotationObject extends SceneObject {
   protected entities: SheetEntity[] = [];
   private dangling = false;
   private ghostKey: string | null = null;
+  /**
+   * The layout the last build ended with, to be run again by the placement
+   * pass: everything after the references were read — where the
+   * annotation goes on the sheet as it is then, and what it draws there.
+   * Null when the build failed.
+   */
+  private layout: (() => void) | null = null;
 
   constructor(protected readonly scene: Scene, protected readonly sheet: SheetObject) {
     super();
@@ -63,14 +72,69 @@ export abstract class AnnotationObject extends SceneObject {
 
   build(): void {
     this.entities = [];
+    this.layout = null;
     this.reset();
     // Whatever stops the build from here on is about what the references name.
     this.dangling = this.getView() !== null;
     this.draw();
     this.dangling = false;
+    this.remember();
+  }
+
+  /** Keep what the annotation drew, for the day its reference dangles. */
+  private remember(): void {
     if (this.ghostKey !== null) {
       const at = this.getView()?.getPlaced()?.at;
       AnnotationGhosts.shared.keep(this.ghostKey, this.entities, at ?? null);
+    }
+  }
+
+  /**
+   * Run `lay` — the annotation's layout, which fills `entities` and notes
+   * what it takes of the paper — and keep it for the placement pass to run
+   * again. What {@link draw} ends with, once the references are read.
+   */
+  protected layOut(lay: () => void): void {
+    lay();
+    this.layout = lay;
+  }
+
+  /**
+   * Whether the statement itself says where the annotation is
+   * (`.labelAt()`, `.at()`), or leaves it no choice (a centerline). Such a
+   * one stays exactly where it is and is laid out first by the placement
+   * pass: what nobody placed keeps clear of it.
+   */
+  isPlacedByUser(): boolean {
+    return true;
+  }
+
+  /**
+   * For the order automatic dimension lines are placed in: the length of
+   * the span on the paper, so that a shorter dimension takes the row nearer
+   * its view and no extension line crosses a dimension line. Null for what
+   * is not a dimension line between two extension lines.
+   */
+  placementSpan(): number | null {
+    return null;
+  }
+
+  /**
+   * The placement pass: lay the annotation out again against the sheet as
+   * it is now. Nothing for one that did not build; and should the layout
+   * fail where the build's did not, what the build drew stays.
+   */
+  settle(): void {
+    if (this.layout === null || this.getError() !== null) {
+      return;
+    }
+    const kept = this.entities;
+    try {
+      this.entities = [];
+      this.layout();
+      this.remember();
+    } catch {
+      this.entities = kept;
     }
   }
 
@@ -171,18 +235,23 @@ export abstract class AnnotationObject extends SceneObject {
     return { min: { x: Math.min(...xs), y: Math.min(...ys) }, max: { x: Math.max(...xs), y: Math.max(...ys) } };
   }
 
-  /** Whether two boxes come within `clearance` of each other. */
-  protected static overlap(a: DrawingBounds, b: DrawingBounds, clearance = CLEARANCE_MM): boolean {
-    return a.min.x < b.max.x + clearance && b.min.x < a.max.x + clearance && a.min.y < b.max.y + clearance && b.min.y < a.max.y + clearance;
+  /**
+   * How many things on the sheet a place for the annotation runs into
+   * (`Placements.conflicts`): its text against everything — its own
+   * view's outline too —, its leader against text and other views. Zero
+   * for a free place. A leader that crosses a line on the sheet — a
+   * dimension line, another leader, a cutting line — costs a hundredth of a
+   * conflict: of two free places the one whose leader crosses fewer is
+   * taken, and a free place is never given up for a taken one.
+   */
+  protected conflictsOf(probe: Probe): number {
+    const taken = this.sheet.getOccupied();
+    return Placements.conflicts(probe, taken, { own: this.getView(), paper: this.sheet.getFrameBox() }) + LEADER_CROSSING * Placements.crossings(probe.leaders ?? [], taken);
   }
 
-  /**
-   * Whether `room` is free on the sheet: clear of what is written on it so
-   * far, and of every view's outline — but for `within`, the view an
-   * annotation may lie over because it is written inside it.
-   */
-  protected isFree(room: DrawingBounds, within: DrawingViewObject | null = null): boolean {
-    return !this.sheet.getOccupied().some((other) => !(other.by === 'view' && other.owner === within) && AnnotationObject.overlap(room, other));
+  /** Note a stroke of the annotation as taken: a `'line'` text and other lines keep off, or an `'extension'` only text does. */
+  protected occupyStroke(a: Pair, b: Pair, by: 'line' | 'extension'): void {
+    this.sheet.occupyLine(AnnotationObject.point(a), AnnotationObject.point(b), by, this.getView());
   }
 
   /** Warns when anything drawn reaches beyond the sheet's paper. */

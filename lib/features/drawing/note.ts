@@ -12,6 +12,7 @@ import { DimensionAnchors } from "./dimension-anchors.js";
 import { DanglingReference, ViewReference, ViewReferences } from "./view-reference.js";
 import type { DrawingViewObject, PlacedView } from "./view.js";
 import type { SheetObject } from "./sheet.js";
+import { Placements } from "../../drafting/placement.js";
 
 /** A note as its row describes it. */
 export type NoteProperties = {
@@ -49,6 +50,8 @@ const BEARINGS = [60, 120, -60, -120, 30, 150, -30, -150];
 const DOT_WIDTHS = 1.5;
 /** How many corners the dot is drawn with. */
 const DOT_CORNERS = 16;
+/** How many rows out from its view a note nobody placed is tried at along each bearing. */
+const NOTE_ROWS = 3;
 
 /**
  * A note on a sheet: `note('BREAK ALL EDGES')`, with `.at(x, y)` to place
@@ -135,6 +138,11 @@ export class NoteObject extends AnnotationObject {
     this.placedAt = null;
   }
 
+  /** A note with no leader starts where `.at()` says or in its sheet's corner: only one with a leader and no `.at()` is the sheet's to place. */
+  override isPlacedByUser(): boolean {
+    return this.position !== null || this.reference === null;
+  }
+
   signature(): string {
     const view = this.getView();
     return `note()|${view ? view.signature() : ''}|${this.reference?.describe() ?? ''}|${this.lines.join('\n')}`;
@@ -157,13 +165,15 @@ export class NoteObject extends AnnotationObject {
         }
       });
       this.placedAt = at;
-      this.sheet.occupy(block(at), 'annotation', this.getView());
+      this.sheet.occupy(block(at), 'text', this.getView());
     };
 
     if (!this.reference) {
       const frame = SheetFrames.frame(this.sheet.getSize(), this.sheet.getStandard());
-      write(this.position ?? { x: frame.min.x + CORNER_INSET_MM, y: frame.max.y - CORNER_INSET_MM - height });
-      this.setWarnings(this.beyondSheet('note'));
+      this.layOut(() => {
+        write(this.position ?? { x: frame.min.x + CORNER_INSET_MM, y: frame.max.y - CORNER_INSET_MM - height });
+        this.setWarnings(this.beyondSheet('note'));
+      });
       return;
     }
 
@@ -177,42 +187,57 @@ export class NoteObject extends AnnotationObject {
       ? { x: elbow.x + reach, y: elbow.y - height / 2 }
       : { x: elbow.x - reach - width, y: elbow.y - height / 2 + (count - 1) * pitch });
 
-    let at = this.position;
-    if (!at) {
-      at = this.placed(placed, paper(NoteObject.middle(target)), dimension.offset, beside, block);
-    }
-    // The leader leaves the start of the first line, or the end of the last: the side that faces what it points at.
     const toward = paper(NoteObject.middle(target));
-    const side: 1 | -1 = toward.x <= at.x + width / 2 ? 1 : -1;
-    const level = side > 0 ? at.y + height / 2 : at.y - (count - 1) * pitch + height / 2;
-    const inner: Pair = side > 0 ? [at.x - dimension.textGap, level] : [at.x + width + dimension.textGap, level];
-    const elbow: Pair = [inner[0] - side * dimension.leaderLanding, level];
-    const tip = AnnotationObject.pair(NoteObject.tip(target, { x: elbow[0], y: elbow[1] }, paper, factor));
+    /** The note with its first line starting at `at`: the leader leaves the start of the first line, or the end of the last — the side that faces what it points at. */
+    const shaped = (at: Vec2) => {
+      const side: 1 | -1 = toward.x <= at.x + width / 2 ? 1 : -1;
+      const level = side > 0 ? at.y + height / 2 : at.y - (count - 1) * pitch + height / 2;
+      const inner: Pair = side > 0 ? [at.x - dimension.textGap, level] : [at.x + width + dimension.textGap, level];
+      const elbow: Pair = [inner[0] - side * dimension.leaderLanding, level];
+      const tip = AnnotationObject.pair(NoteObject.tip(target, { x: elbow[0], y: elbow[1] }, paper, factor));
+      return { at, inner, elbow, tip };
+    };
 
-    write(at);
-    this.entities.push(this.line(elbow, inner));
-    const length = Math.hypot(tip[0] - elbow[0], tip[1] - elbow[1]);
-    if (length > 1e-9) {
-      this.entities.push(this.line(tip, elbow));
-      if (target.kind === 'surface') {
-        const radius = (dimension.arrowWidth * DOT_WIDTHS) / 2;
-        this.entities.push(this.fill(Array.from({ length: DOT_CORNERS }, (_, index): Pair => {
-          const angle = (index / DOT_CORNERS) * 2 * Math.PI;
-          return [tip[0] + Math.cos(angle) * radius, tip[1] + Math.sin(angle) * radius];
-        })));
-      } else {
-        this.entities.push(this.fill(LinearDimensions.arrowhead(tip, [(tip[0] - elbow[0]) / length, (tip[1] - elbow[1]) / length], dimension)));
+    this.layOut(() => {
+      const { at, inner, elbow, tip } = this.position ? shaped(this.position) : this.placed(placed, toward, dimension.offset, dimension.spacing, beside, block, shaped);
+      write(at);
+      this.entities.push(this.line(elbow, inner));
+      this.occupyStroke(elbow, inner, 'line');
+      const length = Math.hypot(tip[0] - elbow[0], tip[1] - elbow[1]);
+      if (length > 1e-9) {
+        this.entities.push(this.line(tip, elbow));
+        this.occupyStroke(tip, elbow, 'line');
+        if (target.kind === 'surface') {
+          const radius = (dimension.arrowWidth * DOT_WIDTHS) / 2;
+          this.entities.push(this.fill(Array.from({ length: DOT_CORNERS }, (_, index): Pair => {
+            const angle = (index / DOT_CORNERS) * 2 * Math.PI;
+            return [tip[0] + Math.cos(angle) * radius, tip[1] + Math.sin(angle) * radius];
+          })));
+        } else {
+          this.entities.push(this.fill(LinearDimensions.arrowhead(tip, [(tip[0] - elbow[0]) / length, (tip[1] - elbow[1]) / length], dimension)));
+        }
       }
-    }
-    this.setWarnings(this.beyondSheet('note'));
+      this.setWarnings(this.beyondSheet('note'));
+    });
   }
 
   /**
    * Where a note nobody placed starts: beside a landing just outside the
    * view, out from `toward` along the slanting bearing that leaves the
-   * view's outline soonest and finds the paper there free.
+   * view's outline soonest and finds the paper free — the text clear of
+   * everything, the leader crossing no text and no other view. Where no
+   * bearing is free there, a row further out, and another; with none at
+   * all, the place that runs into least.
    */
-  private placed(placed: PlacedView, toward: Vec2, offset: number, beside: (elbow: Vec2, side: 1 | -1) => Vec2, block: (at: Vec2) => DrawingBounds): Vec2 {
+  private placed<T extends { at: Vec2; elbow: Pair; tip: Pair }>(
+    placed: PlacedView,
+    toward: Vec2,
+    offset: number,
+    spacing: number,
+    beside: (elbow: Vec2, side: 1 | -1) => Vec2,
+    block: (at: Vec2) => DrawingBounds,
+    shaped: (at: Vec2) => T,
+  ): T {
     const box = placed.bounds ?? { min: toward, max: toward };
     const exit = (from: number, d: number, low: number, high: number) => (Math.abs(d) < 1e-9 ? Infinity : ((d > 0 ? high : low) - from) / d);
     const ways = BEARINGS.map((degrees) => {
@@ -220,16 +245,18 @@ export class NoteObject extends AnnotationObject {
       const dir = { x: Math.cos(angle), y: Math.sin(angle) };
       return { dir, out: Math.max(Math.min(exit(toward.x, dir.x, box.min.x, box.max.x), exit(toward.y, dir.y, box.min.y, box.max.y)), 0) };
     }).sort((a, b) => a.out - b.out);
-    let first: Vec2 | null = null;
-    for (const { dir, out } of ways) {
-      const reach = out + offset;
-      const at = beside({ x: toward.x + dir.x * reach, y: toward.y + dir.y * reach }, dir.x >= 0 ? 1 : -1);
-      first ??= at;
-      if (this.isFree(block(at))) {
-        return at;
-      }
-    }
-    return first!;
+    const places = Array.from({ length: NOTE_ROWS }, (_, row) => ways.map((way) => ({ ...way, row }))).flat();
+    const tried = new Map<(typeof places)[number], T>();
+    const { candidate: place } = Placements.choose(places, (place) => {
+      const reach = place.out + offset + place.row * spacing;
+      const candidate = shaped(beside({ x: toward.x + place.dir.x * reach, y: toward.y + place.dir.y * reach }, place.dir.x >= 0 ? 1 : -1));
+      tried.set(place, candidate);
+      return this.conflictsOf({
+        texts: [block(candidate.at)],
+        leaders: [[AnnotationObject.point(candidate.tip), AnnotationObject.point(candidate.elbow)]],
+      });
+    });
+    return tried.get(place)!;
   }
 
   /** What the leader's reference is in its view; throws a {@link DanglingReference} when it names nothing the view shows. */

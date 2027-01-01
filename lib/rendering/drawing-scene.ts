@@ -27,6 +27,7 @@ import type { CenterlineProperties } from "../features/drawing/centerline.js";
 import { NoteObject } from "../features/drawing/note.js";
 import type { NoteProperties } from "../features/drawing/note.js";
 import { SheetFurniture } from "../features/drawing/sheet-furniture.js";
+import { SheetPlacement } from "../features/drawing/sheet-placement.js";
 import { TitleBlockMass, type MassMaterial } from "../features/drawing/title-block-mass.js";
 
 /** A sheet as its row describes it, beside the paper the `Sheet` itself carries. */
@@ -428,6 +429,8 @@ export class DrawingScene extends Scene implements ViewLetters {
     let dangling = 0;
 
     this.sheets.forEach((sheetObject, index) => {
+      // Every statement of the sheet has built: what nobody placed is now placed against all of them.
+      SheetPlacement.settle(sheetObject);
       const sheet: Sheet = { name: this.rowName(sheetObject, `Sheet ${index + 1}`), size: sheetObject.getSize(), views: [] };
       rows.push({
         ...this.rowBase(sheetObject, 'sheet', sheet.name!, index),

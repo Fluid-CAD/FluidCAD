@@ -3,8 +3,8 @@ import { BuildError } from "../../common/build-error.js";
 import type { Solid } from "../../common/solid.js";
 import type { Part } from "../part.js";
 import { DEFAULT_CONFIGURATION } from "../../param-registry.js";
-import { BREAK_LAYER, Curves, DRAWING_TOLERANCE_MM, DrawingClip, DrawingExport, HATCH_LAYER, SheetFrames, SheetStyles, Sheets } from "../../io/drawing/index.js";
-import type { ClipShape, Drawing2D, DrawingBounds, HatchPattern, SheetEntity, Vec2, Vec3, ViewBreak, ViewFrame, ViewScale } from "../../io/drawing/index.js";
+import { BREAK_LAYER, Curves, DRAWING_TOLERANCE_MM, DrawingClip, DrawingExport, HATCH_LAYER, SheetFrames, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
+import type { ClipShape, Drawing2D, DrawingBounds, HatchPattern, SheetEntity, SheetText, Vec2, Vec3, ViewBreak, ViewFrame, ViewScale } from "../../io/drawing/index.js";
 import type { LengthUnit } from "../../units/units.js";
 import { ViewCenterlines } from "./view-centerlines.js";
 import type { ViewCenterlineSet } from "./view-centerlines.js";
@@ -18,6 +18,7 @@ import type { FaceFilterBuilder } from "../../filters/face/face-filter.js";
 import type { EdgeFilterBuilder } from "../../filters/edge/edge-filter.js";
 import { ViewReference, ViewReferences } from "./view-reference.js";
 import type { ViewFeature } from "./view-reference.js";
+import { Placements } from "../../drafting/placement.js";
 
 /**
  * How a view draws the smooth joins between faces — a fillet's borders:
@@ -49,6 +50,8 @@ export type PlacedView = {
   breaks?: ViewBreak[];
   /** What a cropped view is cut to, in its drawing's coordinates. Absent for a view that is not cropped. */
   crop?: ClipShape;
+  /** What a detail view shows of its parent's drawing, in its drawing's coordinates: the circle or the rectangle its curves were cut to. Absent for any other view. */
+  clip?: ClipShape;
   /**
    * A view made of several, side by side — a section unfolded along a
    * cutting line with a bend: each stretch of the model with the frame it
@@ -159,6 +162,12 @@ const STATEMENTS: Record<ViewSource['kind'], { statement: string; display: strin
 
 /** The blank a projected view leaves between itself and its parent when its statement does not place it, in paper millimetres. */
 export const PROJECTED_VIEW_GAP_MM = 20;
+/** The least blank a view nobody placed keeps from every other view and from the title block, in paper millimetres: what it is squeezed to when the usual gap would take it over the frame's edge. */
+export const VIEW_CLEARANCE_MM = 10;
+/** How many places a label under a view is tried at below it, each one line further out; three fewer above it. */
+const LABEL_ROWS = 6;
+/** The blank a label under a view keeps from what is on the sheet, in paper millimetres: more than a value does, being larger. */
+const LABEL_CLEARANCE_MM = 2;
 
 /**
  * One view of a model on a sheet: `view(bracket, 'front')`, or
@@ -189,8 +198,16 @@ export class DrawingViewObject extends SceneObject {
   private placed: PlacedView | null = null;
   /** The centerlines and center marks the last build drew for the view by itself, in paper millimetres. */
   private centerlineEntities: SheetEntity[] = [];
-  /** What else the last build drew for the view on its sheet: see {@link getFurniture}. */
-  private furniture: SheetEntity[] = [];
+  /**
+   * What else the last build drew for the view on its sheet — see
+   * {@link getFurniture} — by how it is placed: what is where the
+   * statement puts it (`fixed`, and `trim` for a crop and the breaks), what
+   * stands at the ends of a cutting line or beside a detail's boundary on
+   * the parent (`marks`), and the label under the view (`label`). The
+   * placement pass lays the last two out again (`settleMarks`,
+   * `settleLabel`).
+   */
+  private furniture: { fixed: SheetEntity[]; marks: SheetEntity[]; label: SheetEntity[]; trim: SheetEntity[] } = { fixed: [], marks: [], label: [], trim: [] };
   /** What `.crop()` said, in the view's plane, and whether its boundary is drawn. */
   private ownCrop: { shape: ClipShape; boundary: boolean } | null = null;
   /** What each `.break()` said; `gap` null for the sheet's own. */
@@ -225,8 +242,9 @@ export class DrawingViewObject extends SceneObject {
    * lined up with its parent: only the coordinate along the line between
    * the two is taken — `x` for a view on the left or the right, `y` for one
    * above or below — and the other one is ignored (it is the parent's). One
-   * never placed sits 20 mm from its parent's edge. After `.aligned(false)`
-   * both coordinates count, as for a `view()`.
+   * never placed sits 20 mm from its parent's edge, and further out where
+   * another view is in the way. After `.aligned(false)` both coordinates
+   * count, as for a `view()`.
    */
   at(x: number, y: number): this {
     if (!Number.isFinite(x) || !Number.isFinite(y)) {
@@ -555,7 +573,112 @@ export class DrawingViewObject extends SceneObject {
    * for a `view()` or a projected view.
    */
   getFurniture(): readonly SheetEntity[] {
-    return this.furniture;
+    return [...this.furniture.fixed, ...this.furniture.marks, ...this.furniture.label, ...this.furniture.trim];
+  }
+
+  /**
+   * The placement pass, first step: note the view's outline as taken, and
+   * with it what the view draws where its statement puts it — its own
+   * centerlines, its break lines, and whatever {@link occupyFixed} adds.
+   */
+  settleOutline(): void {
+    const placed = this.placed;
+    if (!placed) {
+      return;
+    }
+    if (placed.bounds) {
+      this.sheet.occupy(placed.bounds, 'view', this);
+    }
+    for (const entity of [...this.centerlineEntities, ...this.furniture.trim]) {
+      if (entity.kind === 'curve' && entity.curve.kind === 'line') {
+        this.sheet.occupyLine(entity.curve.a, entity.curve.b, entity.layer === BREAK_LAYER ? 'line' : 'extension', this);
+      }
+    }
+    this.occupyFixed(placed);
+  }
+
+  /** The placement pass, after what the user placed is on the sheet: the cutting line's arrows and letters, a detail's letter on its parent. */
+  settleMarks(): void {
+    if (this.placed) {
+      this.furniture.marks = this.furnishMarks(this.placed);
+    }
+  }
+
+  /** The placement pass, after the automatic dimension lines: the label under the view, below the dimension rows. */
+  settleLabel(): void {
+    if (this.placed) {
+      this.furniture.label = this.furnishLabel(this.placed);
+    }
+  }
+
+  /**
+   * The placement pass, last step: leave the hatch lines out round every
+   * text of `texts` (each the corners of its box) that lies on a hatch of
+   * this view, with `margin` about it.
+   */
+  settleHatch(texts: readonly Vec2[][], margin: number): void {
+    this.furniture.fixed = this.furniture.fixed.map((entity) => {
+      if (entity.kind !== 'hatch') {
+        return entity;
+      }
+      const reach = Placements.boxOf(entity.outer.flatMap((curve) => {
+        const box = Curves.bounds(curve);
+        return [box.min, box.max];
+      }));
+      const gaps: Vec2[][] = [];
+      for (const corners of texts) {
+        if (Placements.overlap(Placements.boxOf(corners), reach, margin)) {
+          gaps.push(DrawingViewObject.widened(corners, margin));
+        }
+      }
+      const { gaps: _before, ...plain } = entity;
+      return gaps.length > 0 ? { ...plain, gaps } : plain;
+    });
+  }
+
+  /** The corners of a text's box moved `by` outward, along and across its line. */
+  private static widened(corners: readonly Vec2[], by: number): Vec2[] {
+    const middle = { x: corners.reduce((sum, corner) => sum + corner.x, 0) / corners.length, y: corners.reduce((sum, corner) => sum + corner.y, 0) / corners.length };
+    const unit = (a: Vec2, b: Vec2): Vec2 => {
+      const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      return { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+    };
+    const along = unit(corners[0], corners[1]);
+    const up = unit(corners[1], corners[2]);
+    return corners.map((corner) => {
+      const [u, v] = [(corner.x - middle.x) * along.x + (corner.y - middle.y) * along.y, (corner.x - middle.x) * up.x + (corner.y - middle.y) * up.y];
+      return { x: corner.x + along.x * Math.sign(u) * by + up.x * Math.sign(v) * by, y: corner.y + along.y * Math.sign(u) * by + up.y * Math.sign(v) * by };
+    });
+  }
+
+  /**
+   * Leave out of the view's own centerlines and center marks the strokes
+   * that lie along the stretch from `a` to `b` of the paper: something
+   * else is drawn there — a cutting line along a bore's axis, the arm of a
+   * center mark a statement drew at the same place.
+   */
+  dropCenterlinesAlong(a: Vec2, b: Vec2): void {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length < 1e-9) {
+      return;
+    }
+    const on = (point: Vec2) => {
+      const t = ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / (length * length);
+      const off = Math.abs((point.x - a.x) * (b.y - a.y) - (point.y - a.y) * (b.x - a.x)) / length;
+      return off < 1e-6 && t > -1e-9 && t < 1 + 1e-9;
+    };
+    this.centerlineEntities = this.centerlineEntities.filter((entity) => !(entity.kind === 'curve' && entity.curve.kind === 'line' && on(entity.curve.a) && on(entity.curve.b)));
+  }
+
+  /** The view's outline on the paper cut to what it shows: the shape of its crop, or of a detail's boundary; null for a view that shows all it draws. */
+  static shownShape(placed: PlacedView): ClipShape | null {
+    const shape = placed.crop ?? placed.clip;
+    if (!shape) {
+      return null;
+    }
+    return DrawingClip.isCircle(shape)
+      ? { center: Sheets.toPaper(placed, shape.center), radius: shape.radius * Sheets.factor(placed) }
+      : { min: Sheets.toPaper(placed, shape.min), max: Sheets.toPaper(placed, shape.max) };
   }
 
   /** The pattern the view's cut faces are hatched with; null for a view that has none or leaves them blank. */
@@ -939,10 +1062,111 @@ export class DrawingViewObject extends SceneObject {
     return [];
   }
 
+  /**
+   * What the view draws on its **parent** to name itself, placed clear of
+   * what is on the sheet so far: a section's cutting line with its arrows
+   * and letters, a detail's letter beside its circle. It notes what it
+   * takes of the paper (`sheet.occupy`). Run by the build, and again by the
+   * placement pass once everything the user placed is on the sheet.
+   */
+  protected furnishMarks(_placed: PlacedView): SheetEntity[] {
+    return [];
+  }
+
+  /** The label under the view, placed clear of what is on the sheet so far: as {@link furnishMarks}. */
+  protected furnishLabel(_placed: PlacedView): SheetEntity[] {
+    return [];
+  }
+
+  /** Note as taken what {@link furnish} drew where the statement puts it: a detail's circle on its parent. */
+  protected occupyFixed(_placed: PlacedView): void {}
+
+  /** What a detail view shows of its parent's drawing; nothing for any other view. */
+  protected resolvedClip(): ClipShape | undefined {
+    return undefined;
+  }
+
+  /**
+   * A label under the view — `text` at `height` — at the first place it
+   * stands clear of everything on the sheet: `gap` under `box`, a line
+   * further down, and another; then above the view and further down in turn.
+   * Noted as taken.
+   */
+  protected labelUnder(box: DrawingBounds, text: string, height: number, gap: number, layer: string): SheetText {
+    const style = this.sheet.getStyle();
+    const x = (box.min.x + box.max.x) / 2;
+    const at = (above: boolean, row: number): SheetText => {
+      const out = gap + row * (height + gap / 2);
+      return { kind: 'text', layer, text, at: { x, y: above ? box.max.y + out : box.min.y - out }, height, align: 'center', valign: above ? 'bottom' : 'top', source: this.id };
+    };
+    // Under the view, and a line and two further down; then in turn above it and further down still: near the view
+    // on either side before far from it.
+    const candidates: SheetText[] = [at(false, 0), at(false, 1), at(false, 2)];
+    for (let row = 0; row < LABEL_ROWS - 3; row++) {
+      candidates.push(at(true, row), at(false, row + 3));
+    }
+    const obstacles = this.sheet.getOccupied();
+    const paper = this.sheet.getFrameBox();
+    const room = (label: SheetText) => Placements.boxOf(SheetTexts.box(label, style));
+    const { candidate } = Placements.choose(candidates, (label) => Placements.conflicts({ texts: [room(label)] }, obstacles, { own: this, paper, clearance: LABEL_CLEARANCE_MM }));
+    this.sheet.occupy(room(candidate), 'text', this);
+    return candidate;
+  }
+
+  /**
+   * Where a view nobody placed goes, from `at` — the place its rule gives
+   * its origin — with `own` the box it fills about its origin: on along
+   * `along` until it is clear of every other view and of the title block
+   * and inside the sheet's frame. A place that reaches over the frame's
+   * edge is pulled back inside, nearer its parent, when that leaves it
+   * clear. When that line has no place at all: `'line'` tries the other way
+   * along it, then, as `'anywhere'` does at once, the free place of the
+   * frame nearest `at`. With none, and for `'stay'`, `at` itself.
+   */
+  protected clearSpot(at: Vec2, own: DrawingBounds, along: Vec2, otherwise: 'stay' | 'line' | 'anywhere'): Vec2 {
+    const frame = this.sheet.getFrameBox();
+    const taken: DrawingBounds[] = [
+      ...this.sheet.getOccupied().filter((other) => other.kind === 'view' && other.owner !== this),
+      SheetFrames.titleBlockBox(this.sheet.getSize(), this.sheet.getStandard()),
+    ];
+    const box = Placements.moved(own, at);
+    // Past another view it keeps the gap it keeps from its parent — room for the label under either — and less
+    // where the frame has no room for that much.
+    const by = Placements.slide(box, along, taken, frame, PROJECTED_VIEW_GAP_MM) ?? Placements.slide(box, along, taken, frame, VIEW_CLEARANCE_MM);
+    if (by !== null) {
+      return { x: at.x + along.x * by, y: at.y + along.y * by };
+    }
+    // Past the frame's edge: back along the line just far enough to be inside it, when that is still clear of everything.
+    const over = Math.max(
+      along.x > 0 ? (box.max.x - frame.max.x) / along.x : along.x < 0 ? (box.min.x - frame.min.x) / along.x : 0,
+      along.y > 0 ? (box.max.y - frame.max.y) / along.y : along.y < 0 ? (box.min.y - frame.min.y) / along.y : 0,
+    );
+    if (over > 0) {
+      const inside = Placements.moved(box, { x: -along.x * over, y: -along.y * over });
+      if (Placements.contains(Placements.grown(frame, 1e-9), inside) && !taken.some((other) => Placements.overlap(inside, other, VIEW_CLEARANCE_MM - 1e-9))) {
+        return { x: at.x - along.x * over, y: at.y - along.y * over };
+      }
+    }
+    if (otherwise === 'stay') {
+      return at;
+    }
+    if (otherwise === 'line') {
+      const other = { x: -along.x, y: -along.y };
+      const back = Placements.slide(box, other, taken, frame, PROJECTED_VIEW_GAP_MM) ?? Placements.slide(box, other, taken, frame, VIEW_CLEARANCE_MM);
+      if (back !== null) {
+        return { x: at.x - along.x * back, y: at.y - along.y * back };
+      }
+    }
+    const middle = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 };
+    const size = { x: box.max.x - box.min.x, y: box.max.y - box.min.y };
+    const free = Placements.nearestFree(size, middle, taken, frame, PROJECTED_VIEW_GAP_MM) ?? Placements.nearestFree(size, middle, taken, frame, VIEW_CLEARANCE_MM);
+    return free ? { x: at.x + free.x - middle.x, y: at.y + free.y - middle.y } : at;
+  }
+
   build(): void {
     this.placed = null;
     this.centerlineEntities = [];
-    this.furniture = [];
+    this.furniture = { fixed: [], marks: [], label: [], trim: [] };
     const frame = this.resolvedFrame();
     const part = this.getRootView().part;
     if (!part) {
@@ -976,10 +1200,12 @@ export class DrawingViewObject extends SceneObject {
     const bounds = this.boundsAt(drawing, scale, at);
     const breaks = this.resolvedBreaks();
     const pieces = this.resolvedPieces();
+    const clip = this.resolvedClip();
     this.placed = {
       frame, drawing, at, scale, hiddenLines, tangentEdges, bounds, projected, solids,
       ...(breaks.length > 0 ? { breaks } : {}),
       ...(this.ownCrop ? { crop: this.ownCrop.shape } : {}),
+      ...(clip ? { clip } : {}),
       ...(pieces ? { pieces } : {}),
     };
     if (bounds) {
@@ -991,7 +1217,13 @@ export class DrawingViewObject extends SceneObject {
       drawn.marks.forEach((mark) => this.sheet.addCenterMark(mark));
       drawn.lines.forEach(([from, to]) => this.sheet.addCenterline(from, to));
     }
-    this.furniture = [...this.furnish(this.placed), ...this.trimFurniture(this.placed)];
+    // Placed against what is on the sheet so far; the placement pass lays the marks and the label out again
+    // once every statement has built (`SheetPlacement.settle`).
+    this.furniture.fixed = this.furnish(this.placed);
+    this.furniture.trim = this.trimFurniture(this.placed);
+    this.occupyFixed(this.placed);
+    this.furniture.marks = this.furnishMarks(this.placed);
+    this.furniture.label = this.furnishLabel(this.placed);
 
     const warnings: string[] = [...drawing.warnings];
     if (surfaces > 0) {
@@ -1040,15 +1272,16 @@ export class DrawingViewObject extends SceneObject {
     // The parent's box, or its origin when it draws nothing; this view's own box about its origin.
     const edge = parent.bounds ?? { min: parent.at, max: parent.at };
     const own = this.boundsAt(drawing, scale, { x: 0, y: 0 }) ?? { min: { x: 0, y: 0 }, max: { x: 0, y: 0 } };
+    // On from there, away from the parent, past whatever other view is in the way: a projected view keeps its side.
     switch (side) {
       case 'right':
-        return { x: edge.max.x + PROJECTED_VIEW_GAP_MM - own.min.x, y: parent.at.y };
+        return this.clearSpot({ x: edge.max.x + PROJECTED_VIEW_GAP_MM - own.min.x, y: parent.at.y }, own, { x: 1, y: 0 }, 'stay');
       case 'left':
-        return { x: edge.min.x - PROJECTED_VIEW_GAP_MM - own.max.x, y: parent.at.y };
+        return this.clearSpot({ x: edge.min.x - PROJECTED_VIEW_GAP_MM - own.max.x, y: parent.at.y }, own, { x: -1, y: 0 }, 'stay');
       case 'above':
-        return { x: parent.at.x, y: edge.max.y + PROJECTED_VIEW_GAP_MM - own.min.y };
+        return this.clearSpot({ x: parent.at.x, y: edge.max.y + PROJECTED_VIEW_GAP_MM - own.min.y }, own, { x: 0, y: 1 }, 'stay');
       case 'below':
-        return { x: parent.at.x, y: edge.min.y - PROJECTED_VIEW_GAP_MM - own.max.y };
+        return this.clearSpot({ x: parent.at.x, y: edge.min.y - PROJECTED_VIEW_GAP_MM - own.max.y }, own, { x: 0, y: -1 }, 'stay');
     }
   }
 
@@ -1078,7 +1311,10 @@ export class DrawingViewObject extends SceneObject {
     const far = Math.max(...corners(edge).map((corner) => (corner.x - parent.at.x) * towards.x + (corner.y - parent.at.y) * towards.y));
     const own = this.boundsAt(drawing, scale, { x: 0, y: 0 }) ?? { min: { x: 0, y: 0 }, max: { x: 0, y: 0 } };
     const near = Math.min(...corners(own).map((corner) => corner.x * towards.x + corner.y * towards.y));
-    return out(far + PROJECTED_VIEW_GAP_MM - near);
+    // On from there along the line of sight, past whatever other view is in the way — a second section looking the
+    // same way lands beyond the first. A section is named by its letters, so one with no room on that line may go
+    // to its other side or anywhere free; an auxiliary view stays where its fold puts it.
+    return this.clearSpot(out(far + PROJECTED_VIEW_GAP_MM - near), own, towards, this.source.kind === 'section' ? 'line' : 'stay');
   }
 
   /**

@@ -15,6 +15,7 @@ import type { DimensionKind, PlainAnchor } from "./dimension-base.js";
 import { DanglingReference } from "./view-reference.js";
 import type { PlacedView } from "./view.js";
 import type { SheetObject } from "./sheet.js";
+import { Placements } from "../../drafting/placement.js";
 
 /** How far an edge may be drawn shorter than it is before its angle is said to be the view's; unit: mm. */
 const LEANING_MM = 1e-6;
@@ -138,20 +139,22 @@ export class AngularDimensionObject extends DimensionBase {
       const stated = this.text({ text, at: layout.text.at, height: dimension.textHeight, align: 'center', valign: layout.text.valign, rotation: layout.text.rotation });
       return { label, layout, stated };
     };
-    const { label, layout, stated } = this.label ? laidOut(this.label) : this.placed(placed, frame, [from.stretch, to.stretch], textWidth, style, laidOut);
-
-    for (const [a, b] of layout.extensions) {
-      this.entities.push(this.line(a, b));
-    }
-    for (const stretch of layout.arcs) {
-      this.entities.push(this.arc(stretch));
-    }
-    for (const arrow of layout.arrows) {
-      this.entities.push(this.fill(arrow));
-    }
-    this.entities.push(stated);
-    this.sheet.occupy(AnnotationObject.textRoom(stated, style), 'annotation', this.getView());
-    this.finish({ kind: 'angle', orientation: null, label, frame, value, modelUnit: null, text }, warnings);
+    this.layOut(() => {
+      const { label, layout, stated } = this.label ? laidOut(this.label) : this.placed(placed, frame, [from.stretch, to.stretch], textWidth, style, laidOut);
+      for (const [a, b] of layout.extensions) {
+        this.entities.push(this.line(a, b));
+        this.occupyStroke(a, b, 'extension');
+      }
+      for (const stretch of layout.arcs) {
+        this.entities.push(this.arc(stretch));
+      }
+      for (const arrow of layout.arrows) {
+        this.entities.push(this.fill(arrow));
+      }
+      this.entities.push(stated);
+      this.sheet.occupy(AnnotationObject.textRoom(stated, style), 'text', this.getView());
+      this.finish({ kind: 'angle', orientation: null, label, frame, value, modelUnit: null, text }, warnings);
+    });
   }
 
   /**
@@ -182,14 +185,12 @@ export class AngularDimensionObject extends DimensionBase {
     }
     const past = Math.min(rays[0][1], rays[1][1]) + dimension.offset;
     const candidates = [Math.max(out, fits), Math.max(past, fits)].filter((radius) => radius <= FARTHEST_ARC_MM);
-    let first: T | null = null;
-    for (const radius of [...candidates, Math.max(Math.min(past, FARTHEST_ARC_MM), fits)]) {
-      const candidate = laidOut([radius, 0]);
-      first ??= candidate;
-      if (this.isFree(AnnotationObject.textRoom(candidate.stated, style))) {
-        return candidate;
-      }
-    }
-    return first!;
+    const tried = new Map<number, T>();
+    const { candidate: radius } = Placements.choose([...candidates, Math.max(Math.min(past, FARTHEST_ARC_MM), fits)], (radius) => {
+      const candidate = tried.get(radius) ?? laidOut([radius, 0]);
+      tried.set(radius, candidate);
+      return this.conflictsOf({ texts: [AnnotationObject.textRoom(candidate.stated, style)] });
+    });
+    return tried.get(radius)!;
   }
 }

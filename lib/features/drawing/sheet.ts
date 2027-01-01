@@ -1,6 +1,7 @@
 import { SceneObject } from "../../common/scene-object.js";
-import { SheetStyles, Sheets } from "../../io/drawing/index.js";
+import { SheetFrames, SheetStyles, Sheets } from "../../io/drawing/index.js";
 import type { DrawingBounds, DrawingStandard, SheetFormat, SheetSize, SheetStyle, SheetStyleOverrides, Vec2 } from "../../io/drawing/index.js";
+import type { Obstacle, ObstacleKind } from "../../drafting/placement.js";
 
 /** The conventions a sheet follows: ISO's, or the American ones (ASME Y14) — `DrawingStandard`, as the sheet's style and frame name them. */
 export type SheetStandard = DrawingStandard;
@@ -44,12 +45,13 @@ export type SheetOptions = {
 };
 
 /**
- * What a box of the paper was taken by: a view's outline, something written
- * about a view (a dimension line with its value, a note), or an extension
- * line — which a value or a note keeps off, and another dimension line may
- * end on.
+ * What a box of the paper was taken by (`ObstacleKind`): a view's outline
+ * (`'view'`), a text — a value, a letter, a label, a note (`'text'`) —, a
+ * dimension line, a leader, a cutting line or a detail's boundary
+ * (`'line'`), or an extension line or a centerline (`'extension'`), which
+ * a value or a note keeps off, and another dimension line may cross.
  */
-export type TakenBy = 'view' | 'annotation' | 'line';
+export type TakenBy = ObstacleKind;
 
 /** A center mark on a sheet: where it is, and how far each of its arms reaches from there; millimetres of paper. */
 export type PlacedCenterMark = { at: Vec2; reach: number };
@@ -79,8 +81,10 @@ export class SheetObject extends SceneObject {
   private readonly sheetStandard: SheetStandard;
   private readonly paperOrientation: SheetOrientation;
   private readonly overrides: SheetStyleOverrides | null;
-  /** The boxes of the paper this render's views and annotations have taken so far, in the order they built. */
-  private readonly taken: (DrawingBounds & { by: TakenBy; owner: unknown })[] = [];
+  /** The boxes of the paper this render's views and annotations have taken so far, in the order they were placed. */
+  private taken: Obstacle[] = [];
+  /** Whether the placement pass has run over what the sheet's statements built (`SheetPlacement.settle`). */
+  private settled = false;
   /** The center marks drawn so far in this render: a view's own, and the ones a statement drew. */
   private readonly centerMarks: PlacedCenterMark[] = [];
   /** The centerlines drawn so far in this render, each from end to end. */
@@ -202,28 +206,65 @@ export class SheetObject extends SceneObject {
   }
 
   /**
-   * Note a box of the paper as taken — a view's outline, a dimension's line
-   * and value, a note — so that what is placed by no one stands clear of
-   * it. `owner` is the view whose outline it is, or the view the annotation
-   * is written about.
+   * Note a box of the paper as taken — a view's outline, a value, a label —
+   * so that what is placed by no one stands clear of it. `owner` is the
+   * view whose outline it is, or the view the thing is written about.
+   * `disc`: the box is that of a circle and what it encloses.
    */
-  occupy(box: DrawingBounds, by: TakenBy = 'annotation', owner: unknown = null): void {
-    this.taken.push({ min: { ...box.min }, max: { ...box.max }, by, owner });
+  occupy(box: DrawingBounds, by: TakenBy = 'text', owner: unknown = null, disc?: { center: Vec2; radius: number }): void {
+    this.taken.push({ min: { ...box.min }, max: { ...box.max }, kind: by, owner, ...(disc ? { disc: { center: { ...disc.center }, radius: disc.radius } } : {}) });
+    this.settled = false;
   }
 
-  /** What {@link occupy} was told so far in this render. */
-  getOccupied(): readonly (DrawingBounds & { by: TakenBy; owner: unknown })[] {
+  /** Note a stroke from `a` to `b` as taken: a dimension line, a leader, a cutting line (`'line'`), or an extension line or a centerline (`'extension'`). */
+  occupyLine(a: Vec2, b: Vec2, by: 'line' | 'extension', owner: unknown = null): void {
+    this.taken.push({
+      min: { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) },
+      max: { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) },
+      kind: by,
+      owner,
+      segment: [{ ...a }, { ...b }],
+    });
+    this.settled = false;
+  }
+
+  /** What {@link occupy} and {@link occupyLine} were told so far. */
+  getOccupied(): readonly Obstacle[] {
     return this.taken;
+  }
+
+  /** Forget what was noted as taken: the placement pass notes it again, in its own order. */
+  clearOccupied(): void {
+    this.taken = [];
+  }
+
+  /** Whether the placement pass ran since anything on the sheet last built. */
+  isSettled(): boolean {
+    return this.settled;
+  }
+
+  markSettled(): void {
+    this.settled = true;
+  }
+
+  /** The sheet's frame as a box of the paper: what is placed by no one stays inside the border. */
+  getFrameBox(): DrawingBounds {
+    return SheetFrames.frame(this.paper, this.sheetStandard);
   }
 
   /** Note a center mark as drawn, so that a dimension to its middle starts its extension line where the mark's arm ends. */
   addCenterMark(mark: PlacedCenterMark): void {
-    this.centerMarks.push({ at: { ...mark.at }, reach: mark.reach });
+    if (!this.centerMarks.some((known) => Math.hypot(known.at.x - mark.at.x, known.at.y - mark.at.y) < 1e-9 && known.reach === mark.reach)) {
+      this.centerMarks.push({ at: { ...mark.at }, reach: mark.reach });
+    }
   }
 
   /** Note a centerline as drawn, from end to end, so that a dimension to the axis it is drawn along starts where the centerline ends. */
   addCenterline(from: Vec2, to: Vec2): void {
-    this.centerlines.push([{ ...from }, { ...to }]);
+    const same = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y) < 1e-9;
+    if (!this.centerlines.some(([a, b]) => same(a, from) && same(b, to))) {
+      this.centerlines.push([{ ...from }, { ...to }]);
+    }
   }
 
   /** The centerline drawn so far in this render that runs through both `a` and `b`, or null. */
@@ -240,9 +281,11 @@ export class SheetObject extends SceneObject {
     return this.centerlines.find((line) => on(a, line) && on(b, line)) ?? null;
   }
 
-  /** The center mark drawn at `point` so far in this render, or null. */
+  /** The center mark drawn at `point` in this render, or null. */
   centerMarkAt(point: Vec2): PlacedCenterMark | null {
-    return this.centerMarks.find((mark) => Math.hypot(mark.at.x - point.x, mark.at.y - point.y) < 1e-6) ?? null;
+    // Two marks at one place — a view's own and one a statement drew — are drawn as one: the one that reaches further.
+    const here = this.centerMarks.filter((mark) => Math.hypot(mark.at.x - point.x, mark.at.y - point.y) < 1e-6);
+    return here.length === 0 ? null : here.reduce((widest, mark) => (mark.reach > widest.reach ? mark : widest));
   }
 
   override isContainer(): boolean {

@@ -1,6 +1,6 @@
 import type { Scene } from "../../rendering/scene.js";
-import { DIMENSION_LAYER, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
-import type { DimensionStyle, DrawingBounds, SheetStyle, Vec2 } from "../../io/drawing/index.js";
+import { DIMENSION_LAYER, DRAWING_TOLERANCE_MM, DrawingClip, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
+import type { SheetStyle, Vec2 } from "../../io/drawing/index.js";
 import { LinearDimensions } from "../../drafting/linear-dimension.js";
 import type { DimensionFrame, SpanFrame } from "../../drafting/dimension-label.js";
 import type { Vec2 as Pair } from "../../drafting/vec2.js";
@@ -9,8 +9,10 @@ import type { LengthUnit } from "../../units/units.js";
 import { AnnotationObject } from "./annotation.js";
 import type { DimensionAnchor } from "./dimension-anchors.js";
 import { DanglingReference, ViewReference } from "./view-reference.js";
-import type { DrawingViewObject, PlacedView } from "./view.js";
+import { DrawingViewObject } from "./view.js";
+import type { PlacedView } from "./view.js";
 import type { SheetObject } from "./sheet.js";
+import { Placements } from "../../drafting/placement.js";
 
 /**
  * The direction a linear dimension measures in, on the paper: across
@@ -105,8 +107,6 @@ export type PlainAnchor = Exclude<DimensionAnchor, { kind: 'silhouettes' }> & { 
 
 /** Two directions this close to parallel (sine of the angle between them) are parallel. */
 export const PARALLEL = 1e-9;
-/** How many steps out from a view a place for a dimension line is looked for on one side before the other side is tried. */
-const STAND_OFF_STEPS = 4;
 /** How many decimals an angle is stated to when its statement does not say. */
 const ANGLE_DECIMALS = 2;
 /** The most decimals `.precision()` takes. */
@@ -127,6 +127,8 @@ export abstract class DimensionBase extends AnnotationObject {
   private ownPrefix: string | null = null;
   private ownSuffix: string | null = null;
   protected built: Built | null = null;
+  /** The length on the paper of the span the last layout drew a dimension line along, when nobody placed it: see `placementSpan`. */
+  private span: number | null = null;
 
   /**
    * @param unit - The unit a length is stated in: the drawing file's.
@@ -170,8 +172,12 @@ export abstract class DimensionBase extends AnnotationObject {
    *   angle from its corner and `v` to its side; the arc is drawn through
    *   it.
    *
-   * Without it the value is placed clear of its view and of what is
-   * already written beside it.
+   * Without it the sheet places the value: outside its view, clear of the
+   * other views, of the labels and letters and of every other dimension,
+   * and again in every render — so it moves out when the part grows, and
+   * may move when a dimension is added beside it. `.labelAt()` pins it:
+   * the value then stays where it was put, and what the sheet places
+   * keeps clear of it.
    */
   labelAt(u: number, v: number): this {
     if (!Number.isFinite(u) || !Number.isFinite(v)) {
@@ -259,6 +265,15 @@ export abstract class DimensionBase extends AnnotationObject {
 
   protected reset(): void {
     this.built = null;
+    this.span = null;
+  }
+
+  override isPlacedByUser(): boolean {
+    return this.label !== null;
+  }
+
+  override placementSpan(): number | null {
+    return this.label === null ? this.span : null;
   }
 
   signature(): string {
@@ -402,9 +417,16 @@ export abstract class DimensionBase extends AnnotationObject {
     const flip = measure.along.x < -PARALLEL || (Math.abs(measure.along.x) <= PARALLEL && measure.along.y < 0);
     const along: Pair = flip ? [-measure.along.x, -measure.along.y] : [measure.along.x, measure.along.y];
     const paper = (point: Vec2): Pair => AnnotationObject.pair(Sheets.toPaper(placed, point));
+    // A cropped view and a detail show a part of what their model has: an edge behind an end is as long as the view
+    // draws it, so its extension line starts where the drawn edge ends. One the view does not draw at all stays whole.
+    const shown = DrawingViewObject.shownShape(placed);
+    const visible = (edge: [Pair, Pair]): [Pair, Pair] => {
+      const kept = shown ? DrawingClip.segment(AnnotationObject.point(edge[0]), AnnotationObject.point(edge[1]), shown, DRAWING_TOLERANCE_MM) : null;
+      return kept ? [AnnotationObject.pair(kept[0]), AnnotationObject.pair(kept[1])] : edge;
+    };
     const end = (at: Vec2, edge: [Vec2, Vec2] | undefined, axis: boolean | undefined) => ({
       at: paper(at),
-      edge: edge ? [paper(edge[0]), paper(edge[1])] as [Pair, Pair] : undefined,
+      edge: edge ? visible([paper(edge[0]), paper(edge[1])]) : undefined,
       axis: axis === true,
     });
     let from = end(measure.from, measure.fromEdge, measure.fromAxis);
@@ -434,106 +456,59 @@ export abstract class DimensionBase extends AnnotationObject {
     };
     const [start, finish] = [carriedOn(from), carriedOn(to)];
 
-    const label: [number, number] = this.label ?? [0, this.standOff(placed, frame.from, frame.to, along, textWidth, dimension)];
-    const layout = LinearDimensions.layout({
+    const input = {
       frame,
-      label,
       ...(start.edge ? { fromEdge: start.edge } : {}),
       ...(finish.edge ? { toEdge: finish.edge } : {}),
       ...(start.clear !== undefined ? { fromClear: start.clear } : {}),
       ...(finish.clear !== undefined ? { toClear: finish.clear } : {}),
       textWidth,
       style: dimension,
-      automatic: this.label === null,
-    });
+    };
+    // A dimension nobody placed: outside its view — the outline of what the view shows, which a crop or a detail's
+    // boundary cut — on the side and in the row `Placements.standOff` finds free. Worked out from the geometry as it is
+    // in this render, so it moves out when the part grows; `.labelAt()` pins it.
+    let label = this.label;
+    if (!label) {
+      const spot = Placements.standOff({
+        dimension: input,
+        offset: dimension.offset,
+        spacing: dimension.spacing,
+        outline: placed.bounds,
+        obstacles: this.sheet.getOccupied(),
+        own: this.getView(),
+        paper: this.sheet.getFrameBox(),
+      });
+      label = spot ? [0, spot.v] : [0, dimension.offset];
+    }
+    const layout = LinearDimensions.layout({ ...input, label, automatic: this.label === null });
     if (!layout) {
       throw new DanglingReference(`${this.statement}: what it measures has no length on the sheet at this scale.`);
     }
+    this.span = length;
 
     for (const [a, b] of [...layout.extensions, ...layout.lines]) {
       this.entities.push(this.line(a, b));
     }
-    for (const [a, b] of layout.extensions) {
-      this.sheet.occupy(AnnotationObject.boxOf([AnnotationObject.point(a), AnnotationObject.point(b)]), 'line', this.getView());
-    }
     for (const arrow of layout.arrows) {
       this.entities.push(this.fill(arrow));
     }
-    this.entities.push(this.text({
+    const value = this.text({
       text,
       at: layout.text.at,
       height: dimension.textHeight,
       align: 'center',
       valign: layout.text.valign,
       rotation: layout.text.rotation,
-    }));
+    });
+    this.entities.push(value);
 
-    // What the dimension took of the paper, for the ones placed after it: its line with a value on it, and a value parked beyond its end.
-    const [u, v] = layout.label;
-    const view = this.getView();
-    this.sheet.occupy(DimensionBase.room(frame.from, frame.to, along, v, Math.abs(u) > length / 2 ? 0 : textWidth, dimension), 'annotation', view);
-    if (Math.abs(u) > length / 2) {
-      const spot: Pair = [(frame.from[0] + frame.to[0]) / 2 + along[0] * u, (frame.from[1] + frame.to[1]) / 2 + along[1] * u];
-      this.sheet.occupy(DimensionBase.room(spot, spot, along, v, textWidth, dimension), 'annotation', view);
-    }
+    // What the dimension took of the paper, for what is placed after it: its value, its line, and its extension lines,
+    // which a value keeps off and another dimension line may cross.
+    this.sheet.occupy(AnnotationObject.textRoom(value, style), 'text', this.getView());
+    layout.lines.forEach(([a, b]) => this.occupyStroke(a, b, 'line'));
+    layout.extensions.forEach(([a, b]) => this.occupyStroke(a, b, 'extension'));
     return { label: [layout.label[0], layout.label[1]], frame };
-  }
-
-  /**
-   * How far the dimension line of a dimension nobody placed stands off its
-   * span: outside the view's outline by the style's offset, on the side
-   * the span is nearer to — or, where that place is taken, a step further
-   * out, then on the other side. A place is taken when it comes within a
-   * millimetre of an earlier annotation, or within the style's offset of
-   * another view's outline: the band between two views holds what leaves
-   * both that much room, and the rest goes to the free side. Positive on
-   * the span's reading side.
-   */
-  private standOff(placed: PlacedView, from: Pair, to: Pair, along: Pair, textWidth: number, style: DimensionStyle): number {
-    const normal: Pair = [-along[1], along[0]];
-    const height = (point: { x: number; y: number }) => point.x * normal[0] + point.y * normal[1];
-    const middle = height({ x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2 });
-    const box = placed.bounds;
-    const corners = box
-      ? [box.min, box.max, { x: box.min.x, y: box.max.y }, { x: box.max.x, y: box.min.y }].map(height)
-      : [middle];
-    const above = Math.max(Math.max(...corners) - middle, 0);
-    const below = Math.max(middle - Math.min(...corners), 0);
-    const nearer: 1 | -1 = below < above - 1e-9 ? -1 : 1;
-    const own = this.getView();
-    const taken = this.sheet.getOccupied();
-    const free = (room: DrawingBounds) => !taken.some((other) => other.by !== 'line'
-      && AnnotationObject.overlap(room, other, other.by === 'view' && other.owner !== own ? style.offset - 1e-6 : undefined));
-    const standing = (side: 1 | -1, step: number) => side * ((side > 0 ? above : below) + style.offset + step * style.spacing);
-    for (const side of [nearer, -nearer] as (1 | -1)[]) {
-      for (let step = 0; step < STAND_OFF_STEPS; step++) {
-        const v = standing(side, step);
-        if (free(DimensionBase.room(from, to, along, v, textWidth, style))) {
-          return v;
-        }
-      }
-    }
-    return standing(nearer, 0);
-  }
-
-  /**
-   * The box of the paper a dimension line standing `v` off its span takes
-   * with its value: the line, and the value's height on its reading side,
-   * widened to the value where it is longer than the line.
-   */
-  private static room(from: Pair, to: Pair, along: Pair, v: number, textWidth: number, style: DimensionStyle): DrawingBounds {
-    const normal: Pair = [-along[1], along[0]];
-    const reading = normal[1] > 1e-9 || (Math.abs(normal[1]) <= 1e-9 && normal[0] < 0) ? 1 : -1;
-    const rise = style.text === 'horizontal' ? style.textHeight / 2 : style.textGap + style.textHeight;
-    const centre: Pair = [(from[0] + to[0]) / 2 + normal[0] * v, (from[1] + to[1]) / 2 + normal[1] * v];
-    const half = Math.max(Math.hypot(to[0] - from[0], to[1] - from[1]), textWidth) / 2;
-    const corners: Vec2[] = [];
-    for (const end of [-half, half]) {
-      for (const off of style.text === 'horizontal' ? [-rise, rise] : [0, reading * rise]) {
-        corners.push({ x: centre[0] + along[0] * end + normal[0] * off, y: centre[1] + along[1] * end + normal[1] * off });
-      }
-    }
-    return AnnotationObject.boxOf(corners);
   }
 
   getType(): string {

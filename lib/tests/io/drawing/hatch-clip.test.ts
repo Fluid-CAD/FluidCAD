@@ -336,3 +336,43 @@ describe("Sheets — the paper of a broken view", () => {
     expect(Sheets.moved(whole, { x: 95, y: 0 })).toEqual({ x: 0, y: 0 });
   });
 });
+
+describe("Hatches.lines — left out round a text that lies on the hatch", () => {
+  const area: Pick<SheetHatch, "outer" | "holes" | "pattern" | "origin"> = {
+    outer: [{ kind: "polyline", points: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 20 }, { x: 0, y: 20 }], closed: true }],
+    holes: [],
+    pattern: { angle: 45, spacing: 2 },
+    origin: { x: 0, y: 0 },
+  };
+  const length = (lines: [Vec2, Vec2][]) => lines.reduce((sum, [a, b]) => sum + Math.hypot(b.x - a.x, b.y - a.y), 0);
+
+  it("stops each line at the gap's side and starts it again at the far one, and leaves the rest as it was", () => {
+    const whole = Hatches.lines(area);
+    const gap: Vec2[] = [{ x: 10, y: 8 }, { x: 22, y: 8 }, { x: 22, y: 13 }, { x: 10, y: 13 }];
+    const broken = Hatches.lines({ ...area, gaps: [gap] });
+    // No stretch of a line inside the gap: the middle of every piece is outside it, and every end is on its side or outside.
+    const inside = (point: Vec2) => point.x > 10 + 1e-9 && point.x < 22 - 1e-9 && point.y > 8 + 1e-9 && point.y < 13 - 1e-9;
+    expect(broken.some(([a, b]) => inside({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }))).toBe(false);
+    expect(broken.flat().some(inside)).toBe(false);
+    // More pieces, shorter together — by what the whole lines had inside the gap, which a hatch kept to the gap measures.
+    expect(broken.length).toBeGreaterThan(whole.length);
+    expect(length(whole) - length(broken)).toBeCloseTo(length(Hatches.lines({ ...area, clip: { min: gap[0], max: gap[2] } })), 9);
+    // A gap the hatch does not reach changes nothing; neither does the way its corners turn.
+    expect(Hatches.lines({ ...area, gaps: [[{ x: 50, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 5 }, { x: 50, y: 5 }]] })).toEqual(whole);
+    expect(Hatches.lines({ ...area, gaps: [[...gap].reverse()] })).toEqual(broken);
+  });
+
+  it("follows a gap that is turned, as the box of a text lying along a slanting line is", () => {
+    // A box 12 by 4 about (20, 10), turned 30 degrees.
+    const [cos, sin] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+    const corner = (u: number, v: number): Vec2 => ({ x: 20 + u * cos - v * sin, y: 10 + u * sin + v * cos });
+    const gap = [corner(-6, -2), corner(6, -2), corner(6, 2), corner(-6, 2)];
+    const broken = Hatches.lines({ ...area, gaps: [gap] });
+    const within = (point: Vec2) => {
+      const [u, v] = [(point.x - 20) * cos + (point.y - 10) * sin, -(point.x - 20) * sin + (point.y - 10) * cos];
+      return Math.abs(u) < 6 - 1e-9 && Math.abs(v) < 2 - 1e-9;
+    };
+    expect(broken.some(([a, b]) => within({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }))).toBe(false);
+    expect(broken.length).toBeGreaterThan(Hatches.lines(area).length);
+  });
+});

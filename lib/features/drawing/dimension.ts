@@ -87,8 +87,10 @@ export class DimensionObject extends DimensionBase {
     const diameter = anchors.length === 1 && anchors[0].kind === 'silhouettes';
     const style = this.sheet.getStyle();
     const text = this.valueText(convertLength(measure.value, modelUnit, this.unit), this.unit, diameter ? 'diameter' : null, style);
-    const { label, frame } = this.drawSpan(placed, measure, style, text);
-    this.finish({ kind: diameter ? 'diameter' : 'linear', orientation: this.ownOrientation ?? 'aligned', label, frame, value: measure.value, modelUnit, text }, measure.warnings);
+    this.layOut(() => {
+      const { label, frame } = this.drawSpan(placed, measure, style, text);
+      this.finish({ kind: diameter ? 'diameter' : 'linear', orientation: this.ownOrientation ?? 'aligned', label, frame, value: measure.value, modelUnit, text }, measure.warnings);
+    });
   }
 
   /**

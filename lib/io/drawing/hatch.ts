@@ -78,7 +78,7 @@ export class Hatches {
    * followed within a fraction of a line's width, so an end lies on it to
    * the eye at any zoom a sheet is read at.
    */
-  static lines(hatch: Pick<SheetHatch, 'outer' | 'holes' | 'pattern' | 'origin' | 'clip'>): [Vec2, Vec2][] {
+  static lines(hatch: Pick<SheetHatch, 'outer' | 'holes' | 'pattern' | 'origin' | 'clip' | 'gaps'>): [Vec2, Vec2][] {
     const { angle, spacing } = hatch.pattern;
     if (!Number.isFinite(angle) || !Number.isFinite(spacing) || spacing <= 0) {
       throw new Error(`A hatch is an angle and a positive spacing in millimetres, got ${angle}, ${spacing}`);
@@ -125,11 +125,72 @@ export class Hatches {
       for (let i = 0; i + 1 < crossings.length; i += 2) {
         const piece = Hatches.within([back({ x: crossings[i], y: v }), back({ x: crossings[i + 1], y: v })], hatch.clip);
         if (piece) {
-          lines.push(piece);
+          lines.push(...Hatches.around(piece, hatch.gaps));
         }
       }
     }
     return lines;
+  }
+
+  /**
+   * What is left of a segment outside every one of `gaps`, each the
+   * corners of a convex shape: the segment itself without any, a stretch
+   * on either side of each it crosses. A stretch too short to see is
+   * dropped.
+   */
+  private static around(segment: [Vec2, Vec2], gaps: SheetHatch['gaps']): [Vec2, Vec2][] {
+    let pieces: [Vec2, Vec2][] = [segment];
+    for (const gap of gaps ?? []) {
+      if (gap.length < 3) {
+        continue;
+      }
+      // Counter-clockwise or not: which side of every edge is the inside.
+      let twice = 0;
+      gap.forEach((corner, index) => {
+        const next = gap[(index + 1) % gap.length];
+        twice += corner.x * next.y - next.x * corner.y;
+      });
+      const turn = twice >= 0 ? 1 : -1;
+      const next: [Vec2, Vec2][] = [];
+      for (const [a, b] of pieces) {
+        // The stretch of the segment inside the shape: cut by each of its edges in turn.
+        let [from, to] = [0, 1];
+        const [dx, dy] = [b.x - a.x, b.y - a.y];
+        for (let index = 0; index < gap.length && to > from; index++) {
+          const [p, q] = [gap[index], gap[(index + 1) % gap.length]];
+          const [ex, ey] = [q.x - p.x, q.y - p.y];
+          // Positive on the inside of this edge.
+          const start = turn * (ex * (a.y - p.y) - ey * (a.x - p.x));
+          const run = turn * (ex * dy - ey * dx);
+          if (Math.abs(run) < 1e-12) {
+            if (start < 0) {
+              to = from;
+            }
+            continue;
+          }
+          const t = -start / run;
+          if (run > 0) {
+            from = Math.max(from, t);
+          } else {
+            to = Math.min(to, t);
+          }
+        }
+        if (!(to - from > 1e-9)) {
+          next.push([a, b]);
+          continue;
+        }
+        const at = (t: number): Vec2 => ({ x: a.x + dx * t, y: a.y + dy * t });
+        const length = Math.hypot(dx, dy);
+        if (from * length > SAME_CROSSING) {
+          next.push([a, at(from)]);
+        }
+        if ((1 - to) * length > SAME_CROSSING) {
+          next.push([at(to), b]);
+        }
+      }
+      pieces = next;
+    }
+    return pieces;
   }
 
   /** The stretch of a segment inside what the hatch is kept to — every one of its shapes — or null; the segment itself without one. */

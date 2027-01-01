@@ -1,11 +1,31 @@
 import { Curves } from '../../../../lib/io/drawing/drawing';
 import { MM_PER_UNIT } from '../../../../lib/units/units';
 import type { SheetEntity } from '../../../../lib/dist/io/drawing/sheet';
-import type { DrawingPage, Sheet } from './drawing-payload';
+import type { DrawingPage, DrawingRow, Sheet } from './drawing-payload';
 import { SheetOverlay } from './sheet-overlay';
 
 /** A dangling annotation's last good drawing: its row's id, and what it drew (`DrawingRow.ghost`). */
 export type SheetGhost = { id: string; entities: readonly SheetEntity[] };
+
+/**
+ * What a section or a detail view shows on its parent and is taken by
+ * there: a cutting line, or a detail's circle. `id` is the view's row,
+ * `owner` the parent's — the view the shapes lie on and move with. Points
+ * are paper millimetres, Y up.
+ */
+export type SheetHandle =
+  | {
+    kind: 'cut';
+    id: string;
+    owner: string;
+    /** The line as drawn, from end to end. */
+    points: [number, number][];
+    /** Whether each point is one the statement gives, to be taken by itself. */
+    ends: boolean;
+    /** Each of the statement's points: whether it is a reference, anchored to the model. */
+    anchored: boolean[];
+  }
+  | { kind: 'circle'; id: string; owner: string; center: [number, number]; radius: number; anchored: boolean };
 
 /** A view's place on the page: its row's id and the box its curves fill, in page millimetres (origin top-left, y down). */
 export type SheetViewBox = { id: string; x: number; y: number; width: number; height: number };
@@ -48,9 +68,16 @@ export class SheetPage {
   /**
    * `annotations`: the row ids of the drawing's annotations, which the
    * written page names as `data-source`. `ghosts`: what the dangling ones
-   * of this sheet last drew.
+   * of this sheet last drew. `handles`: the cutting lines and detail
+   * circles of this sheet's views.
    */
-  static content(sheet: Sheet, page: DrawingPage | undefined, annotations: readonly string[] = [], ghosts: readonly SheetGhost[] = []): SheetPageContent {
+  static content(
+    sheet: Sheet,
+    page: DrawingPage | undefined,
+    annotations: readonly string[] = [],
+    ghosts: readonly SheetGhost[] = [],
+    handles: readonly SheetHandle[] = [],
+  ): SheetPageContent {
     const { width, height } = sheet.size;
     const views = SheetPage.views(sheet);
     const error = page === undefined
@@ -66,7 +93,9 @@ export class SheetPage {
       + `<g data-ref="sheet-views">${frames}</g>`
       + `<g data-ref="sheet-ghosts">${SheetPage.ghosts(ghosts, height)}</g>`
       // Over the frames: a dimension that crosses its view is pointed at before the view is.
-      + `<g data-ref="sheet-annotations">${SheetPage.hits(written, annotations)}</g>`;
+      + `<g data-ref="sheet-annotations">${SheetPage.hits(written, annotations)}</g>`
+      // Over all of it: a cutting line crosses its parent view, and is taken before the view is.
+      + `<g data-ref="sheet-handles">${SheetPage.handles(handles, height)}</g>`;
     return { size: { width, height }, markup, views, error, thinnest: SheetPage.thinnest(written) };
   }
 
@@ -136,6 +165,85 @@ export class SheetPage {
       height,
       `class="sheet-annotation-ghost" data-region="annotation" data-id="${SheetPage.escape(ghost.id)}" vector-effect="non-scaling-stroke"`,
     )).join('');
+  }
+
+  /**
+   * What takes the pointer for a cutting line and a detail's circle where
+   * the parent view shows them, on a page `height` millimetres tall. The
+   * written page draws both (with the view's row as `data-source`); these
+   * lie over them, unseen and wide enough to point at: the line or the
+   * circle itself (`data-region="cut-line"`, `"detail-circle"`, `data-id`
+   * the view's row) to pick the view and to drag the whole of it, and
+   * marks to take one point by (`.sheet-handle`: `"cut-end:<n>"` an end of
+   * a line given by its ends, `"detail-radius"` the circle's rim), which
+   * styles.css shows while the view is pointed at or selected. A point
+   * that is a reference says so (`data-anchored`). All carry `data-owner`,
+   * the parent view they move with while that is dragged.
+   */
+  static handles(handles: readonly SheetHandle[], height: number): string {
+    const n = (value: number) => String(Number(value.toFixed(3)));
+    let markup = '';
+    for (const handle of handles) {
+      const common = `data-id="${SheetPage.escape(handle.id)}" data-owner="${SheetPage.escape(handle.owner)}" vector-effect="non-scaling-stroke"`;
+      const mark = (region: string, at: readonly [number, number], anchored: boolean, role: string) =>
+        `<circle class="sheet-handle" data-region="${region}" data-handle="${role}"${anchored ? ' data-anchored=""' : ''} cx="${n(at[0])}" cy="${n(height - at[1])}" r="1.2" ${common}/>`;
+      if (handle.kind === 'cut') {
+        if (handle.points.length < 2) {
+          continue;
+        }
+        markup += `<polyline class="sheet-cut-hit" data-region="cut-line" points="${handle.points.map(point => `${n(point[0])},${n(height - point[1])}`).join(' ')}" ${common}/>`;
+        if (handle.ends) {
+          handle.points.forEach((point, index) => {
+            markup += mark(`cut-end:${index}`, point, handle.anchored[index] === true, 'end');
+          });
+        } else {
+          // A line through one point is taken whole: one mark at its middle, which says whether the point is anchored.
+          const [a, b] = [handle.points[0], handle.points[handle.points.length - 1]];
+          markup += mark('cut-line', [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], handle.anchored[0] === true, 'middle');
+        }
+      } else {
+        const { center, radius } = handle;
+        markup += `<circle class="sheet-circle-hit" data-region="detail-circle" cx="${n(center[0])}" cy="${n(height - center[1])}" r="${n(radius)}" ${common}/>`;
+        markup += mark('detail-circle', center, handle.anchored, 'center');
+        // Down and to the right: the detail's letter stands up and to the right of the circle.
+        markup += mark('detail-radius', [center[0] + radius * Math.SQRT1_2, center[1] - radius * Math.SQRT1_2], false, 'radius');
+      }
+    }
+    return markup;
+  }
+
+  /** The handles of a sheet's section and detail views, as their rows tell them: those of `sheet` (its place among the drawing's) that built. */
+  static handlesOf(rows: readonly DrawingRow[], sheet: number): SheetHandle[] {
+    const handles: SheetHandle[] = [];
+    for (const row of rows) {
+      if (row.sheet !== sheet) {
+        continue;
+      }
+      const line = row.section?.line;
+      if (row.section && line && line.paper.length >= 2) {
+        const through = row.section.through;
+        handles.push({
+          kind: 'cut',
+          id: row.id,
+          owner: row.section.parent,
+          points: line.paper.map(point => [point[0], point[1]]),
+          ends: through.length >= 2 && through.length === line.paper.length,
+          anchored: through.map(point => point.kind === 'reference'),
+        });
+      }
+      const circle = row.detail?.circle;
+      if (row.detail && circle) {
+        handles.push({
+          kind: 'circle',
+          id: row.id,
+          owner: row.detail.parent,
+          center: [circle.paper.center[0], circle.paper.center[1]],
+          radius: circle.paper.radius,
+          anchored: row.detail.center?.kind === 'reference',
+        });
+      }
+    }
+    return handles;
   }
 
   /** What says where a shape is: all a copy of it that only takes the pointer keeps. */

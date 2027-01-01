@@ -238,9 +238,11 @@ export class SheetEdits {
       // "dimensions" while they are all of one kind, the general word for a mix.
       const kinds = new Set(measuring.map(candidate => candidate.kind));
       const noun = kinds.size === 1 ? AnnotationRows.kindOf(measuring[0]).many : 'annotations';
-      const hangs = views && annotations ? `views projected from it and ${noun} that measure it`
+      // "projected from it" while that is all they are; a section or a detail among them is "made of it".
+      const made = along.some(candidate => AnnotationRows.isView(candidate) && candidate.kind !== 'projected-view') ? 'views made of it' : 'views projected from it';
+      const hangs = views && annotations ? `${made} and ${noun} that measure ${made === 'views made of it' ? 'them' : 'it'}`
         : annotations ? `${noun} that measure it`
-        : 'views projected from it';
+        : made;
       const confirmed = await this.deps.confirm({
         title: sheet ? 'Delete sheet' : AnnotationRows.is(row) ? `Delete ${AnnotationRows.kindOf(row).one}` : 'Delete view',
         message: sheet

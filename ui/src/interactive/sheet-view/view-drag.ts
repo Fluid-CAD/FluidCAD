@@ -17,7 +17,10 @@ export type ViewSide = 'above' | 'below' | 'left' | 'right';
 export type SnapGuide = { axis: 'x' | 'y'; at: number };
 
 /** Just the part of a row a drag reads. */
-type DragRow = Pick<DrawingRow, 'id' | 'kind' | 'properties'>;
+type DragRow = Pick<DrawingRow, 'id' | 'kind' | 'properties'> & Partial<Pick<DrawingRow, 'section' | 'detail'>>;
+
+/** Below this a component of a direction is none: the direction is level or upright. */
+const SQUARE = 1e-9;
 
 /**
  * The arithmetic of dragging a view on a sheet (docs/tech-drawings-plan.md,
@@ -32,26 +35,64 @@ export class ViewDrag {
    * projected view freed by `.aligned(false)`.
    */
   static axisOf(row: DragRow | undefined): 'x' | 'y' | null {
-    const properties = row?.properties;
-    if (!properties || properties.parent === null || !properties.aligned || properties.side === null) {
+    const direction = ViewDrag.directionOf(row);
+    if (!direction) {
       return null;
     }
-    return properties.side === 'left' || properties.side === 'right' ? 'x' : 'y';
+    return Math.abs(direction.y) < SQUARE ? 'x' : Math.abs(direction.x) < SQUARE ? 'y' : null;
   }
 
-  /** `delta` as `row` can take it: along its one axis only ({@link axisOf}). */
+  /**
+   * The line a view lined up with its parent slides along, as a unit vector
+   * of the paper: level or upright for a projected view, by the side it is
+   * on; the line of sight for a section view, whichever way its cutting
+   * line runs. Null for a view that goes anywhere: a `view()`, a detail,
+   * one freed by `.aligned(false)`, and a section that did not build.
+   */
+  static directionOf(row: DragRow | undefined): PaperPoint | null {
+    const properties = row?.properties;
+    if (!properties || properties.parent === null || !properties.aligned) {
+      return null;
+    }
+    if (properties.side !== null) {
+      return properties.side === 'left' || properties.side === 'right' ? { x: 1, y: 0 } : { x: 0, y: 1 };
+    }
+    const sight = row?.section?.sight;
+    const length = sight ? Math.hypot(sight[0], sight[1]) : 0;
+    return length > SQUARE ? { x: sight![0] / length + 0, y: sight![1] / length + 0 } : null;
+  }
+
+  /** `delta` as `row` can take it: along its one line only ({@link directionOf}). */
   static constrain(row: DragRow | undefined, delta: PaperDelta): PaperDelta {
-    const axis = ViewDrag.axisOf(row);
-    return axis === 'x' ? { dx: delta.dx, dy: 0 } : axis === 'y' ? { dx: 0, dy: delta.dy } : { ...delta };
+    const direction = ViewDrag.directionOf(row);
+    if (!direction) {
+      return { ...delta };
+    }
+    const reach = delta.dx * direction.x + delta.dy * direction.y;
+    return { dx: direction.x * reach + 0, dy: direction.y * reach + 0 };
+  }
+
+  /**
+   * Where a view held to a line that is neither level nor upright lands
+   * (a section across a leaning cutting line): `from` moved by `delta`
+   * along `direction`, a whole number of millimetres along it unless
+   * `enabled` is false.
+   */
+  static snapAlong(from: PaperPoint, delta: PaperDelta, direction: PaperPoint, enabled: boolean): PaperPoint {
+    const reach = delta.dx * direction.x + delta.dy * direction.y;
+    const whole = enabled ? Math.round(reach) : reach;
+    return { x: from.x + direction.x * whole, y: from.y + direction.y * whole };
   }
 
   /**
    * How far each view moves when `draggedId` is dragged by `delta`: the
    * dragged view (as far as it can go, {@link constrain}), and every view
-   * projected from it that is lined up with it, and theirs in turn. A lined
-   * up child that has no `.at()` of its own keeps its gap, so it moves as
-   * its parent does; one that has keeps the coordinate it was given along
-   * the line and follows across it only. A freed child stays where it is.
+   * made of it that is lined up with it — projected from it, a section of
+   * it — and theirs in turn. A lined up child that has no `.at()` of its
+   * own keeps its gap, so it moves as its parent does; one that has keeps
+   * the place it was given along its line and follows across it only. A
+   * freed child stays where it is. A detail never placed sits beside its
+   * parent, and goes with it; one that was placed stays.
    */
   static deltas(rows: readonly DragRow[], draggedId: string, delta: PaperDelta): Map<string, PaperDelta> {
     const moves = new Map<string, PaperDelta>();
@@ -63,13 +104,20 @@ export class ViewDrag {
       moves.set(id, move);
       for (const child of rows) {
         const properties = child.properties;
-        if (!properties || properties.parent !== id || !properties.aligned || moves.has(child.id)) {
+        if (!properties || properties.parent !== id || moves.has(child.id)) {
           continue;
         }
-        const along = ViewDrag.axisOf(child);
-        const follows = !properties.own.at
+        if (!properties.aligned) {
+          if (child.detail && !properties.own.at) {
+            visit(child.id, move);
+          }
+          continue;
+        }
+        const along = ViewDrag.directionOf(child);
+        const reach = along ? move.dx * along.x + move.dy * along.y : 0;
+        const follows = !properties.own.at || !along
           ? move
-          : along === 'x' ? { dx: 0, dy: move.dy } : { dx: move.dx, dy: 0 };
+          : { dx: move.dx - along.x * reach + 0, dy: move.dy - along.y * reach + 0 };
         if (follows.dx !== 0 || follows.dy !== 0) {
           visit(child.id, follows);
         }
@@ -313,6 +361,48 @@ export class ViewGhost {
       box: { min: { x: at.x + x[0], y: at.y + y[0] }, max: { x: at.x + x[1], y: at.y + y[1] } },
       at,
       exact: across !== null && up !== null,
+    };
+  }
+
+  /**
+   * A section of `parent` drawn in `frame` (the parent's, folded about the
+   * cutting line) that sits towards `towards` of it — a unit vector of the
+   * paper — as near `cursor` as that allows: its model's origin on the line
+   * through the parent's along `towards`, a whole millimetre along it, and
+   * its box clear of the parent's by a small gap at the least. How deep the
+   * model is, which the parent does not show, is read off `siblings` — the
+   * other views of the model on the sheet — and guessed where none tells.
+   */
+  static section(
+    parent: SheetView,
+    siblings: readonly SheetView[],
+    frame: { x: Vec3; y: Vec3 },
+    towards: PaperPoint,
+    cursor: PaperPoint,
+  ): GhostPlacement | null {
+    const parentBox = ViewGhost.boxOf(parent);
+    if (!parentBox) {
+      return null;
+    }
+    const width = parentBox.max.x - parentBox.min.x;
+    const height = parentBox.max.y - parentBox.min.y;
+    const depth = Math.min(width, height);
+    // Across the line of sight the section is as long as the parent is along its cutting line; along it, as deep as the model.
+    const level = Math.abs(towards.x) >= Math.abs(towards.y);
+    const ghost = ViewGhost.placedBox(ViewGhost.modelBox([parent, ...siblings]), frame, ViewGhost.factor(parent), cursor,
+      level ? { width: depth, height } : { width, height: depth });
+    const corners = (box: PaperBox): PaperPoint[] => [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }];
+    const along = (point: PaperPoint) => (point.x - parent.at.x) * towards.x + (point.y - parent.at.y) * towards.y;
+    const far = Math.max(...corners(parentBox).map(along));
+    const near = Math.min(...corners(ghost.box).map(along)) - along(ghost.at);
+    // How far the origin is from the parent's along the line: where the pointer has it, or where the box clears the parent.
+    const reach = Math.round(Math.max(along(ghost.at), far + MIN_GHOST_GAP_MM - near));
+    const at = { x: parent.at.x + towards.x * reach, y: parent.at.y + towards.y * reach };
+    const shift = { x: at.x - ghost.at.x, y: at.y - ghost.at.y };
+    return {
+      exact: ghost.exact,
+      at,
+      box: { min: { x: ghost.box.min.x + shift.x, y: ghost.box.min.y + shift.y }, max: { x: ghost.box.max.x + shift.x, y: ghost.box.max.y + shift.y } },
     };
   }
 

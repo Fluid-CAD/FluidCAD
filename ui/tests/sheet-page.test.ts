@@ -91,7 +91,7 @@ describe('SheetPage', () => {
       + '<path data-sheet-entity="3" data-source="d2" data-text="80" fill="#000000" stroke="none" d="M 1 1 L 2 2 Z"/>'
       + '</g></svg>';
     const content = SheetPage.content(sheet(), { svg: written }, ['d1', 'd9']);
-    const hits = /<g data-ref="sheet-annotations">(.*)<\/g>$/.exec(content.markup)![1];
+    const hits = /<g data-ref="sheet-annotations">(.*)<\/g><g data-ref="sheet-handles">/.exec(content.markup)![1];
     expect(hits).toBe(
       '<path class="sheet-annotation-hit" data-region="annotation" data-id="d1" d="M 70 98 L 150 98" vector-effect="non-scaling-stroke"/>'
       + '<path class="sheet-annotation-hit" data-region="annotation" data-id="d1" data-filled="" d="M 70 98 L 73 97.6 L 73 98.4 Z" vector-effect="non-scaling-stroke"/>',

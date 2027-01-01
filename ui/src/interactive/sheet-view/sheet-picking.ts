@@ -217,6 +217,46 @@ export class SheetPicking {
     return { a: { x: a.x + dir.x * from, y: a.y + dir.y * from }, b: { x: a.x + dir.x * to, y: a.y + dir.y * to } };
   }
 
+  /**
+   * The middle of a cylinder seen from the side, when `entity` is one of
+   * the two lines of its outline: the other is the line of the view that
+   * draws the same faces of the model and runs beside it. The point a
+   * reference of the cylinder stands for where a point is asked for — on
+   * its axis, half way along. Null for an entity that is no such line.
+   */
+  static axisPoint(view: Pick<SheetView, 'drawing'>, entity: number): { x: number; y: number } | null {
+    const own = view.drawing.entities[entity];
+    const sources = own?.sources ?? [];
+    // An outline is of faces alone: an edge among the sources is an edge of the model, which has no axis.
+    if (!own || own.curve.kind !== 'line' || !own.layer.includes('outline') || sources.length === 0 || sources.some(source => source.sub.type !== 'face')) {
+      return null;
+    }
+    const line = SheetPicking.wholeLine(view, entity);
+    if (!line) {
+      return null;
+    }
+    const key = sources.map(SheetPicking.sourceKey).sort().join('|');
+    const length = Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y);
+    const dir = { x: (line.b.x - line.a.x) / length, y: (line.b.y - line.a.y) / length };
+    const off = (p: { x: number; y: number }) => (p.x - line.a.x) * -dir.y + (p.y - line.a.y) * dir.x;
+    for (const [place, other] of view.drawing.entities.entries()) {
+      if (place === entity || other.curve.kind !== 'line' || (other.sources ?? []).map(SheetPicking.sourceKey).sort().join('|') !== key) {
+        continue;
+      }
+      const beside = SheetPicking.wholeLine(view, place);
+      if (!beside) {
+        continue;
+      }
+      const [d0, d1] = [off(beside.a), off(beside.b)];
+      // Beside it: parallel, and not a piece of the same line.
+      if (Math.abs(d0 - d1) > length * 1e-6 + 1e-9 || Math.abs(d0) < length * 1e-6 + 1e-9) {
+        continue;
+      }
+      return { x: (line.a.x + line.b.x + beside.a.x + beside.b.x) / 4, y: (line.a.y + line.b.y + beside.a.y + beside.b.y) / 4 };
+    }
+    return null;
+  }
+
   private static sourceKey(source: DrawingSource): string {
     return `${source.body}:${source.sub.type}:${source.sub.index}`;
   }

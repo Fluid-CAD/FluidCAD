@@ -14,6 +14,9 @@ export {
   type SheetStandardValue,
   type ViewOrientationValue,
   type ViewPropertyChanges,
+  type HatchValue,
+  type SectionDirectionValue,
+  type ViewPointValue,
   type ViewSideValue,
   type ViewTangentEdgesValue,
 } from './drawing-edit.ts';

@@ -209,7 +209,7 @@ describe('break and restore the alignment of a projected view', () => {
   });
 
   it('refuses a view(), which is lined up with nothing', async () => {
-    expect(await refusal(SAMPLE, { op: 'align-view', line: 6, aligned: false, at: [1, 2] })).toContain('only a projected view is lined up');
+    expect(await refusal(SAMPLE, { op: 'align-view', line: 6, aligned: false, at: [1, 2] })).toContain('only a projected view and a section view are lined up');
   });
 });
 

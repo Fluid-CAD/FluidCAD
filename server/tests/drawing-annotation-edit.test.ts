@@ -221,7 +221,7 @@ describe('insert-annotation', () => {
 
   it('refuses what it cannot write, in words', async () => {
     const insert = (spec: Record<string, unknown>) => refusal(PLAIN, { op: 'insert-annotation', callee: 'dimension', viewLine: 6, references: [`feature('A').endEdges()`], ...spec } as DrawingEditSpec);
-    expect(await insert({ viewLine: 5 })).toBe('line 5 is not a view() or projectedView() statement — the code changed since the drawing was rendered');
+    expect(await insert({ viewLine: 5 })).toBe('line 5 is not a view() or projectedView() statement, nor a section or a detail view — the code changed since the drawing was rendered');
     expect(await insert({ callee: 'balloon' })).toBe('"balloon" is no annotation of a drawing');
     expect(await insert({ references: [] })).toBe('dimension() takes 1 or 2 references');
     expect(await insert({ callee: 'angle' })).toBe('angle() takes 2 references');
@@ -236,7 +236,7 @@ describe('insert-annotation', () => {
     expect(await insert({ viewLine: undefined })).toBe('a reference needs the view it is picked in');
     // A view nested in another expression has no statement to bind.
     const nested = PLAIN.replace(`  view(plate, 'iso').at(330, 105);`, `  keep(view(plate, 'iso').at(330, 105));`);
-    expect(await refusal(nested, { op: 'insert-annotation', callee: 'dimension', viewLine: 8, references: ['a()'] })).toBe('line 8 is not a view() or projectedView() statement — the code changed since the drawing was rendered');
+    expect(await refusal(nested, { op: 'insert-annotation', callee: 'dimension', viewLine: 8, references: ['a()'] })).toBe('line 8 is not a view() or projectedView() statement, nor a section or a detail view — the code changed since the drawing was rendered');
     // A drawing statement imported under another name is not found by the sheet's edits at all.
     const renamed = PLAIN.replace('view, projectedView', 'view as v, projectedView').replace(/view\(plate/g, 'v(plate');
     expect(await refusal(renamed, { op: 'insert-annotation', callee: 'dimension', viewLine: 6, references: ['a()'] })).toContain('this file imports view as v');

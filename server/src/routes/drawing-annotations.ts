@@ -30,6 +30,18 @@ export type AnnotationRoutesContext = {
   dispatch(res: RouteResponse, filePath: string, edit: DrawingEditSpec, answer: Record<string, unknown>): Promise<void>;
 };
 
+/** What the annotation routes made to resolve a pick and write what names it, for the routes of section and detail views. */
+export type AnnotationRouteHelpers = {
+  /** The rows of the drawing on screen when `filePath` is it. */
+  rowsOf(filePath: string): DrawingRow[] | null;
+  /** The view's row at `view`, or the reason a pick cannot be resolved in it — answered, and null. */
+  viewRow(res: RouteResponse, view: RowLocation): DrawingRow | null;
+  /** Dry-run an edit, name the features its references name by a numbered label, then dispatch it. */
+  write(res: RouteResponse, filePath: string, edit: DrawingEditSpec, references: PickedReference[], extra?: Record<string, unknown>): Promise<void>;
+  /** A reference as an answer states it. */
+  stated(reference: PickedReference): Record<string, unknown>;
+};
+
 /** A feature a pick named by its numbered label, given a name of its own in its part's file. */
 type Named = { filePath: string; line: number; name: string };
 /** One that kept its numbered label, and why. */
@@ -45,10 +57,10 @@ const PURPOSE_OF: Record<AnnotationCallee, DrawingPickPurpose> = {
   dimension: 'linear', diameter: 'diameter', radius: 'radius', angle: 'angle', centerline: 'centerline', centerMark: 'center-mark', note: 'leader',
 };
 
-const PICK_SHAPE = "{ sources: [{ body, sub: { type: 'edge' | 'face', index } }], entity?, snap?: 'start' | 'end' | 'center', point?: [x, y] }";
+export const PICK_SHAPE = "{ sources: [{ body, sub: { type: 'edge' | 'face', index } }], entity?, snap?: 'start' | 'end' | 'center', point?: [x, y] }";
 
 /** Whether `value` is a pick as the page sends it: see {@link PICK_SHAPE}. */
-function isPick(value: unknown): value is DrawingPick {
+export function isPick(value: unknown): value is DrawingPick {
   const pick = value as DrawingPick | null;
   if (!pick || typeof pick !== 'object' || !Array.isArray(pick.sources) || pick.sources.length === 0) {
     return false;
@@ -62,7 +74,7 @@ function isPick(value: unknown): value is DrawingPick {
 }
 
 /** A pick with nothing but what the engine reads. */
-function pickOf(pick: DrawingPick): DrawingPick {
+export function pickOf(pick: DrawingPick): DrawingPick {
   return {
     sources: pick.sources.map((source) => ({ body: source.body, sub: { type: source.sub.type, index: source.sub.index } })),
     ...(pick.entity !== undefined ? { entity: pick.entity } : {}),
@@ -98,7 +110,7 @@ function pickOf(pick: DrawingPick): DrawingPick {
  * part of an installed package and a generated part keep the numbered
  * label (`unnamed` says why), and the annotation is written all the same.
  */
-export function addAnnotationRoutes(router: Router, context: AnnotationRoutesContext): void {
+export function addAnnotationRoutes(router: Router, context: AnnotationRoutesContext): AnnotationRouteHelpers {
   const { fluidCadServer, dispatcher, location, refused, dryRun, dispatch } = context;
 
   const isCurrent = (filePath: string): boolean =>
@@ -115,7 +127,8 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
       res.status(422).json({ success: false, reason: 'a pick is resolved in the drawing on screen — open the drawing and wait for its render' });
       return null;
     }
-    const row = rows.find((candidate) => (candidate.kind === 'view' || candidate.kind === 'projected-view') && candidate.sourceLocation?.line === view.line);
+    // A view of any kind — a section and a detail among them — is a row with a view's properties.
+    const row = rows.find((candidate) => candidate.kind !== 'sheet' && candidate.properties !== undefined && candidate.sourceLocation?.line === view.line);
     if (!row) {
       res.status(422).json({ success: false, reason: `line ${view.line} is not a view of the drawing as it was last rendered — wait for the render and try again` });
       return null;
@@ -481,4 +494,6 @@ export function addAnnotationRoutes(router: Router, context: AnnotationRoutesCon
       op: 'reattach-annotation', line: at.line, index: which, viewLine: picked.sourceLocation!.line, reference: result.references[0].text,
     }, result.references);
   });
+
+  return { rowsOf, viewRow, write, stated };
 }

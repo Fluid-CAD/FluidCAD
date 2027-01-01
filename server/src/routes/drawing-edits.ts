@@ -19,9 +19,12 @@ import {
   type DrawingEditSpec,
   type NewDrawingViews,
   type SheetSizeValue,
+  type ViewPointValue,
   type ViewPropertyChanges,
 } from '../drawing-edit/index.ts';
+import { SectionLines } from '../../../lib/dist/drafting/section-line.js';
 import { addAnnotationRoutes } from './drawing-annotations.ts';
+import { ViewPointInputs, VIEW_POINT_SHAPE, addSectionViewRoutes, type ViewPointInput } from './drawing-section-views.ts';
 
 export interface DrawingEditsRouterDeps {
   fluidCadServer: FluidCadServer;
@@ -254,7 +257,7 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
     }
   };
 
-  addAnnotationRoutes(router, {
+  const annotations = addAnnotationRoutes(router, {
     fluidCadServer,
     dispatcher,
     location: DrawingEdits.location,
@@ -262,11 +265,31 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
     dryRun,
     dispatch: (res, filePath, edit, answer) => dispatcher.dispatch(res, DrawingEdits.spec(filePath, edit), { success: true, filePath, ...answer }),
   });
+  addSectionViewRoutes(router, { ...annotations, fluidCadServer, location: DrawingEdits.location, refused });
+
+  /**
+   * `at` as a view lined up with its parent takes it: a projected view's
+   * with the coordinate it does not own replaced by the parent's, a section
+   * view's brought onto the line of sight through its parent's origin.
+   */
+  const lined = (at: [number, number], found: NonNullable<ReturnType<typeof viewRowAt>>): [number, number] => {
+    const properties = found.row.properties;
+    if (!properties?.aligned) {
+      return at;
+    }
+    const parentAt = found.rows.find((row) => row.id === properties.parent)?.properties?.at;
+    const sight = found.row.section?.sight;
+    if (sight && parentAt) {
+      return SectionLines.aligned(at, parentAt, { x: sight[0], y: sight[1] });
+    }
+    return alongParent(at, properties.side, parentAt ?? properties.at);
+  };
 
   // Drag a view: `.at(x, y)`, tenths of a millimetre. A projected view lined
   // up with its parent moves along the line between the two only; the other
   // coordinate is written as the parent's, so the statement says where the
-  // view is.
+  // view is. So a section view, along its line of sight. A detail view's
+  // `at` is where the centre of its circle lands, not its model's origin.
   router.post('/drawing/move-view', async (req, res) => {
     const location = DrawingEdits.location(req.body?.sourceLocation);
     const at = req.body?.at;
@@ -278,12 +301,10 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
       return;
     }
     const found = viewRowAt(location);
-    const properties = found?.row.properties;
-    const written = properties?.aligned ? alongParent(at, properties.side, properties.at) : at;
-    await send(res, location.filePath, { op: 'move-view', line: location.line, at: written });
+    await send(res, location.filePath, { op: 'move-view', line: location.line, at: found ? lined(at, found) : at });
   });
 
-  // Break or restore a projected view's alignment. Breaking writes
+  // Break or restore the alignment of a projected view or a section view. Breaking writes
   // `.aligned(false)` and the `.at()` that keeps the view where it is (`at`
   // of the body, else where the last render placed it); restoring takes the
   // call off, and rewrites the view's `.at()` to where it lands.
@@ -301,37 +322,84 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
     const properties = found?.row.properties;
     let written: [number, number] | undefined = at ?? properties?.at ?? undefined;
     if (aligned && written && properties) {
-      const parent = found!.rows.find((row) => row.id === properties.parent);
-      written = alongParent(written, properties.side, parent?.properties?.at);
+      const parentAt = found!.rows.find((row) => row.id === properties.parent)?.properties?.at;
+      const sight = found!.row.section?.sight;
+      written = sight && parentAt
+        ? SectionLines.aligned(written, parentAt, { x: sight[0], y: sight[1] })
+        : alongParent(written, properties.side, parentAt);
     }
     await send(res, location.filePath, {
       op: 'align-view', line: location.line, aligned, ...(written ? { at: written } : {}),
     });
   });
 
-  // The properties panel: `set` names what changes (`ViewPropertyChanges`).
+  // The properties panel, and a cutting line or a detail's circle dragged
+  // on the parent: `set` names what changes (`ViewPropertyChanges`). A point
+  // — of a section's `through`, a detail's `center` — is two numbers in the
+  // parent's plane or a pick of the parent view, as the insert routes take
+  // it (`ViewPointInputs`); null in `through` leaves a point as written.
   router.post('/drawing/view-properties', async (req, res) => {
     const location = DrawingEdits.location(req.body?.sourceLocation);
     const set = req.body?.set;
-    if (!location || !set || typeof set !== 'object' || Array.isArray(set)) {
-      res.status(400).json({ error: 'Invalid request body: { sourceLocation: { filePath, line }, set: { scale?, hiddenLines?, tangentEdges?, centerlines?, rotate?, configuration?, orientation?, side? } }' });
+    const point = (value: unknown) => ViewPointInputs.is(value);
+    if (!location || !set || typeof set !== 'object' || Array.isArray(set)
+      || (set.through !== undefined && (!Array.isArray(set.through) || set.through.length < 1 || !set.through.every((value: unknown) => value === null || point(value))))
+      || (set.center !== undefined && !point(set.center))) {
+      res.status(400).json({ error: `Invalid request body: { sourceLocation: { filePath, line }, set: { scale?, hiddenLines?, tangentEdges?, centerlines?, rotate?, configuration?, orientation?, side?, label?, flip?, direction?: 'vertical' | 'horizontal' | null, hatch?: false | true | null | { angle?, spacing? }, through?: [point | null], center?: point, radius? } } — point: ${VIEW_POINT_SHAPE}` });
       return;
     }
     if (refused(res, location.filePath)) {
       return;
     }
-    const known: (keyof ViewPropertyChanges)[] = ['scale', 'hiddenLines', 'tangentEdges', 'centerlines', 'rotate', 'configuration', 'orientation', 'side'];
+    const known: (keyof ViewPropertyChanges)[] = ['scale', 'hiddenLines', 'tangentEdges', 'centerlines', 'rotate', 'configuration', 'orientation', 'side', 'flip', 'label', 'direction', 'hatch', 'radius'];
     const changes: Record<string, unknown> = {};
     for (const key of known) {
       if (set[key] !== undefined) {
         changes[key] = set[key];
       }
     }
-    if (Object.keys(changes).length === 0) {
+    const given: (ViewPointInput | null)[] | null = set.through !== undefined ? set.through : set.center !== undefined ? [set.center] : null;
+    if (set.through !== undefined && set.center !== undefined) {
+      res.status(400).json({ error: 'Invalid request body: a view has a cutting line or a circle, not both' });
+      return;
+    }
+    if (Object.keys(changes).length === 0 && given === null) {
       res.status(400).json({ error: 'Invalid request body: set names no property' });
       return;
     }
-    await send(res, location.filePath, { op: 'view-properties', line: location.line, set: changes as ViewPropertyChanges });
+    if (given === null) {
+      await send(res, location.filePath, { op: 'view-properties', line: location.line, set: changes as ViewPropertyChanges });
+      return;
+    }
+    // The points are of the parent view: a pick is resolved there. Only a pick needs the render.
+    const literal = (value: ViewPointInput | null): ViewPointValue | null => (value === null ? null : { at: value as [number, number] });
+    let points: (ViewPointValue | null)[];
+    let extra: Record<string, unknown> = {};
+    let references: Parameters<typeof annotations.write>[3] = [];
+    if (given.every((value) => value === null || Array.isArray(value))) {
+      points = given.map(literal);
+    } else {
+      const found = viewRowAt(location);
+      const parentId = found?.row.section?.parent ?? found?.row.detail?.parent ?? found?.row.properties?.parent;
+      const parent = parentId ? found!.rows.find((row) => row.id === parentId) : undefined;
+      if (!parent) {
+        res.status(422).json({ success: false, reason: 'a pick is resolved in the view the section or the detail is made of, in the drawing on screen — wait for the render and try again' });
+        return;
+      }
+      const resolved = ViewPointInputs.resolve(res, fluidCadServer, parent, given);
+      if (!resolved) {
+        return;
+      }
+      points = resolved.points;
+      references = resolved.references;
+      extra = ViewPointInputs.answered(resolved, annotations.stated);
+    }
+    if (set.through !== undefined) {
+      changes.through = points;
+    } else {
+      changes.center = points[0];
+    }
+    await annotations.write(res, location.filePath, { op: 'view-properties', line: location.line, set: changes as ViewPropertyChanges }, references, extra);
   });
 
   // Insert a view of a part under a sheet. `model.file` is the part's

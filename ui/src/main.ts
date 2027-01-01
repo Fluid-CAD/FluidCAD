@@ -96,6 +96,7 @@ import { SHEET_WORKSPACE, SheetWorkspace } from './interactive/sheet-view/sheet-
 import { SheetExportDialog } from './ui/sheet-export-dialog';
 import { SheetEdits } from './interactive/sheet-view/sheet-edits';
 import { SheetAnnotations } from './interactive/sheet-view/sheet-annotations';
+import { SheetSections } from './interactive/sheet-view/sheet-sections';
 import { AnnotationPropertiesPanel } from './interactive/sheet-view/annotation-properties-panel';
 import { NoteEntryPopover } from './ui/note-entry-popover';
 import { ViewPropertiesPanel } from './interactive/sheet-view/view-properties-panel';
@@ -751,6 +752,7 @@ function buildDrawingRail(): Extract<LeftRail, { kind: 'drawing' }> {
     onRemove: (rowId) => void sheetEdits.remove(rowId),
     onReattach: (rowId) => {
       sheetEdits.cancelTool();
+      sheetSections.cancelTool();
       sheetAnnotations.reattach(rowId);
     },
     onSheetAdd: (anchor) => void sheetEdits.addSheet(anchor),
@@ -3667,25 +3669,36 @@ const sheetWorkspace = workspaceHost.register(SHEET_WORKSPACE, SheetWorkspace.mo
   onDelete: (viewId) => void sheetEdits.remove(viewId),
   onInsert: (at) => void sheetEdits.insert(at),
   onProject: (parentId, side, at) => void sheetEdits.project(parentId, side, at),
-  // Escape: an annotation tool steps back a pick before it is put down; a view tool is put down.
-  onToolCancel: () => (sheetAnnotations.armed !== null ? sheetAnnotations.escape() : sheetEdits.cancelTool()),
-  // One tool has the pane: arming one puts the other kind down first.
+  // Escape: an annotation tool and a section tool step back a pick before they are put down; a view tool is put down.
+  onToolCancel: () => (sheetSections.armed !== null ? sheetSections.escape() : sheetAnnotations.armed !== null ? sheetAnnotations.escape() : sheetEdits.cancelTool()),
+  // One tool has the pane: arming one puts the other kinds down first.
   onInsertTool: () => {
     sheetAnnotations.cancelTool();
+    sheetSections.cancelTool();
     sheetEdits.toggleInsert();
   },
   onProjectedTool: () => {
     sheetAnnotations.cancelTool();
+    sheetSections.cancelTool();
     sheetEdits.toggleProjected();
   },
+  // Section and detail views with the mouse (SheetSections): the two tools, a dragged cutting line, a dragged circle.
+  onSectionTool: (tool) => {
+    sheetEdits.cancelTool();
+    sheetAnnotations.cancelTool();
+    sheetSections.toggle(tool);
+  },
+  onCutMove: (rowId, through) => void sheetSections.moveCut(rowId, through),
+  onCircleMove: (rowId, change) => void sheetSections.moveCircle(rowId, change),
   // The annotations with the mouse (SheetAnnotations): the tools' picks, a dragged value, a dragged note.
   onAnnotationTool: (tool) => {
     sheetEdits.cancelTool();
+    sheetSections.cancelTool();
     sheetAnnotations.toggle(tool);
   },
-  onPickMove: (hit, cursor, options) => sheetAnnotations.pickMove(hit, cursor, options),
-  onPickClick: (hit, cursor, options) => void sheetAnnotations.pickClick(hit, cursor, options),
-  onToolNext: () => sheetAnnotations.next(),
+  onPickMove: (hit, cursor, options) => (sheetSections.armed !== null ? sheetSections.pickMove(hit, cursor, options) : sheetAnnotations.pickMove(hit, cursor, options)),
+  onPickClick: (hit, cursor, options) => void (sheetSections.armed !== null ? sheetSections.pickClick(hit, cursor, options) : sheetAnnotations.pickClick(hit, cursor, options)),
+  onToolNext: () => (sheetSections.armed !== null ? sheetSections.next() : sheetAnnotations.next()),
   onLabelMove: (rowId, labelAt) => void sheetAnnotations.moveLabel(rowId, labelAt),
   onNoteMove: (rowId, at) => void sheetAnnotations.moveNote(rowId, at),
   // The page's own Undo and Redo are under the sheet's buttons: these step the same history.
@@ -3701,6 +3714,7 @@ const drawingMode = new DrawingMode({
     editorHistory.refresh();
     sheetEdits.changed();
     sheetAnnotations.changed();
+    sheetSections.changed();
   },
 });
 // The sheet's Undo and Redo: greyed without a step to take, whenever that changes.
@@ -3749,6 +3763,7 @@ const sheetAnnotations: SheetAnnotations = new SheetAnnotations({
     onRename: (name) => sheetAnnotations.renamePicked(name),
     onReattach: () => {
       sheetEdits.cancelTool();
+      sheetSections.cancelTool();
       sheetAnnotations.reattachPicked();
     },
     onDelete: () => void sheetEdits.removePicked(),
@@ -3758,6 +3773,23 @@ const sheetAnnotations: SheetAnnotations = new SheetAnnotations({
   rename: (location, name) => void engineClient.editor?.renameFeature(location, name).then(showRenameAnswer),
   toast: (message) => showToast(message),
   setToolPressed: (tool, pressed) => sheetWorkspace.instance.setToolPressed(tool, pressed),
+});
+// Section and detail views with the mouse: the two tools, and a cutting line or a detail's circle dragged on its parent.
+const sheetSections: SheetSections = new SheetSections({
+  api: drawingEditsApi,
+  drawing: drawingMode,
+  pane: () => sheetWorkspace.instance.pane,
+  toast: (message) => showToast(message),
+  setToolPressed: (tool, pressed) => sheetWorkspace.instance.setToolPressed(tool, pressed),
+  // The picked row's panel is out of the way while the sheet is to be clicked on, and back once the tool is put down.
+  hidePanels: () => {
+    sheetEdits.changed();
+    sheetAnnotations.changed();
+  },
+  showPanels: () => {
+    sheetEdits.changed();
+    sheetAnnotations.changed();
+  },
 });
 // "Create drawing of…" for a part: a new drawing file beside the part, opened in a tab. Asked for from
 // the part's tab menu, from the `+` picker while the part's tab is active, and from Quick Find on the part's bench.

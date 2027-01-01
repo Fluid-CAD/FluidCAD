@@ -217,7 +217,7 @@ export class AnnotationEdit extends StatementAnalysis {
     const about: TSNode[] = [];
     for (const statement of rest) {
       const kind = DrawingEdit.rowKindOf(tree, DrawingEdit.statementCallee(statement));
-      if (kind === 'view' || kind === 'projected-view' || kind === 'sheet' || ![...family].some((name) => AnnotationEdit.reads(statement, name))) {
+      if (DrawingEdit.isViewKind(kind) || kind === 'sheet' || ![...family].some((name) => AnnotationEdit.reads(statement, name))) {
         continue;
       }
       for (const name of AnnotationEdit.declaredNames(statement)) {
@@ -239,7 +239,7 @@ export class AnnotationEdit extends StatementAnalysis {
   }
 
   /** `text` with its filter makers spelled as the file binds them, and the file's text with the imports they need. */
-  private static async withFilters(code: string, texts: string[]): Promise<{ code: string; texts: string[] }> {
+  static async withFilters(code: string, texts: string[]): Promise<{ code: string; texts: string[] }> {
     let out = code;
     let written = texts;
     for (const maker of ['edge', 'face']) {

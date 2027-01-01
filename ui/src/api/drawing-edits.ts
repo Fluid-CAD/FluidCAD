@@ -39,6 +39,61 @@ export type DrawingViewPropertyChanges = {
   configuration?: string | null;
   orientation?: string;
   side?: DrawingViewSide;
+  /** A section view: looks the other way. */
+  flip?: boolean | null;
+  /** The letter of a section or a detail view; null hands it back to the drawing. */
+  label?: string | null;
+  /** A section through one point: which way its line runs. */
+  direction?: DrawingSectionDirection | null;
+  /** A section's hatch: `false` none, an object its angle and spacing, null the sheet's own. */
+  hatch?: boolean | { angle?: number; spacing?: number } | null;
+  /** A section's cutting line, point by point; null leaves a point as written. */
+  through?: (DrawingViewPoint | null)[];
+  /** A detail's circle: its centre, and its radius as a model length. */
+  center?: DrawingViewPoint;
+  radius?: number;
+};
+
+export type DrawingSectionDirection = 'vertical' | 'horizontal';
+
+/**
+ * A point of a view, as a section's cutting line and a detail's centre are
+ * given: two numbers in the parent view's plane (model lengths from where
+ * the model's origin is seen), or a pick of the parent view — written as
+ * the reference that names it, or as `at` when no reference does.
+ */
+export type DrawingViewPoint = [number, number] | { pick: DrawingPick; at?: [number, number] };
+
+export type InsertSectionViewRequest = {
+  parent: DrawingRowLocation;
+  /** One point (with `direction`), or two for the line itself. */
+  through: DrawingViewPoint[];
+  direction?: DrawingSectionDirection;
+  flip?: boolean;
+  at?: [number, number];
+  aligned?: boolean;
+  label?: string;
+  name?: string;
+};
+
+export type InsertDetailViewRequest = {
+  parent: DrawingRowLocation;
+  center: DrawingViewPoint;
+  radius: number;
+  scale?: DrawingScale;
+  /** Where the circle's centre lands on the sheet. */
+  at?: [number, number];
+  label?: string;
+  name?: string;
+};
+
+/**
+ * The answer of an edit that wrote points: an annotation edit's, with the
+ * letter a new view was given and the picks written as numbers after all.
+ */
+export type DrawingViewPointsResult = DrawingAnnotationResult & {
+  label?: string;
+  literal?: { index: number; reason: string }[];
 };
 
 export type InsertDrawingViewRequest = {
@@ -122,7 +177,7 @@ async function post<T extends { success: boolean; reason?: string }>(route: stri
   }
 }
 
-/** Move a view: `at` is where its model's origin lands, paper millimetres from the bottom-left corner, Y up. */
+/** Move a view: `at` is where its model's origin lands, paper millimetres from the bottom-left corner, Y up — for a detail view, where the centre of its circle lands. */
 export function moveDrawingView(sourceLocation: DrawingRowLocation, at: [number, number]): Promise<DrawingEditResult> {
   return post<DrawingEditResult>('move-view', { sourceLocation, at });
 }
@@ -132,8 +187,18 @@ export function alignDrawingView(sourceLocation: DrawingRowLocation, aligned: bo
   return post<DrawingEditResult>('align-view', { sourceLocation, aligned, ...(at ? { at } : {}) });
 }
 
-export function setDrawingViewProperties(sourceLocation: DrawingRowLocation, set: DrawingViewPropertyChanges): Promise<DrawingEditResult> {
-  return post<DrawingEditResult>('view-properties', { sourceLocation, set });
+export function setDrawingViewProperties(sourceLocation: DrawingRowLocation, set: DrawingViewPropertyChanges): Promise<DrawingViewPointsResult> {
+  return post<DrawingViewPointsResult>('view-properties', { sourceLocation, set });
+}
+
+/** A section of a view, cut along a line drawn on it. */
+export function insertDrawingSectionView(request: InsertSectionViewRequest): Promise<DrawingViewPointsResult> {
+  return post<DrawingViewPointsResult>('insert-section-view', request);
+}
+
+/** A detail of a view: what it draws inside a circle, larger. */
+export function insertDrawingDetailView(request: InsertDetailViewRequest): Promise<DrawingViewPointsResult> {
+  return post<DrawingViewPointsResult>('insert-detail-view', request);
 }
 
 export function insertDrawingView(request: InsertDrawingViewRequest): Promise<DrawingEditResult> {

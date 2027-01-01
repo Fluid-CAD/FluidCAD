@@ -23,8 +23,10 @@ export const ANNOTATION_KINDS: Readonly<Record<string, AnnotationKind>> = {
 /** What an annotation of a kind {@link ANNOTATION_KINDS} does not list is called. */
 const ANNOTATION: AnnotationKind = { one: 'annotation', many: 'annotations' };
 
+/** The kinds of view a drawing's rows come in. */
+const VIEW_KINDS: ReadonlySet<string> = new Set(['view', 'projected-view', 'section-view', 'detail-view']);
 /** The rows a drawing is built of: everything else on a sheet annotates them. */
-const STRUCTURE_KINDS: ReadonlySet<string> = new Set(['sheet', 'view', 'projected-view']);
+const STRUCTURE_KINDS: ReadonlySet<string> = new Set(['sheet', ...VIEW_KINDS]);
 
 /** What a row's annotation says of itself, whichever kind it is: the part of `DrawingRow.dimension`, `.centerline` and `.note` every kind is read by. */
 type AnnotationProperties = { view?: string | null; text?: string | null; dangling?: boolean };
@@ -40,12 +42,23 @@ type AnnotationProperties = { view?: string | null; text?: string | null; dangli
 export class AnnotationRows {
   /** Whether `row` is an annotation: a row that is neither a sheet nor a view. */
   static is(row: Pick<DrawingRow, 'kind'> | null | undefined): boolean {
-    return row != null && !STRUCTURE_KINDS.has(row.kind);
+    return row != null && !STRUCTURE_KINDS.has(row.kind) && !AnnotationRows.isView(row);
   }
 
-  /** Whether `row` is a view: what has a place on the sheet, properties, and can be dragged. */
-  static isView(row: Pick<DrawingRow, 'kind'> | null | undefined): boolean {
-    return row != null && (row.kind === 'view' || row.kind === 'projected-view');
+  /**
+   * Whether `row` is a view: what has a place on the sheet, properties, and
+   * can be dragged — a `view()`, a projected view, a section, a detail. So
+   * is a row of a kind this page does not know that states a view's
+   * properties: a kind of view the engine adds is listed, picked and moved
+   * as a plain view until the page learns what more it has.
+   */
+  static isView(row: (Pick<DrawingRow, 'kind'> & { properties?: unknown }) | null | undefined): boolean {
+    return row != null && (VIEW_KINDS.has(row.kind) || (row.kind !== 'sheet' && row.properties != null));
+  }
+
+  /** The row id of the view a view is made of — projected from, cut or enlarged; null for a `view()`, and for a row that is no view. */
+  static parentOf(row: DrawingRow): string | null {
+    return AnnotationRows.isView(row) ? row.section?.parent ?? row.detail?.parent ?? row.properties?.parent ?? null : null;
   }
 
   /** The words for `row`'s kind. */

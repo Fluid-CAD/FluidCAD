@@ -970,8 +970,59 @@ html.fluidcad-editor-animating {
 
 .sheet-pane.sheet-tool-armed,
 .sheet-pane.sheet-tool-armed .sheet-view-frame,
-.sheet-pane.sheet-tool-armed .sheet-annotation-hit {
+.sheet-pane.sheet-tool-armed .sheet-annotation-hit,
+.sheet-pane.sheet-tool-armed [data-ref="sheet-handles"] * {
   cursor: crosshair;
+}
+
+/* What a section and a detail view are taken by where their parent shows
+   them (SheetPage.handles): the cutting line and the detail's circle,
+   unseen and some pixels wide, and a mark on each point that is dragged by
+   itself — the ends of a line given by two points, the circle's centre and
+   its rim — shown while the view is pointed at or selected. A mark is some
+   pixels wide at any zoom (`--sheet-px` is the paper a pixel shows). One
+   on a point the model names is filled: it is anchored, until it is dragged. */
+.sheet-pane .sheet-cut-hit,
+.sheet-pane .sheet-circle-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 11px;
+  pointer-events: stroke;
+  cursor: move;
+}
+
+.sheet-pane .sheet-handle {
+  r: calc(var(--sheet-px, 0.25) * 5px);
+  fill: #ffffff;
+  stroke: #2563eb;
+  stroke-width: 1.5px;
+  opacity: 0;
+  pointer-events: none;
+  cursor: move;
+}
+
+.sheet-pane .sheet-handle[data-hover],
+.sheet-pane .sheet-handle[data-selected] {
+  opacity: 1;
+  pointer-events: all;
+}
+
+.sheet-pane .sheet-handle[data-anchored] {
+  fill: #2563eb;
+}
+
+.sheet-pane .sheet-handle[data-handle="radius"] {
+  cursor: nwse-resize;
+}
+
+.sheet-pane.sheet-dragging .sheet-handle {
+  opacity: 0;
+}
+
+.sheet-pane.sheet-dragging .sheet-cut-hit,
+.sheet-pane.sheet-dragging .sheet-circle-hit,
+.sheet-pane.sheet-dragging .sheet-handle {
+  cursor: grabbing;
 }
 
 /* What the pane draws over the page and no export has: the line a dragged

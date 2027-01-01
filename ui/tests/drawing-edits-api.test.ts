@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addDrawingSheet, alignDrawingView, createDrawing, deleteDrawingRow, insertDrawingCenterline, insertDrawingDimension, insertDrawingNote,
   insertDrawingView, insertProjectedDrawingView, measurePartFile, moveDrawingView, previewDrawingDelete, reattachDrawingAnnotation,
-  resolveDrawingPicks, setDrawingAnnotationProperties, setDrawingSheet, setDrawingViewProperties,
+  resolveDrawingPicks, setDrawingAnnotationProperties, setDrawingSheet, setDrawingViewProperties, insertDrawingSectionView, insertDrawingDetailView,
 } from '../src/api/drawing-edits';
 
 // The requests of the drawing's edits, as the server's routes take them
@@ -27,6 +27,33 @@ afterEach(() => {
 });
 
 const last = () => ({ route: sent.at(-1)!.url.replace(/^.*api\//, ''), body: sent.at(-1)!.body });
+
+describe('the requests of section and detail views', () => {
+  const pick = { sources: [{ body: 0, sub: { type: 'face' as const, index: 13 } }], entity: 4 };
+
+  it('a section: its points as numbers or as picks, its direction, its flip and its place', async () => {
+    answer.body = { success: true, filePath: FILE, line: 12, label: 'A', references: [{ text: "feature('Bore').internalFaces()" }] };
+    expect(await insertDrawingSectionView({ parent: at, through: [{ pick, at: [20, 0] }], direction: 'vertical', flip: true, at: [60, 195] }))
+      .toMatchObject({ success: true, line: 12, label: 'A' });
+    expect(last()).toEqual({ route: 'drawing/insert-section-view', body: { parent: at, through: [{ pick, at: [20, 0] }], direction: 'vertical', flip: true, at: [60, 195] } });
+    await insertDrawingSectionView({ parent: at, through: [[-40, 10], [40, 10]] });
+    expect(last().body).toEqual({ parent: at, through: [[-40, 10], [40, 10]] });
+  });
+
+  it('a detail: its centre, its radius and where it goes', async () => {
+    await insertDrawingDetailView({ parent: at, center: [0, 8], radius: 12, at: [330, 150] });
+    expect(last()).toEqual({ route: 'drawing/insert-detail-view', body: { parent: at, center: [0, 8], radius: 12, at: [330, 150] } });
+  });
+
+  it('a cutting line moved and a section set go through the view\'s properties; a refusal is answered with its reason', async () => {
+    await setDrawingViewProperties(at, { through: [null, [40, -5]], flip: false, hatch: { angle: 30, spacing: 2 }, label: null, direction: 'horizontal' });
+    expect(last()).toEqual({ route: 'drawing/view-properties', body: { sourceLocation: at, set: { through: [null, [40, -5]], flip: false, hatch: { angle: 30, spacing: 2 }, label: null, direction: 'horizontal' } } });
+    await setDrawingViewProperties(at, { center: { pick }, radius: 9 });
+    expect(last().body).toEqual({ sourceLocation: at, set: { center: { pick }, radius: 9 } });
+    answer = { ok: false, status: 422, body: { success: false, reason: 'No reference names what was picked.', pick: 0 } };
+    expect(await insertDrawingSectionView({ parent: at, through: [{ pick }] })).toEqual({ success: false, reason: 'No reference names what was picked.' });
+  });
+});
 
 describe('the drawing edits\' requests', () => {
   it('each edit posts its route\'s body', async () => {

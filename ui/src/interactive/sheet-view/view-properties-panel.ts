@@ -29,6 +29,24 @@ const INHERITED_AS: Record<typeof INHERITABLE[number], string> = {
 };
 type Inheritable = typeof INHERITABLE[number];
 
+/** What the panel shows of a view: its title and icon, and which fields it has ({@link ViewPropertiesPanel.fieldsOf}). */
+export type ViewPanelFields = {
+  title: string;
+  icon: string;
+  orientation: boolean;
+  rotate: boolean;
+  configuration: boolean;
+  side: boolean;
+  aligned: boolean;
+  label: boolean;
+  direction: boolean;
+  flip: boolean;
+  hatch: boolean;
+  radius: boolean;
+  /** Where a section cuts, or a detail's centre, in words; null for a view that has neither. */
+  through: { title: string; text: string; hint: string } | null;
+};
+
 const LABEL = 'text-xs text-base-content/60';
 const SELECT = 'select select-sm select-bordered w-full';
 
@@ -39,7 +57,11 @@ const SELECT = 'select select-sm select-bordered w-full';
  * lines, tangent edges, whether it draws the centerlines and center marks
  * of its model's cylinders by itself, the turn on the paper and the
  * configuration (a `view()`), and whether a projected view is lined up with
- * its parent.
+ * its parent. A section view also has its letter, where it cuts, which way
+ * a line through one point runs, the flip, its hatch and its alignment; a
+ * detail view its letter and the radius of its circle. Which fields a view
+ * has is {@link ViewPropertiesPanel.fieldsOf}: one it does not have is not
+ * shown.
  *
  * There is no Apply: each control writes its one change as it is made
  * ({@link ViewPropertiesEvents}), and the render that follows shows the
@@ -78,6 +100,29 @@ export class ViewPropertiesPanel {
           <span class="${LABEL}">Model</span>
           <span data-role="model" class="truncate text-base-content/85"></span>
         </div>
+        <label data-role="label-row" class="flex flex-col gap-1" title="The letter the view is named with on the sheet. Empty: the next letter no section or detail has.">
+          <span class="${LABEL}">Letter</span>
+          <input data-role="label" type="text" spellcheck="false" maxlength="8" class="input input-sm input-bordered w-full" />
+        </label>
+        <div data-role="through-row" class="flex items-baseline justify-between gap-2">
+          <span class="${LABEL} shrink-0" data-role="through-title">Cuts through</span>
+          <span data-role="through" class="truncate text-base-content/85 text-right"></span>
+        </div>
+        <label data-role="direction-row" class="flex flex-col gap-1">
+          <span class="${LABEL}">Cutting line</span>
+          <select data-role="direction" class="${SELECT}">
+            <option value="vertical">Upright</option>
+            <option value="horizontal">Level</option>
+          </select>
+        </label>
+        <label data-role="flip-row" class="flex items-center gap-2 cursor-pointer" title="Look the other way: the arrows turn round, and a section lined up with its parent moves to its other side.">
+          <input data-role="flip" type="checkbox" class="checkbox checkbox-sm checkbox-primary" />
+          <span>Flip the direction it is seen in</span>
+        </label>
+        <label data-role="radius-row" class="flex flex-col gap-1">
+          <span class="${LABEL}">Radius of the circle</span>
+          <input data-role="radius" type="number" step="any" min="0" inputmode="decimal" class="input input-sm input-bordered w-full" />
+        </label>
         <div class="flex flex-col gap-1">
           <div class="flex items-center justify-between gap-2"><span class="${LABEL}">Scale</span>${inherit('scale')}</div>
           <div data-role="scale-host"></div>
@@ -120,6 +165,22 @@ export class ViewPropertiesPanel {
           <span class="${LABEL}">Configuration</span>
           <select data-role="configuration" class="${SELECT}"></select>
         </label>
+        <div data-role="hatch-row" class="flex flex-col gap-1.5">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input data-role="hatch" type="checkbox" class="checkbox checkbox-sm checkbox-primary" />
+            <span>Hatch the cut faces</span>
+          </label>
+          <div data-role="hatch-values" class="grid grid-cols-2 gap-2">
+            <label class="flex flex-col gap-1">
+              <span class="${LABEL}">Angle (degrees)</span>
+              <input data-role="hatch-angle" type="number" step="any" inputmode="decimal" class="input input-sm input-bordered w-full" />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="${LABEL}">Spacing (mm)</span>
+              <input data-role="hatch-spacing" type="number" step="any" min="0" inputmode="decimal" class="input input-sm input-bordered w-full" />
+            </label>
+          </div>
+        </div>
         <label data-role="aligned-row" class="flex items-center gap-2 cursor-pointer">
           <input data-role="aligned" type="checkbox" class="checkbox checkbox-sm checkbox-primary" />
           <span>Aligned with parent</span>
@@ -155,7 +216,47 @@ export class ViewPropertiesPanel {
         this.events.onSet({ rotate: degrees % 360 === 0 ? null : degrees });
       }
     });
-    for (const input of [name, rotate]) {
+    const label = this.role<HTMLInputElement>('label');
+    label.addEventListener('change', () => {
+      const next = label.value.trim();
+      const own = this.row?.section ?? this.row?.detail;
+      if (own && next !== own.label) {
+        // Emptied: the drawing hands the view its letter again.
+        this.events.onSet({ label: next === '' ? null : next });
+      }
+    });
+    const radius = this.role<HTMLInputElement>('radius');
+    radius.addEventListener('change', () => {
+      const value = Number(radius.value);
+      if (radius.value.trim() !== '' && Number.isFinite(value) && value > 0 && value !== this.row?.detail?.radius) {
+        this.events.onSet({ radius: value });
+      } else if (this.row?.detail?.radius != null) {
+        radius.value = String(this.row.detail.radius);
+      }
+    });
+    const hatchAngle = this.role<HTMLInputElement>('hatch-angle');
+    const hatchSpacing = this.role<HTMLInputElement>('hatch-spacing');
+    const hatchChanged = () => {
+      const changes = ViewPropertiesPanel.hatchChange(this.row?.section?.hatch ?? null, hatchAngle.value, hatchSpacing.value);
+      if (changes) {
+        this.events.onSet(changes);
+      } else {
+        this.showHatch();
+      }
+    };
+    hatchAngle.addEventListener('change', hatchChanged);
+    hatchSpacing.addEventListener('change', hatchChanged);
+    this.role<HTMLInputElement>('hatch').addEventListener('change', (event) => {
+      // Off is said; on is the sheet's own hatch again, which no call says.
+      this.events.onSet({ hatch: (event.target as HTMLInputElement).checked ? null : false });
+    });
+    this.role<HTMLInputElement>('flip').addEventListener('change', (event) => {
+      this.events.onSet({ flip: (event.target as HTMLInputElement).checked });
+    });
+    this.role<HTMLSelectElement>('direction').addEventListener('change', (event) => {
+      this.events.onSet({ direction: (event.target as HTMLSelectElement).value as 'vertical' | 'horizontal' });
+    });
+    for (const input of [name, rotate, label, radius, hatchAngle, hatchSpacing]) {
       input.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') {
           event.preventDefault();
@@ -211,9 +312,11 @@ export class ViewPropertiesPanel {
       && this.row?.sourceLocation?.line === row.sourceLocation?.line ? document.activeElement : null;
     this.row = row;
     this.parentName = parentName;
+    const fields = ViewPropertiesPanel.fieldsOf(row);
+    // A view made of another takes what it does not set from that one.
     const projected = properties.parent !== null;
-    this.shell.setTitle(projected ? 'Projected view' : 'View');
-    this.shell.setIcon(iconUrl(projected ? 'projected-view' : 'view'));
+    this.shell.setTitle(fields.title);
+    this.shell.setIcon(iconUrl(fields.icon));
     const name = this.role<HTMLInputElement>('name');
     if (typing !== name) {
       name.value = row.name;
@@ -221,15 +324,47 @@ export class ViewPropertiesPanel {
     this.role('model').textContent = properties.model ?? '—';
     this.scale.set(properties.scale);
 
-    this.toggle('orientation-row', !projected);
-    this.toggle('side-row', projected);
-    this.toggle('rotate-row', !projected);
-    this.toggle('aligned-row', projected);
-    this.toggle('configuration-row', !projected && properties.configurations.length > 1);
-    if (projected) {
-      this.role<HTMLSelectElement>('side').value = properties.side ?? 'right';
+    this.toggle('orientation-row', fields.orientation);
+    this.toggle('side-row', fields.side);
+    this.toggle('rotate-row', fields.rotate);
+    this.toggle('aligned-row', fields.aligned);
+    this.toggle('configuration-row', fields.configuration);
+    this.toggle('label-row', fields.label);
+    this.toggle('through-row', fields.through !== null);
+    this.toggle('direction-row', fields.direction);
+    this.toggle('flip-row', fields.flip);
+    this.toggle('hatch-row', fields.hatch);
+    this.toggle('radius-row', fields.radius);
+    if (fields.label) {
+      const label = this.role<HTMLInputElement>('label');
+      if (typing !== label) {
+        label.value = (row.section ?? row.detail)?.label ?? '';
+      }
+    }
+    if (fields.through !== null) {
+      this.role('through-title').textContent = fields.through.title;
+      const through = this.role('through');
+      through.textContent = fields.through.text;
+      through.title = fields.through.hint;
+    }
+    if (row.section) {
+      this.role<HTMLSelectElement>('direction').value = row.section.direction ?? 'vertical';
+      this.role<HTMLInputElement>('flip').checked = row.section.flip;
+      this.showHatch(typing);
+    }
+    if (fields.radius) {
+      const radius = this.role<HTMLInputElement>('radius');
+      if (typing !== radius) {
+        radius.value = row.detail?.radius != null ? String(row.detail.radius) : '';
+      }
+    }
+    if (fields.aligned) {
       this.role<HTMLInputElement>('aligned').checked = properties.aligned;
-    } else {
+    }
+    if (fields.side) {
+      this.role<HTMLSelectElement>('side').value = properties.side ?? 'right';
+    }
+    if (fields.orientation) {
       const orientation = this.role<HTMLSelectElement>('orientation');
       const named = typeof properties.orientation === 'string' ? properties.orientation : null;
       const listed = named !== null && ViewGhost.ORIENTATIONS.includes(named);
@@ -256,15 +391,114 @@ export class ViewPropertiesPanel {
     for (const key of INHERITABLE) {
       const inherited = projected && !properties.own[key];
       const mark = this.role(`${key}-inherited`);
-      mark.textContent = inherited ? `from ${parentName || 'its parent'}` : '';
-      mark.title = inherited ? `This view has no ${INHERITED_AS[key]} of its own: it follows ${parentName || 'its parent'}. Change it here to give it one.` : '';
+      const how = ViewPropertiesPanel.inheritance(row, key, parentName || 'its parent');
+      mark.textContent = inherited ? how.mark : '';
+      mark.title = inherited ? how.title : '';
       mark.classList.toggle('hidden', !inherited);
-      this.role(`${key}-inherit`).classList.toggle('hidden', !(projected && properties.own[key]));
+      const back = this.role(`${key}-inherit`);
+      back.textContent = how.back;
+      back.classList.toggle('hidden', !(projected && properties.own[key]));
     }
-    this.shell.footer.querySelector<HTMLElement>('[data-role="position"]')!.textContent = properties.at ? `at ${ViewPropertiesPanel.mm(properties.at[0])}, ${ViewPropertiesPanel.mm(properties.at[1])}` : '';
+    // Where the statement's `.at()` is: the model's origin, or for a detail the centre of its circle.
+    const at = row.detail?.circle?.boundary.center ?? properties.at;
+    this.shell.footer.querySelector<HTMLElement>('[data-role="position"]')!.textContent = at ? `at ${ViewPropertiesPanel.mm(at[0])}, ${ViewPropertiesPanel.mm(at[1])}` : '';
     if (!this.shell.isVisible) {
       this.shell.show();
     }
+  }
+
+  /** The hatch's controls as the picked section has it; a field being typed in keeps what is typed. */
+  private showHatch(typing: HTMLInputElement | null = null): void {
+    const hatch = this.row?.section?.hatch ?? null;
+    this.role<HTMLInputElement>('hatch').checked = hatch !== null;
+    this.toggle('hatch-values', hatch !== null);
+    for (const [role, value] of [['hatch-angle', hatch?.angle], ['hatch-spacing', hatch?.spacing]] as const) {
+      const input = this.role<HTMLInputElement>(role);
+      if (typing !== input) {
+        input.value = value === undefined ? '' : String(value);
+      }
+    }
+  }
+
+  /**
+   * Which of the panel's fields a view has, by what its row is. A `view()`
+   * has an orientation, a turn and a configuration; a projected view a
+   * side and an alignment; a section its letter, its cutting line, a
+   * direction while the line goes through one point, a flip, a hatch and
+   * an alignment; a detail its letter and its circle. A field a kind does
+   * not have is not shown. A view of a kind the page does not know has what
+   * every view has: its name, scale, lines and centerlines.
+   */
+  static fieldsOf(row: DrawingRow): ViewPanelFields {
+    const properties = row.properties!;
+    const { section, detail } = row;
+    const root = properties.parent === null && !section && !detail;
+    const projected = !root && !section && !detail && properties.side !== null;
+    const point = (given: { kind: 'point'; at: [number, number] } | { kind: 'reference'; reference: string }): string =>
+      (given.kind === 'point' ? `${ViewPropertiesPanel.mm(given.at[0])}, ${ViewPropertiesPanel.mm(given.at[1])}` : ViewPropertiesPanel.referenceName(given.reference));
+    const anchored = (given: { kind: string }[]) => (given.some(one => one.kind === 'reference')
+      ? 'A point named by the model follows it when the part changes. Drag it on the sheet to place it by hand instead.'
+      : 'Placed by hand, in the parent view\'s plane. Drag it on the sheet to move it.');
+    return {
+      title: section ? 'Section view' : detail ? 'Detail view' : projected ? 'Projected view' : 'View',
+      icon: section ? 'section-view' : detail ? 'detail-view' : projected ? 'projected-view' : 'view',
+      orientation: root,
+      rotate: root,
+      configuration: root && properties.configurations.length > 1,
+      side: projected,
+      aligned: projected || section !== undefined,
+      label: section !== undefined || detail !== undefined,
+      // A line through one point, and a stepped one, which runs one way and steps the other.
+      direction: section !== undefined && (section.through.length === 1 || (section as { stepped?: boolean }).stepped === true),
+      flip: section !== undefined,
+      hatch: section !== undefined,
+      radius: detail !== undefined,
+      through: section && section.through.length > 0
+        ? { title: 'Cuts through', text: section.through.map(point).join(' → '), hint: anchored(section.through) }
+        : detail?.center
+          ? { title: 'Centre', text: point(detail.center), hint: anchored([detail.center]) }
+          : null,
+    };
+  }
+
+  /** A reference as the panel names it: the feature it is of, else what the statement says. */
+  static referenceName(reference: string): string {
+    const feature = /feature\('((?:[^'\\]|\\.)*)'\)/.exec(reference)?.[1];
+    return feature !== undefined ? `${feature} (follows the model)` : `${reference} (follows the model)`;
+  }
+
+  /**
+   * What a change of the hatch's angle or spacing writes: both, as the
+   * fields have them now, so the statement says the whole pattern. Null for
+   * a value that is no angle or no spacing, and for what the section has
+   * already.
+   */
+  static hatchChange(hatch: { angle: number; spacing: number } | null, angleText: string, spacingText: string): { hatch: { angle: number; spacing: number } } | null {
+    const angle = Number(angleText);
+    const spacing = Number(spacingText);
+    if (angleText.trim() === '' || spacingText.trim() === '' || !Number.isFinite(angle) || !Number.isFinite(spacing) || spacing <= 0) {
+      return null;
+    }
+    return hatch && hatch.angle === angle && hatch.spacing === spacing ? null : { hatch: { angle, spacing } };
+  }
+
+  /**
+   * How a view made of another has a value it does not set, in words: its
+   * parent's — but a section draws no hidden lines whatever its parent
+   * does, and a detail is drawn at twice its parent's scale.
+   */
+  static inheritance(row: DrawingRow, key: Inheritable, parentName: string): { mark: string; title: string; back: string } {
+    if (row.section && key === 'hiddenLines') {
+      return { mark: 'off for a section', title: 'A section draws no edges behind the cut unless it is told to.', back: 'Default' };
+    }
+    if (row.detail && key === 'scale') {
+      return { mark: `twice ${parentName}`, title: `This detail has no scale of its own: it is drawn at twice the scale of ${parentName}. Change it here to give it one.`, back: 'Twice parent\'s' };
+    }
+    return {
+      mark: `from ${parentName}`,
+      title: `This view has no ${INHERITED_AS[key]} of its own: it follows ${parentName}. Change it here to give it one.`,
+      back: 'Use parent\'s',
+    };
   }
 
   hide(): void {

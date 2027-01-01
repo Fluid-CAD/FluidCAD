@@ -40,7 +40,7 @@ function mount() {
       setEnabled: (value: boolean) => enabled.set(id, value),
     }),
   } as unknown as WorkspaceContext;
-  const deps = { onExport: vi.fn(), onInsertTool: vi.fn(), onProjectedTool: vi.fn(), onAnnotationTool: vi.fn(), onHistory: vi.fn() };
+  const deps = { onExport: vi.fn(), onInsertTool: vi.fn(), onProjectedTool: vi.fn(), onSectionTool: vi.fn(), onAnnotationTool: vi.fn(), onHistory: vi.fn() };
   const workspace = new SheetWorkspace(context, deps);
   const ground = body.querySelector<HTMLElement>('[data-ref="sheet-ground"]')!;
   const host = body.querySelector<HTMLElement>('[data-ref="sheet-pane"]')!;
@@ -193,11 +193,18 @@ describe('SheetWorkspace', () => {
     expect(paper().right).toBeGreaterThan(1440 - 16 - 380 - host.getBoundingClientRect().left);
   });
 
-  it('Undo, Redo, Insert view, Projected view, Dimension, Centerline, Note, Fit and Export are its buttons', () => {
+  it('Undo, Redo, Insert view, Projected view, Section view, Detail view, Dimension, Centerline, Note, Fit and Export are its buttons', () => {
     const { workspace, handlers, sheet, paper, deps } = mount();
     workspace.show(sheet, 'Sheet 1');
-    expect([...handlers.keys()].sort()).toEqual(['centerline', 'dimension', 'export', 'fit', 'insert-view', 'note', 'projected-view', 'redo', 'undo']);
-    expect(SHEET_WORKSPACE.commands!.map(command => command.id)).toEqual(['undo', 'redo', 'insert-view', 'projected-view', 'dimension', 'centerline', 'note', 'fit', 'export']);
+    expect([...handlers.keys()].sort()).toEqual(['centerline', 'detail-view', 'dimension', 'export', 'fit', 'insert-view', 'note', 'projected-view', 'redo', 'section-view', 'undo']);
+    expect(SHEET_WORKSPACE.commands!.map(command => command.id)).toEqual(['undo', 'redo', 'insert-view', 'projected-view', 'section-view', 'detail-view', 'dimension', 'centerline', 'note', 'fit', 'export']);
+    // The section and detail tools tell the page which, beside the view tools, and stay down while they have the pane.
+    for (const tool of ['section-view', 'detail-view'] as const) {
+      handlers.get(tool)!();
+      expect(deps.onSectionTool).toHaveBeenLastCalledWith(tool);
+      workspace.setToolPressed(tool, true);
+      expect(SHEET_WORKSPACE.commands!.find(command => command.id === tool)!.toggle).toBe(true);
+    }
     // The annotation tools tell the page which, and stay down while they have the pane; the dimension tool has the sketcher's key.
     for (const tool of ['dimension', 'centerline', 'note'] as const) {
       handlers.get(tool)!();

@@ -1,7 +1,8 @@
 // What the mouse writes into a `*.drawing.js` file: a view moved, freed
-// from its parent or lined up again, its properties, a view or a projected
-// view inserted, a view, a sheet or an annotation deleted with what hangs off
-// it, a sheet added or changed. Each is a pure transform of the file's text, addressed
+// from its parent or lined up again, its properties, a view, a projected
+// view, a section or a detail inserted, a section's cutting line or a
+// detail's circle moved, a view, a sheet or an annotation deleted with what
+// hangs off it, a sheet added or changed. Each is a pure transform of the file's text, addressed
 // by the 1-based source line a row of the render names, and rides the
 // shared edit dispatcher as `ApplyFeatureEditSpec.drawingEdit` — one edit
 // of the buffer, one undo step.
@@ -33,7 +34,7 @@ import { collectIdentifiers } from '../sketch-names.ts';
 import { resolveStatement } from '../apply-feature-edit/producers/bindings.ts';
 import { literalValueOf, renderString } from '../part-catalog/insert-edit.ts';
 import { ChainEdits } from './chain.ts';
-import { AnnotationEdit, type AnnotationEditSpec } from './annotation-edit.ts';
+import { AnnotationEdit, FILTERS_MODULE, type AnnotationEditSpec } from './annotation-edit.ts';
 
 /** The module a drawing file's statements are imported from. */
 export const DRAWING_MODULE = 'fluidcad/drawing';
@@ -46,6 +47,17 @@ export type ViewOrientationValue = string | { direction: [number, number, number
 export type SheetSizeValue = string | { width: number; height: number };
 export type SheetStandardValue = 'iso' | 'asme';
 export type SheetOrientationValue = 'landscape' | 'portrait';
+/** What a `sectionView()` says of a cutting line through one point. */
+export type SectionDirectionValue = 'vertical' | 'horizontal';
+/**
+ * A point of a view as a section's `.through()` and a detail's `.circle()`
+ * are written with: two numbers in the parent's plane (model lengths from
+ * where the model's origin is seen), or a reference — the text that follows
+ * the parent view's variable, `feature('Bore').internalFaces()`.
+ */
+export type ViewPointValue = { at: [number, number] } | { reference: string };
+/** A section's hatch as `.hatch()` takes it: either key left out is the sheet's own. */
+export type HatchValue = { angle?: number; spacing?: number };
 
 /**
  * A properties panel's changes of one view. A key left out is left as
@@ -68,6 +80,24 @@ export type ViewPropertyChanges = {
   orientation?: ViewOrientationValue;
   /** The second argument of `projectedView()`. A lined up view goes to its new side: its `.at()` is taken off. */
   side?: ViewSideValue;
+  /** A `sectionView()` only: `.flip()`; `false` or null takes the call off. */
+  flip?: boolean | null;
+  /** The letter of a `sectionView()` or a `detailView()`: `.label('A')`; null hands the letter back to the drawing. */
+  label?: string | null;
+  /** A `sectionView()` through one point only: `.vertical()` or `.horizontal()`; null takes both off. */
+  direction?: SectionDirectionValue | null;
+  /** A `sectionView()` only: `false` writes `.hatch(false)`, an object `.hatch({ angle, spacing })`, `true` or null takes the call off (the sheet's own hatch). */
+  hatch?: boolean | HatchValue | null;
+  /**
+   * A `sectionView()` only: the points of `.through()`, in turn. `null`
+   * leaves a point as it is written. Two points or more say which way the
+   * line runs, so `.vertical()` and `.horizontal()` go.
+   */
+  through?: (ViewPointValue | null)[];
+  /** A `detailView()` only: the first argument of `.circle()`. */
+  center?: ViewPointValue;
+  /** A `detailView()` only: the second argument of `.circle()`, a model length. */
+  radius?: number;
 };
 
 /** The part a new view draws, as the file imports it. */
@@ -80,10 +110,10 @@ export type DrawingModelRef = {
 };
 
 export type DrawingEditSpec =
-  /** `.at(x, y)` on a `view()` or a `projectedView()`. */
+  /** `.at(x, y)` on a view of any kind: a `view()`, a `projectedView()`, a `sectionView()`, a `detailView()`. */
   | { op: 'move-view'; line: number; at: [number, number] }
   /**
-   * `.aligned(false)` on a projected view, with the `.at()` that keeps it
+   * `.aligned(false)` on a projected view or a section view, with the `.at()` that keeps it
    * where it is; or the alignment restored (`aligned: true`: the call goes),
    * the view's `.at()` rewritten when it has one and `at` is given.
    */
@@ -103,6 +133,33 @@ export type DrawingEditSpec =
   }
   /** A `projectedView()` statement after its parent's and the views already projected from it, the parent bound to a variable when it was not. */
   | { op: 'insert-projected-view'; parentLine: number; side: ViewSideValue; at?: [number, number]; aligned?: boolean; name?: string }
+  /**
+   * A `sectionView()` statement bound to a variable, after its parent's
+   * and all that is written about the parent, the parent bound to a
+   * variable when it was not.
+   */
+  | {
+    op: 'insert-section-view';
+    parentLine: number;
+    through: ViewPointValue[];
+    direction?: SectionDirectionValue;
+    flip?: boolean;
+    at?: [number, number];
+    aligned?: boolean;
+    label?: string;
+    name?: string;
+  }
+  /** A `detailView()` statement bound to a variable, written where a section of the same parent would be. */
+  | {
+    op: 'insert-detail-view';
+    parentLine: number;
+    center: ViewPointValue;
+    radius: number;
+    scale?: [number, number];
+    at?: [number, number];
+    label?: string;
+    name?: string;
+  }
   /**
    * A view with the views projected from it and the annotations that
    * measure it, a sheet with all it holds, or an annotation alone;
@@ -129,11 +186,13 @@ export type DrawingEditResult = {
 export type DrawingDeleteDependent = { name: string; line: number; kind: DrawingRowStatementKind | 'statement' };
 
 /**
- * What a statement of a drawing is a row of. `'annotation'` is any other
- * statement `fluidcad/drawing` gives — `dimension()` and the kinds that
- * follow it — which draws on a sheet and holds nothing.
+ * What a statement of a drawing is a row of. A view statement this file
+ * does not know by name (`DrawingEdit.isViewCallee`) is a `'view'`.
+ * `'annotation'` is any other statement `fluidcad/drawing` gives —
+ * `dimension()` and the kinds that follow it — which draws on a sheet and
+ * holds nothing.
  */
-export type DrawingRowStatementKind = 'view' | 'projected-view' | 'sheet' | 'annotation';
+export type DrawingRowStatementKind = 'view' | 'projected-view' | 'section-view' | 'detail-view' | 'sheet' | 'annotation';
 
 export type DrawingDeleteAnalysis =
   | { ok: true; kind: DrawingRowStatementKind; expectedText: string; dependents: DrawingDeleteDependent[] }
@@ -143,7 +202,7 @@ export type DrawingDeleteAnalysis =
 export type Located = {
   /** The statement's outermost call: its whole chain. */
   call: TSNode;
-  /** The call at the root of the chain: `view(…)`, `projectedView(…)`, `sheet(…)`. */
+  /** The call at the root of the chain: `view(…)`, `projectedView(…)`, `sectionView(…)`, `sheet(…)`. */
   root: TSNode;
   callee: string;
   /** The statement as a child of its block. */
@@ -158,7 +217,24 @@ const UNKNOWN = Symbol('unknown');
  * exports them. Every other statement of that module is an annotation
  * ({@link DrawingRowStatementKind}).
  */
-const DRAWING_STATEMENTS: readonly string[] = ['drawing', 'sheet', 'view', 'projectedView'];
+const DRAWING_STATEMENTS: readonly string[] = ['drawing', 'sheet', 'view', 'projectedView', 'sectionView', 'detailView'];
+
+/** The statements that place a view on a sheet. */
+const VIEW_STATEMENTS: readonly string[] = ['view', 'projectedView', 'sectionView', 'detailView'];
+/** The rows those statements are. */
+const VIEW_ROW_KINDS: Readonly<Record<string, DrawingRowStatementKind>> = {
+  view: 'view', projectedView: 'projected-view', sectionView: 'section-view', detailView: 'detail-view',
+};
+/** What a view of each kind is listed as, and the variable it is bound to, when its statement names neither. */
+const VIEW_WORDS: Readonly<Record<string, { display: string; variable: string }>> = {
+  view: { display: 'View', variable: 'view' },
+  projectedView: { display: 'Projected view', variable: 'view' },
+  sectionView: { display: 'Section view', variable: 'section' },
+  detailView: { display: 'Detail view', variable: 'detail' },
+};
+/** How many times its parent's scale a `detailView()` is drawn at without a `.scale()` of its own. */
+const DETAIL_ENLARGEMENT = 2;
+const DIRECTIONS: readonly string[] = ['vertical', 'horizontal'];
 
 const SIDES: readonly string[] = ['above', 'below', 'left', 'right'];
 const TANGENT_EDGES: readonly string[] = ['solid', 'phantom', 'hidden'];
@@ -169,6 +245,9 @@ const AMERICAN_FORMATS: readonly string[] = ['A', 'B', 'C', 'D', 'E'];
 const VIEW_DEFAULTS = { scale: [1, 1], hiddenLines: true, tangentEdges: 'solid', centerlines: true } as const;
 
 type Inherited = keyof typeof VIEW_DEFAULTS;
+
+/** How many decimals a model length — a point of a cutting line, a detail's radius — is written with. */
+const MODEL_DECIMALS = 4;
 
 export class DrawingEdit extends StatementAnalysis {
   /** Whether `value` is two finite numbers: a place on the paper. */
@@ -267,6 +346,9 @@ export class DrawingEdit extends StatementAnalysis {
         return DrawingEdit.insertView(code, tree, lines, spec);
       case 'insert-projected-view':
         return DrawingEdit.insertProjectedView(code, tree, lines, spec);
+      case 'insert-section-view':
+      case 'insert-detail-view':
+        return DrawingEdit.insertDerivedView(code, tree, lines, spec);
       case 'delete':
         return DrawingEdit.remove(code, tree, lines, spec);
       case 'add-sheet':
@@ -315,11 +397,28 @@ export class DrawingEdit extends StatementAnalysis {
     return { call, root: chainBaseCall(call), callee, statement };
   }
 
-  /** The view statement at `line`, or the reason there is none. */
+  /**
+   * Whether a statement whose first call is `callee(…)` places a view: one
+   * of the statements this file knows, or any other `fluidcad/drawing`
+   * gives whose name says so (`auxiliaryView`) — a kind of view added
+   * after this was written is still moved, named and deleted as a view.
+   */
+  static isViewCallee(tree: TSTree, callee: string | null): boolean {
+    if (callee === null) {
+      return false;
+    }
+    if (VIEW_STATEMENTS.includes(callee)) {
+      return true;
+    }
+    const binding = namedImportBindings(tree).get(callee);
+    return binding?.source === DRAWING_MODULE && /View$/.test(binding.imported);
+  }
+
+  /** The view statement at `line` — a view of any kind — or the reason there is none. */
   static locateView(tree: TSTree, lines: string[], line: number): Located | { error: string } {
     const located = DrawingEdit.locate(tree, lines, line);
-    if (!located || (located.callee !== 'view' && located.callee !== 'projectedView')) {
-      return { error: `line ${line} is not a view() or projectedView() statement — the code changed since the drawing was rendered` };
+    if (!located || !DrawingEdit.isViewCallee(tree, located.callee)) {
+      return { error: `line ${line} is not a view() or projectedView() statement, nor a section or a detail view — the code changed since the drawing was rendered` };
     }
     return located;
   }
@@ -457,8 +556,8 @@ export class DrawingEdit extends StatementAnalysis {
     if ('error' in view) {
       return { newCode: code, error: view.error };
     }
-    if (view.callee !== 'projectedView') {
-      return { newCode: code, error: 'only a projected view is lined up with a parent — a view() is placed freely already' };
+    if (view.callee !== 'projectedView' && view.callee !== 'sectionView') {
+      return { newCode: code, error: `only a projected view and a section view are lined up with a parent — a ${view.callee}() is placed freely already` };
     }
     const chain = new ChainEdits(code, view.call);
     if (spec.aligned) {
@@ -478,7 +577,7 @@ export class DrawingEdit extends StatementAnalysis {
     return { newCode: applySpliceEdits(code, chain.collected()), line: view.call.startPosition.row + 1 };
   }
 
-  private static viewProperties(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'view-properties' }>): DrawingEditResult {
+  private static async viewProperties(code: string, tree: TSTree, lines: string[], spec: Extract<DrawingEditSpec, { op: 'view-properties' }>): Promise<DrawingEditResult> {
     const view = DrawingEdit.locateView(tree, lines, spec.line);
     if ('error' in view) {
       return { newCode: code, error: view.error };
@@ -488,12 +587,21 @@ export class DrawingEdit extends StatementAnalysis {
       return { newCode: code, error: 'no property to set' };
     }
     const projected = view.callee === 'projectedView';
+    // A view made of another: what it draws, and how it is turned, are its parent's.
+    const derived = view.callee !== 'view';
+    const section = view.callee === 'sectionView';
+    const detail = view.callee === 'detailView';
+    const kind = `a ${VIEW_WORDS[view.callee]?.display.toLowerCase() ?? 'view made of another'}`;
     const fail = (error: string): DrawingEditResult => ({ newCode: code, error });
     const chain = new ChainEdits(code, view.call);
+    /** The references the edit writes, for the filters they call. */
+    const references: string[] = [];
+    /** What the edit writes over, for the filters only that called. */
+    let replaced = '';
 
     /** Write `method` with `value`, or take it off when the view has that value without it. */
     const inherit = (method: Inherited, value: unknown, text: string) => {
-      const without = projected ? DrawingEdit.parentValue(code, tree, view.root, method) : VIEW_DEFAULTS[method];
+      const without = DrawingEdit.inheritedValue(code, tree, view.root, view.callee, method, 0);
       if (without !== UNKNOWN && JSON.stringify(without) === JSON.stringify(value)) {
         chain.remove(method);
       } else {
@@ -541,8 +649,8 @@ export class DrawingEdit extends StatementAnalysis {
       if (set.rotate !== null && (typeof set.rotate !== 'number' || !Number.isFinite(set.rotate))) {
         return fail('rotate is a number of degrees');
       }
-      if (projected && set.rotate !== null) {
-        return fail('a projected view cannot be turned — turn its parent');
+      if (derived && set.rotate !== null) {
+        return fail(`${kind} cannot be turned — turn its parent`);
       }
       if (set.rotate === null || set.rotate % 360 === 0) {
         chain.remove('rotate');
@@ -554,8 +662,8 @@ export class DrawingEdit extends StatementAnalysis {
       if (set.configuration !== null && (typeof set.configuration !== 'string' || set.configuration.trim() === '')) {
         return fail('configuration is the name of a row of the part\'s configurations()');
       }
-      if (projected && set.configuration !== null) {
-        return fail('a projected view draws what its parent draws — set the configuration on the parent');
+      if (derived && set.configuration !== null) {
+        return fail(`${kind} draws what its parent draws — set the configuration on the parent`);
       }
       if (set.configuration === null || set.configuration === 'Default') {
         chain.remove('configuration');
@@ -566,6 +674,9 @@ export class DrawingEdit extends StatementAnalysis {
     if (set.orientation !== undefined) {
       if (projected) {
         return fail('a projected view shows the side its place names — set its side, or the orientation of its parent');
+      }
+      if (derived) {
+        return fail(`${kind} is seen as its parent is — set the orientation of its parent`);
       }
       if (!DrawingEdit.isOrientation(set.orientation)) {
         return fail("orientation is a view's name ('front', 'iso', 'xz') or { direction, up }");
@@ -578,7 +689,7 @@ export class DrawingEdit extends StatementAnalysis {
     }
     if (set.side !== undefined) {
       if (!projected) {
-        return fail('only a projected view has a side — a view() has an orientation');
+        return fail(`only a projected view has a side — ${view.callee}() has none`);
       }
       if (!DrawingEdit.isSide(set.side)) {
         return fail("side is 'above', 'below', 'left' or 'right'");
@@ -600,8 +711,212 @@ export class DrawingEdit extends StatementAnalysis {
         chain.remove('at');
       }
     }
+
+    // --- a section's and a detail's own ---------------------------------------
+    if (set.flip !== undefined) {
+      if (!section) {
+        return fail(`only a section view is flipped — ${view.callee}() looks one way`);
+      }
+      if (set.flip !== null && typeof set.flip !== 'boolean') {
+        return fail('flip is true or false');
+      }
+      const [written] = chain.links('flip');
+      const was = written !== undefined && (written.args.length === 0 || literalValueOf(written.args[0]) !== false);
+      if (set.flip === true) {
+        chain.set('flip', '');
+      } else {
+        chain.remove('flip');
+      }
+      // A section lined up with its parent sits on the side its arrows say:
+      // turned round it goes to the other side, and the place it had on this
+      // one goes, or it would stay behind its own arrows. A freed one keeps its place.
+      const [aligned] = chain.links('aligned');
+      const freed = aligned !== undefined && aligned.args.length > 0 && literalValueOf(aligned.args[0]) !== true;
+      if ((set.flip === true) !== was && !freed) {
+        chain.remove('at');
+      }
+    }
+    if (set.label !== undefined) {
+      if (!section && !detail) {
+        return fail(`only a section view and a detail view have a letter — ${view.callee}() has a name`);
+      }
+      if (set.label === null || set.label === '') {
+        chain.remove('label');
+      } else if (typeof set.label !== 'string' || set.label.trim() === '' || /[\r\n]/.test(set.label)) {
+        return fail("a label is the view's letter, e.g. 'A'");
+      } else {
+        chain.set('label', renderString(set.label.trim()));
+      }
+    }
+    if (set.hatch !== undefined) {
+      if (!section) {
+        return fail(`only a section view sets its hatch — ${detail ? 'a detail of a section is hatched as the section is' : `${view.callee}() cuts nothing`}`);
+      }
+      if (set.hatch === null || set.hatch === true) {
+        chain.remove('hatch');
+      } else if (set.hatch === false) {
+        chain.set('hatch', 'false');
+      } else {
+        const text = DrawingEdit.hatchText(set.hatch);
+        if (text === null) {
+          return fail('a hatch is { angle, spacing } — degrees and a positive number of millimetres — or false for none');
+        }
+        if (text === '') {
+          chain.remove('hatch');
+        } else {
+          chain.set('hatch', text);
+        }
+      }
+    }
+    let points: number | null = null;
+    if (set.through !== undefined) {
+      if (!section) {
+        return fail(`only a section view has a cutting line — ${view.callee}() cuts nothing`);
+      }
+      if (!Array.isArray(set.through) || set.through.length < 1 || !set.through.every((point) => point === null || DrawingEdit.isViewPoint(point))) {
+        return fail("a cutting line is one point or more, each { at: [x, y] } in the parent's plane or { reference }");
+      }
+      const [written] = chain.links('through');
+      const texts: string[] = [];
+      for (const [index, point] of set.through.entries()) {
+        if (point === null) {
+          const kept = written?.args[index];
+          if (!kept) {
+            return fail(`the section has no point ${index + 1} to keep — give every point of the line`);
+          }
+          texts.push(kept.text);
+          continue;
+        }
+        const text = DrawingEdit.viewPointText(view.root, point);
+        if ('error' in text) {
+          return fail(text.error);
+        }
+        if ('reference' in point) {
+          references.push(point.reference);
+        }
+        texts.push(text.text);
+      }
+      replaced += written ? code.slice(written.argsStart, written.argsEnd) : '';
+      chain.set('through', texts.join(', '));
+      points = texts.length;
+      if (points > 1 && !chain.has('stepped')) {
+        // Two points say which way the line runs: the engine refuses a direction beside them.
+        // (A stepped line passes through its points and keeps the direction it steps along.)
+        chain.remove('vertical').remove('horizontal');
+      }
+    }
+    if (set.direction !== undefined) {
+      if (!section) {
+        return fail(`only a section view's cutting line is upright or level — ${view.callee}() has none`);
+      }
+      if (set.direction !== null && !DIRECTIONS.includes(set.direction)) {
+        return fail("direction is 'vertical' or 'horizontal'");
+      }
+      const through = points ?? chain.links('through')[0]?.args.length ?? 0;
+      if (set.direction !== null && through > 1 && !chain.has('stepped')) {
+        return fail('the cutting line is given by two points, which say which way it runs — a direction is for a line through one point');
+      }
+      for (const method of DIRECTIONS) {
+        if (method !== set.direction) {
+          chain.remove(method);
+        }
+      }
+      if (set.direction !== null) {
+        chain.set(set.direction, '');
+      }
+    }
+    if (set.center !== undefined || set.radius !== undefined) {
+      if (!detail) {
+        return fail(`only a detail view has a circle — ${view.callee}() shows all of its model`);
+      }
+      if (set.radius !== undefined && (typeof set.radius !== 'number' || !Number.isFinite(set.radius) || set.radius <= 0)) {
+        return fail("a detail's radius is a positive number");
+      }
+      if (set.center !== undefined && !DrawingEdit.isViewPoint(set.center)) {
+        return fail("a detail's centre is { at: [x, y] } in the parent's plane or { reference }");
+      }
+      let centre: string | null = null;
+      if (set.center !== undefined) {
+        const text = DrawingEdit.viewPointText(view.root, set.center);
+        if ('error' in text) {
+          return fail(text.error);
+        }
+        if ('reference' in set.center) {
+          references.push(set.center.reference);
+        }
+        centre = text.text;
+      }
+      const [circle] = chain.links('circle');
+      const [writtenCentre, writtenRadius] = circle?.args ?? [];
+      const centreText = centre ?? writtenCentre?.text;
+      const radiusText = set.radius !== undefined ? DrawingEdit.number(set.radius, MODEL_DECIMALS) : writtenRadius?.text;
+      if (centreText === undefined || radiusText === undefined) {
+        return fail('the detail names no circle yet — give both its centre and its radius');
+      }
+      replaced += centre !== null && writtenCentre ? writtenCentre.text : '';
+      chain.set('circle', `${centreText}, ${radiusText}`);
+    }
+
     const edits = chain.collected().filter((edit) => code.slice(edit.start, edit.end) !== edit.text);
-    return { newCode: applySpliceEdits(code, edits), line: view.call.startPosition.row + 1 };
+    let out = applySpliceEdits(code, edits);
+    const line = view.call.startPosition.row + 1;
+    if (references.length === 0 && replaced === '') {
+      return { newCode: out, line };
+    }
+    // A reference may call a filter the file does not import yet: the import goes above, and the statement down with it.
+    const before = splitLines(out).length;
+    out = (await AnnotationEdit.withFilters(out, references)).code;
+    // And a filter only the reference that went called is no longer imported.
+    const parser = await getJavaScriptParser();
+    for (const [local, binding] of namedImportBindings(tree)) {
+      if (binding.source === FILTERS_MODULE && new RegExp(`\\b${local}\\(`).test(replaced) && countIdentifierUses(parser.parse(out), local) === 0) {
+        out = await removeSymbolImport(out, binding.imported, binding.source);
+      }
+    }
+    return { newCode: out, line: line + (splitLines(out).length - before) };
+  }
+
+  static isViewPoint(value: unknown): value is ViewPointValue {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return false;
+    }
+    const { at, reference } = value as { at?: unknown; reference?: unknown };
+    return at !== undefined ? DrawingEdit.isPoint(at) && reference === undefined : typeof reference === 'string' && reference.trim() !== '';
+  }
+
+  /** A point of a view as its statement writes it: `[x, y]`, or the reference off the parent view's variable. */
+  private static viewPointText(root: TSNode, point: ViewPointValue, parentVariable?: string): { text: string } | { error: string } {
+    if ('at' in point) {
+      return { text: `[${DrawingEdit.number(point.at[0], MODEL_DECIMALS)}, ${DrawingEdit.number(point.at[1], MODEL_DECIMALS)}]` };
+    }
+    const [parent] = parentVariable === undefined ? DrawingEdit.argsOf(root) : [];
+    const variable = parentVariable ?? (parent?.type === 'identifier' ? parent.text : null);
+    if (variable === null) {
+      return { error: 'a reference is written off the variable of the parent view, and this view names its parent in place — bind the parent to a variable in the code' };
+    }
+    return { text: `${variable}.${point.reference.trim()}` };
+  }
+
+  /** The argument of `.hatch()` for the keys given; `''` for none of them, null for a value that is no hatch. */
+  private static hatchText(hatch: unknown): string | null {
+    if (!hatch || typeof hatch !== 'object' || Array.isArray(hatch)) {
+      return null;
+    }
+    const { angle, spacing } = hatch as { angle?: unknown; spacing?: unknown };
+    const pairs: string[] = [];
+    if (angle !== undefined) {
+      if (typeof angle !== 'number' || !Number.isFinite(angle)) {
+        return null;
+      }
+      pairs.push(`angle: ${DrawingEdit.number(angle, 3)}`);
+    }
+    if (spacing !== undefined) {
+      if (typeof spacing !== 'number' || !Number.isFinite(spacing) || spacing <= 0) {
+        return null;
+      }
+      pairs.push(`spacing: ${DrawingEdit.number(spacing, 3)}`);
+    }
+    return pairs.length > 0 ? `{ ${pairs.join(', ')} }` : '';
   }
 
   /** The edit that makes `text` the second argument of `call`; null for a call without a first. */
@@ -616,14 +931,35 @@ export class DrawingEdit extends StatementAnalysis {
   }
 
   /**
-   * What a projected view has for `method` without setting it: its parent's
-   * own value, else the parent's parent's, down to the defaults of the
-   * `view()` at the head. {@link UNKNOWN} when the file's text does not
-   * settle it.
+   * What the view whose root call is `root` has for `method` without
+   * setting it: a `view()`'s default; for a view made of another its
+   * parent's own value, else the parent's parent's, down to the `view()` at
+   * the head — but a section draws no hidden lines whatever its parent
+   * does, and a detail is drawn at twice its parent's scale.
+   * {@link UNKNOWN} when the file's text does not settle it, and for a kind
+   * of view this file does not know.
    */
-  private static parentValue(code: string, tree: TSTree, root: TSNode, method: Inherited): unknown {
+  private static inheritedValue(code: string, tree: TSTree, root: TSNode, callee: string | null, method: Inherited, depth: number): unknown {
+    if (callee === 'view') {
+      return VIEW_DEFAULTS[method];
+    }
+    if (callee === null || !(callee in VIEW_ROW_KINDS) || depth > 32) {
+      return UNKNOWN;
+    }
+    if (callee === 'sectionView' && method === 'hiddenLines') {
+      return false;
+    }
     const parent = DrawingEdit.parentCall(tree, root);
-    return parent ? DrawingEdit.valueOf(code, tree, parent, method, 0) : UNKNOWN;
+    const value = parent ? DrawingEdit.valueOf(code, tree, parent, method, depth + 1) : UNKNOWN;
+    if (callee === 'detailView' && method === 'scale') {
+      if (!Array.isArray(value)) {
+        return UNKNOWN;
+      }
+      // As the engine reads it shortest: 2:1 of a parent at 1:1, 1:1 of one at 1:2.
+      const ratio = (DETAIL_ENLARGEMENT * value[0]) / value[1];
+      return ratio >= 1 ? [ratio, 1] : [1, 1 / ratio];
+    }
+    return value;
   }
 
   private static valueOf(code: string, tree: TSTree, call: TSNode, method: Inherited, depth: number): unknown {
@@ -631,15 +967,7 @@ export class DrawingEdit extends StatementAnalysis {
     if (own) {
       return DrawingEdit.literalOf(method, own.args);
     }
-    const callee = chainRootCallee(call);
-    if (callee === 'view') {
-      return VIEW_DEFAULTS[method];
-    }
-    if (callee !== 'projectedView' || depth > 32) {
-      return UNKNOWN;
-    }
-    const parent = DrawingEdit.parentCall(tree, chainBaseCall(call));
-    return parent ? DrawingEdit.valueOf(code, tree, parent, method, depth + 1) : UNKNOWN;
+    return DrawingEdit.inheritedValue(code, tree, chainBaseCall(call), chainRootCallee(call), method, depth);
   }
 
   private static literalOf(method: Inherited, args: TSNode[]): unknown {
@@ -653,7 +981,7 @@ export class DrawingEdit extends StatementAnalysis {
     return typeof values[0] === 'string' ? values[0] : UNKNOWN;
   }
 
-  /** The whole chain of the view a `projectedView(parent, …)` call names: the call itself when written in place, else the last declaration of the variable before it. */
+  /** The whole chain of the view a `projectedView(parent, …)`, `sectionView(parent)` or `detailView(parent)` call names: the call itself when written in place, else the last declaration of the variable before it. */
   private static parentCall(tree: TSTree, root: TSNode): TSNode | null {
     const [parent] = DrawingEdit.argsOf(root);
     if (!parent) {
@@ -845,11 +1173,150 @@ export class DrawingEdit extends StatementAnalysis {
         return word;
       }
     }
+    return DrawingEdit.freeVariable(used, VIEW_WORDS[view.callee]?.variable ?? 'view');
+  }
+
+  /** `<word>1`, `<word>2`, … — the first no identifier of `used` is. */
+  private static freeVariable(used: ReadonlySet<string>, word: string): string {
     for (let n = 1; ; n++) {
-      if (!used.has(`view${n}`)) {
-        return `view${n}`;
+      if (!used.has(`${word}${n}`)) {
+        return `${word}${n}`;
       }
     }
+  }
+
+  /**
+   * The statement a new view made of `parent` is written after: the last
+   * statement of the parent's sheet that hangs off it — a view projected
+   * from it, a section or a detail of it, what is written about any of
+   * them — or the parent itself. The views of a drawing are lettered in the
+   * order they are written, so a new one goes last among its own.
+   */
+  private static lastDependentOf(parent: TSNode, variable: string): TSNode {
+    const siblings = (parent.parent?.namedChildren ?? []).filter((node) => node.type !== 'comment');
+    const from = siblings.findIndex((node) => node.startIndex === parent.startIndex);
+    const family = new Set([variable, ...DrawingEdit.declaredNames(parent)]);
+    let last = parent;
+    for (const sibling of from < 0 ? [] : siblings.slice(from + 1)) {
+      if (DrawingEdit.statementCallee(sibling) === 'sheet') {
+        break;
+      }
+      let reads = false;
+      for (const node of walkTree(sibling)) {
+        if (node.type === 'identifier' && family.has(node.text) && isReferenceUse(node)) {
+          reads = true;
+          break;
+        }
+      }
+      if (!reads) {
+        continue;
+      }
+      for (const name of DrawingEdit.declaredNames(sibling)) {
+        family.add(name);
+      }
+      last = sibling;
+    }
+    return last;
+  }
+
+  /**
+   * A section or a detail of the view at `parentLine`:
+   * `const section1 = sectionView(front).through([20, 0]).vertical().name('Section view 1');`.
+   * Bound to a variable from the start: what is written about it next — a
+   * dimension, a detail of the section — names it.
+   */
+  private static async insertDerivedView(
+    code: string,
+    tree: TSTree,
+    lines: string[],
+    spec: Extract<DrawingEditSpec, { op: 'insert-section-view' | 'insert-detail-view' }>,
+  ): Promise<DrawingEditResult> {
+    const fail = (error: string): DrawingEditResult => ({ newCode: code, error });
+    const callee = spec.op === 'insert-section-view' ? 'sectionView' : 'detailView';
+    const given: ViewPointValue[] = spec.op === 'insert-section-view' ? spec.through : [spec.center];
+    if (!Array.isArray(given) || given.length < 1 || !given.every((point) => DrawingEdit.isViewPoint(point))) {
+      return fail(spec.op === 'insert-section-view'
+        ? "a cutting line is one point or more, each { at: [x, y] } in the parent's plane or { reference }"
+        : "a detail's centre is { at: [x, y] } in the parent's plane or { reference }");
+    }
+    if (spec.at !== undefined && !DrawingEdit.isPoint(spec.at)) {
+      return fail('a view is placed by two finite numbers of millimetres');
+    }
+    if (spec.label !== undefined && (typeof spec.label !== 'string' || spec.label.trim() === '' || /[\r\n]/.test(spec.label))) {
+      return fail("a label is the view's letter, e.g. 'A'");
+    }
+    if (spec.op === 'insert-section-view') {
+      if (spec.direction !== undefined && !DIRECTIONS.includes(spec.direction)) {
+        return fail("direction is 'vertical' or 'horizontal'");
+      }
+      if (spec.direction !== undefined && given.length > 1) {
+        return fail('two points say which way the cutting line runs — a direction is for a line through one point');
+      }
+    } else {
+      if (typeof spec.radius !== 'number' || !Number.isFinite(spec.radius) || spec.radius <= 0) {
+        return fail("a detail's radius is a positive number");
+      }
+      if (spec.scale !== undefined && !DrawingEdit.isScale(spec.scale)) {
+        return fail('a scale is two positive numbers — [2, 1] is 2:1');
+      }
+    }
+    const parent = DrawingEdit.locateView(tree, lines, spec.parentLine);
+    if ('error' in parent) {
+      return fail(parent.error);
+    }
+    const bound = resolveStatement(parent.call);
+    if ('error' in bound) {
+      return fail(bound.error.replace('the producing call', 'the parent view'));
+    }
+    const edits: SpliceEdit[] = [];
+    const used = new Set(collectIdentifiers(tree));
+    let parentVariable = bound.varName;
+    if (parentVariable === null) {
+      parentVariable = DrawingEdit.variableFor(tree, parent);
+      used.add(parentVariable);
+      edits.push({ start: bound.statement.startIndex, end: bound.statement.startIndex, text: `const ${parentVariable} = ` });
+    }
+    const words = VIEW_WORDS[callee];
+    const variable = DrawingEdit.freeVariable(used, words.variable);
+    const references = given.flatMap((point) => ('reference' in point ? [point.reference] : []));
+    // The filters a reference calls, spelled as the file binds them.
+    const spelled = [...(await AnnotationEdit.withFilters(code, references)).texts];
+    const points: string[] = [];
+    for (const point of given) {
+      const written = DrawingEdit.viewPointText(parent.root, 'reference' in point ? { reference: spelled.shift()! } : point, parentVariable);
+      if ('error' in written) {
+        return fail(written.error);
+      }
+      points.push(written.text);
+    }
+    const name = spec.name?.trim() ? spec.name : DrawingEdit.nameFor(tree, words.display, callee);
+    const local = await importLocalName(code, callee, DRAWING_MODULE);
+    let chain: string;
+    if (spec.op === 'insert-section-view') {
+      chain = `.through(${points.join(', ')})`
+        // A line through one point is upright unless told: said, so the statement reads whole.
+        + (given.length === 1 ? `.${spec.direction ?? 'vertical'}()` : '')
+        + (spec.flip === true ? '.flip()' : '');
+    } else {
+      chain = `.circle(${points[0]}, ${DrawingEdit.number(spec.radius, MODEL_DECIMALS)})`
+        + (spec.scale ? `.scale(${DrawingEdit.scaleArgs(spec.scale)})` : '');
+    }
+    const text = `const ${variable} = ${local}(${parentVariable})${chain}`
+      + (spec.label !== undefined ? `.label(${renderString(spec.label.trim())})` : '')
+      + DrawingEdit.nameChain(name)
+      + (spec.op === 'insert-section-view' && spec.aligned === false ? '.aligned(false)' : '')
+      + (spec.at ? `.at(${DrawingEdit.point(spec.at)})` : '')
+      + ';';
+    const own = DrawingEdit.blockStatementOf(parent.statement);
+    const anchor = DrawingEdit.lastDependentOf(own, parentVariable);
+    const end = DrawingEdit.lineEnd(code, anchor);
+    edits.push({ start: end, end, text: `${DrawingEdit.lineBreakOf(code)}${indentOf(lines, own.startPosition.row)}${text}` });
+    let out = applySpliceEdits(code, edits);
+    const line = anchor.endPosition.row + 2;
+    const before = splitLines(out).length;
+    out = (await AnnotationEdit.withFilters(out, references)).code;
+    out = await ensureSymbolImport(out, callee, DRAWING_MODULE, local);
+    return { newCode: out, line: line + (splitLines(out).length - before) };
   }
 
   // ---------------------------------------------------------------------------
@@ -883,17 +1350,25 @@ export class DrawingEdit extends StatementAnalysis {
     };
   }
 
+  /** Whether a row of `kind` is a view: what has a place on a sheet, and annotations of its own. */
+  static isViewKind(kind: DrawingRowStatementKind | null): boolean {
+    return kind === 'view' || kind === 'projected-view' || kind === 'section-view' || kind === 'detail-view';
+  }
+
   /**
    * What a statement whose first call is `callee(…)` is a row of: a view, a
    * sheet, or an annotation — a statement `fluidcad/drawing` gives that is
    * none of those, whichever it is. Null for anything else.
    */
   static rowKindOf(tree: TSTree, callee: string | null): DrawingRowStatementKind | null {
-    if (callee === 'view' || callee === 'sheet') {
-      return callee;
+    if (callee === 'sheet') {
+      return 'sheet';
     }
-    if (callee === 'projectedView') {
-      return 'projected-view';
+    if (callee !== null && callee in VIEW_ROW_KINDS) {
+      return VIEW_ROW_KINDS[callee];
+    }
+    if (DrawingEdit.isViewCallee(tree, callee)) {
+      return 'view';
     }
     const binding = callee === null ? undefined : namedImportBindings(tree).get(callee);
     return binding?.source === DRAWING_MODULE && !DRAWING_STATEMENTS.includes(binding.imported) ? 'annotation' : null;
@@ -989,7 +1464,8 @@ export class DrawingEdit extends StatementAnalysis {
    * else they alone named (a filter of a dimension's reference), and with
    * an annotation's own statement once the last one written with it is
    * gone (`dimension`). The statements a drawing is made of — `drawing`,
-   * `sheet`, `view`, `projectedView` — stay imported, used or not.
+   * `sheet`, `view`, `projectedView`, `sectionView`, `detailView` — stay
+   * imported, used or not.
    */
   private static async withoutUnusedParts(code: string, tree: TSTree, removed: TSNode[]): Promise<string> {
     const bindings = namedImportBindings(tree);

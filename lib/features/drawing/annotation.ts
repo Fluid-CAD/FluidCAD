@@ -196,7 +196,7 @@ export abstract class AnnotationObject extends SceneObject {
       if (entity.kind === 'fill') {
         return entity.outline.some(outside);
       }
-      return entity.curve.kind === 'line' && (outside(entity.curve.a) || outside(entity.curve.b));
+      return entity.kind === 'curve' && entity.curve.kind === 'line' && (outside(entity.curve.a) || outside(entity.curve.b));
     });
     return reaches ? [`The ${what} reaches beyond the edge of its sheet.`] : [];
   }

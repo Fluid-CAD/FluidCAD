@@ -287,6 +287,8 @@ export const SERVER_INSTRUCTIONS = [
   '`drawing`, `sheet`, `view` and `projectedView` from "fluidcad/drawing"',
   'and the part it draws from the part\'s own file, and exports',
   '`drawing("Name", () => { sheet("A3"); const front = view(part, "front").at(120, 170); projectedView(front, "right"); })`.',
+  '`sectionView(front).through([0, 0]).vertical()` cuts a view and',
+  '`detailView(front).circle([30, 12], 8).at(220, 60)` enlarges a part of one.',
   'It is dimensioned with `dimension`, `diameter`, `radius`, `angle`,',
   '`centerline`, `centerMark` and `note` from the same module, which measure',
   'the part through references such as `front.feature("Body").sideFaces()`:',

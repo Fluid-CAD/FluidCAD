@@ -242,6 +242,8 @@ export { Drawing } from './features/drawing/drawing-definition.js';
 export type { DrawingRender, DrawingRenderOptions, DrawingRow, DrawingSheetInfo } from './rendering/drawing-scene.js';
 export type { DimensionKind, DimensionOrientation, DimensionProperties } from './features/drawing/dimension.js';
 export type { CenterlineProperties } from './features/drawing/centerline.js';
+export type { SectionViewProperties } from './features/drawing/section-view.js';
+export type { DetailViewProperties } from './features/drawing/detail-view.js';
 export type { NoteProperties } from './features/drawing/note.js';
 export { AnnotationGhosts } from './features/drawing/annotation-ghosts.js';
 export { DrawingPicks } from './features/drawing/drawing-picks.js';

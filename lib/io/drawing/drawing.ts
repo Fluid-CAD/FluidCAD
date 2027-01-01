@@ -204,6 +204,16 @@ export class DrawingLayers {
 
 export type DrawingBounds = { min: Vec2; max: Vec2 };
 
+/**
+ * A closed area of a drawing, in the drawing's own coordinates: its outer
+ * border and the border of each hole in it, each a loop of curves in the
+ * order they follow one another round it (a lone circle is a loop of its
+ * own). A section view's cut faces are these: what a hatch fills.
+ * `body` is the place of the body that was cut in the view's list, as a
+ * source's.
+ */
+export type DrawingRegion = { outer: Curve2D[]; holes: Curve2D[][]; body?: number };
+
 export interface Drawing2D {
   /** The unit the numbers are in — the document's. */
   unit: LengthUnit;
@@ -224,6 +234,11 @@ export interface Drawing2D {
    * order leaves out comes after it (see `DrawingLayers.order`).
    */
   layerOrder?: DrawingLayer[];
+  /**
+   * The areas the view fills beside its curves: the faces a section view's
+   * cut left, seen from the front. Absent on any other drawing.
+   */
+  regions?: DrawingRegion[];
 }
 
 /**

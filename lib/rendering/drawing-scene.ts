@@ -10,6 +10,12 @@ import { SheetObject } from "../features/drawing/sheet.js";
 import type { SheetOrientation, SheetProjection, SheetStandard } from "../features/drawing/sheet.js";
 import { DrawingViewObject } from "../features/drawing/view.js";
 import type { ViewProperties } from "../features/drawing/view.js";
+import { SectionViewObject } from "../features/drawing/section-view.js";
+import type { SectionViewProperties } from "../features/drawing/section-view.js";
+import { DetailViewObject } from "../features/drawing/detail-view.js";
+import type { DetailViewProperties } from "../features/drawing/detail-view.js";
+import { ViewLabels } from "../features/drawing/view-labels.js";
+import type { ViewLetters } from "../features/drawing/view-labels.js";
 import { AnnotationObject } from "../features/drawing/annotation.js";
 import { DimensionBase } from "../features/drawing/dimension-base.js";
 import type { DimensionProperties } from "../features/drawing/dimension-base.js";
@@ -32,7 +38,8 @@ export type DrawingSheetInfo = {
 };
 
 /**
- * One row of a drawing: a sheet, a view on it, or an annotation — a
+ * One row of a drawing: a sheet, a view on it — a `view()`, a projected
+ * view, a section or a detail of another view — or an annotation — a
  * dimension of a view (linear, diameter, radius or angle: `dimension.kind`
  * says which), a centerline, a center mark, a note.
  * `id` is the row's id in the render's `result` (its
@@ -43,7 +50,7 @@ export type DrawingSheetInfo = {
  */
 export type DrawingRow = {
   id: string;
-  kind: 'sheet' | 'view' | 'projected-view' | 'dimension' | 'centerline' | 'center-mark' | 'note';
+  kind: 'sheet' | 'view' | 'projected-view' | 'section-view' | 'detail-view' | 'dimension' | 'centerline' | 'center-mark' | 'note';
   /** The name the timeline lists the row under: its `.name()`, else "Sheet 1", "View 2", "Dimension 3", "Diameter 1", "Note 2". */
   name: string;
   /** The sheet's row for a view or an annotation; null for a sheet. */
@@ -77,6 +84,21 @@ export type DrawingRow = {
    * not.
    */
   properties?: ViewProperties;
+  /**
+   * A section view's row, beside its `properties`: the view it cuts, its
+   * letter, the cutting line as the statement gives it (each point two
+   * numbers or a reference) and as it is drawn — in the parent's plane and
+   * on the paper —, the direction it is seen in, whether it is flipped,
+   * and its hatch. On every section's row, built or not.
+   */
+  section?: SectionViewProperties;
+  /**
+   * A detail view's row, beside its `properties`: the view it enlarges a
+   * part of, its letter, and the circle as the statement gives it and as
+   * it came out — in the parent's plane, on the parent and round the
+   * detail. On every detail's row, built or not.
+   */
+  detail?: DetailViewProperties;
   /**
    * A dimension's row: what kind it is, the view it measures, its
    * orientation and label placement with the frame that is read in, its
@@ -150,7 +172,7 @@ type TrackedDrawing = { readonly drawingName: string; wasRun(): boolean };
  * compare pairs the templates with the render before without a sheet or a
  * view in between ({@link topLevelAnchor}).
  */
-export class DrawingScene extends Scene {
+export class DrawingScene extends Scene implements ViewLetters {
   private drawingName: string | null = null;
   private bodyRunning = false;
   private readonly sheets: SheetObject[] = [];
@@ -221,10 +243,23 @@ export class DrawingScene extends Scene {
     this.sheets.push(sheet);
   }
 
-  /** A `view()` or `projectedView()` statement: a row under the current sheet. */
+  /** A `view()`, `projectedView()`, `sectionView()` or `detailView()` statement: a row under the current sheet. */
   addView(view: DrawingViewObject): void {
     this.addSceneObject(view);
     this.views.push(view);
+  }
+
+  /**
+   * The letter a section or a detail view is named with: its own
+   * `.label()`, else the next one of the drawing's sequence — sections and
+   * details together, in the order written, over all its sheets — that no
+   * view states itself (`ViewLabels.assign`).
+   */
+  letterOf(view: DrawingViewObject): string {
+    const lettered = this.views.filter((candidate): candidate is SectionViewObject | DetailViewObject =>
+      candidate instanceof SectionViewObject || candidate instanceof DetailViewObject);
+    const letters = ViewLabels.assign(lettered.map((candidate) => candidate.getOwnLabel()));
+    return letters[lettered.indexOf(view as SectionViewObject)] ?? '';
   }
 
   /**
@@ -312,7 +347,7 @@ export class DrawingScene extends Scene {
       return "a built part";
     }
     if (value instanceof DrawingViewObject) {
-      return "a view (use projectedView(parent, side) for a view of a view)";
+      return "a view (use projectedView(parent, side), sectionView(parent) or detailView(parent) for a view of a view)";
     }
     return value === null ? "null" : Array.isArray(value) ? "an array" : `${/^[aeiou]/.test(typeof value) ? 'an' : 'a'} ${typeof value}`;
   }
@@ -421,11 +456,13 @@ export class DrawingScene extends Scene {
             ...(mass !== undefined ? { mass } : {}),
           });
         }
-        const kind = view.getParentView() ? 'projected-view' : 'view';
+        const kind = view.getType() as 'view' | 'projected-view' | 'section-view' | 'detail-view';
         const row: DrawingRow = {
           ...this.rowBase(view, kind, this.rowName(view, view.getDisplayType()), index),
           view: null,
           properties: view.getProperties(),
+          ...(view instanceof SectionViewObject ? { section: view.getSectionProperties() } : {}),
+          ...(view instanceof DetailViewObject ? { detail: view.getDetailProperties() } : {}),
         };
         const placed = row.status === 'ok' ? view.getPlaced() : null;
         if (placed) {
@@ -457,7 +494,11 @@ export class DrawingScene extends Scene {
         style: sheetObject.getStyle(),
         parts: [...parts.values()],
       });
-      // After the border and the title block, so a page draws them over both: each view's own centerlines, then what is written about the views.
+      // After the border and the title block, so a page draws them over both: each view's hatch, cutting line, circles and
+      // labels, its own centerlines, then what is written about the views.
+      for (const view of shown) {
+        sheet.entities!.push(...view.getFurniture());
+      }
       for (const view of shown) {
         sheet.entities!.push(...view.getCenterlines());
       }

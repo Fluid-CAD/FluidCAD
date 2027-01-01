@@ -29,7 +29,11 @@ import { drawingSceneFor } from "./scope.js";
  * `height`) and `dimension` (`textHeight`, `arrowLength`, `arrowWidth`,
  * `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`,
  * `text`, `decimalSeparator`, `centerlineOvershoot`, `centerMarkSize`,
- * `leaderLanding`), lengths in millimetres of paper. The standards' values
+ * `leaderLanding`) and `section` — how section and detail views are named
+ * and a cut is hatched (`cuttingLine`, `cuttingWidth`, `endLength`,
+ * `overshoot`, `arrows`, `arrowShaft`, `arrowLength`, `arrowWidth`,
+ * `letterHeight`, `labelGap`, `hatchAngle`, `hatchSpacing`) —, lengths in
+ * millimetres of paper. The standards' values
  * are placeholders, not checked against the standards' texts: no sheet is
  * claimed to conform to one.
  *

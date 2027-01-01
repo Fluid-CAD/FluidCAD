@@ -571,7 +571,7 @@ describe("how a value is stated — precision, prefix, suffix, and the sheet's s
     for (const [style, message] of [
       ["{ dimension: { textHeight: -1 } }", /sheet\(\): a sheet's dimension textHeight must be a positive number of millimetres, got -1/],
       ["{ dimension: { arrows: 3 } }", /sheet\(\): a style's dimension has textHeight, .* — not "arrows"/],
-      ["{ colour: 'red' }", /sheet\(\): a style has widths, text, dimension — not "colour"/],
+      ["{ colour: 'red' }", /sheet\(\): a style has widths, text, dimension, section — not "colour"/],
       ["{ dimension: { decimalSeparator: ';' } }", /decimalSeparator is "\." or ",", got ";"/],
       ["'iso'", /sheet\(\): style is an object of the values to state/],
     ] as [string, RegExp][]) {
@@ -907,7 +907,7 @@ describe("a dangling annotation — every kind, and what it remembers", () => {
     session.project.edit(ENTRY, "view(block, 'front').at(95, 205)", "view(block, 'front').at(105, 210)");
     session.project.edit(ENTRY, "projectedView(front, 'below').at(0, 95)", "projectedView(front, 'below').at(0, 100)");
     const moved = await session.render();
-    const shift = (entity: SheetEntity): Vec2 => (entity.kind === "text" ? entity.at : entity.kind === "fill" ? entity.outline[0] : (entity.curve as { a?: Vec2; center?: Vec2 }).a ?? (entity.curve as { center: Vec2 }).center);
+    const shift = (entity: SheetEntity): Vec2 => (entity.kind === "text" ? entity.at : entity.kind === "fill" ? entity.outline[0] : entity.kind === "hatch" ? entity.origin : (entity.curve as { a?: Vec2; center?: Vec2 }).a ?? (entity.curve as { center: Vec2 }).center);
     for (const name of BROKEN) {
       const [now, then] = [named(moved, name).ghost!, named(after, name).ghost!];
       expect(now).toHaveLength(then.length);

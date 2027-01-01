@@ -67,6 +67,10 @@ export class AnnotationGhosts {
     if (entity.kind === 'fill') {
       return { ...entity, outline: entity.outline.map(point), source };
     }
+    if (entity.kind === 'hatch') {
+      // No annotation draws one; kept whole for the type's sake.
+      return { ...entity, source };
+    }
     return { ...entity, curve: AnnotationGhosts.movedCurve(entity.curve, point), source };
   }
 

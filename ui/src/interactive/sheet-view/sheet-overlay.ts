@@ -83,7 +83,8 @@ export class SheetOverlay {
           align: entity.align,
           valign: entity.valign === 'middle' ? 'middle' : 'baseline',
         });
-      } else {
+      } else if (entity.kind === 'curve') {
+        // A hatch is nothing an annotation draws: it has no shapes here.
         const { curve } = entity;
         if (curve.kind === 'line') {
           shapes.push({ kind: 'line', a: [curve.a.x, curve.a.y], b: [curve.b.x, curve.b.y] });

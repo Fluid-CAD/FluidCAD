@@ -74,6 +74,36 @@ export interface DimensionStyle {
 }
 
 /**
+ * How a sheet draws what names its section and detail views, and how it
+ * hatches a cut. Lengths are millimetres of paper.
+ */
+export interface SectionStyle {
+  /** The cutting line between its ends: its line type and which of the two widths it has. */
+  cuttingLine: SheetLineType;
+  cuttingWidth: WidthClass;
+  /** The wide unbroken stroke the cutting line starts and ends with; 0 for a line that is one width all along. */
+  endLength: number;
+  /** How far the cutting line runs past the outline of the view it cuts, when its statement gives no ends. */
+  overshoot: number;
+  /**
+   * Where the arrows that show the viewing direction are: `'toward'` — each
+   * points at its end of the cutting line, its shaft on the viewer's side;
+   * `'away'` — each starts at its end of the line and points off it.
+   */
+  arrows: 'toward' | 'away';
+  /** An arrow from its tip to its tail, and its head from tip to base and across the base. */
+  arrowShaft: number;
+  arrowLength: number;
+  arrowWidth: number;
+  /** The height of a capital of the letters at the cutting line and of the label under the view. */
+  letterHeight: number;
+  /** The blank between the view (or a detail's boundary) and the label under it, and between a detail's circle and its letter. */
+  labelGap: number;
+  /** The hatch of a cut face when its statement states none: degrees counter-clockwise, and millimetres between lines. */
+  hatchAngle: number;
+  hatchSpacing: number;
+}
+/**
  * The values of a sheet's style a drawing file may state itself:
  * `sheet('A3', { style: { dimension: { textHeight: 5 } } })`. What is left
  * out stays the standard's.
@@ -82,6 +112,7 @@ export type SheetStyleOverrides = {
   widths?: Partial<Record<WidthClass, number>>;
   text?: Partial<SheetStyle['text']>;
   dimension?: Partial<DimensionStyle>;
+  section?: Partial<SectionStyle>;
 };
 
 /** Everything a sheet is drawn with. Lengths are millimetres of paper. */
@@ -101,6 +132,8 @@ export interface SheetStyle {
   projection: ProjectionAngle;
   /** How dimensions are drawn. Without it, the standard's own (`SheetStyles.dimension`). */
   dimension?: DimensionStyle;
+  /** How section and detail views are named and a cut is hatched. Without it, the standard's own (`SheetStyles.section`). */
+  section?: SectionStyle;
 }
 
 /** How one kind of line is drawn: its width class and its line type. */
@@ -138,6 +171,7 @@ const STANDARDS: Record<DrawingStandard, {
   projection: ProjectionAngle;
   margins: SheetMargins;
   dimension: DimensionStyle;
+  section: SectionStyle;
 }> = {
   iso: {
     widths: { wide: 0.5, narrow: 0.25 },
@@ -166,6 +200,24 @@ const STANDARDS: Record<DrawingStandard, {
       centerMarkSize: 1.5,
       leaderLanding: 4,
     },
+    // As drawings made to ISO 128 are usually seen: a narrow chain line
+    // with a short wide stroke at each end, the arrows pointing at those
+    // ends, letters larger than a dimension's value — unverified, like the
+    // rest.
+    section: {
+      cuttingLine: 'chain',
+      cuttingWidth: 'narrow',
+      endLength: 6,
+      overshoot: 8,
+      arrows: 'toward',
+      arrowShaft: 9,
+      arrowLength: 4.5,
+      arrowWidth: 1.5,
+      letterHeight: 5,
+      labelGap: 5,
+      hatchAngle: 45,
+      hatchSpacing: 3,
+    },
   },
   asme: {
     widths: { wide: 0.6, narrow: 0.3 },
@@ -193,6 +245,23 @@ const STANDARDS: Record<DrawingStandard, {
       centerlineOvershoot: 3,
       centerMarkSize: 1.5,
       leaderLanding: 4,
+    },
+    // As drawings made to ASME Y14.3 are usually seen: a wide phantom line
+    // all along, turned square at each end into an arrow that points the
+    // way the section is seen — placeholders, like the rest.
+    section: {
+      cuttingLine: 'phantom',
+      cuttingWidth: 'wide',
+      endLength: 0,
+      overshoot: 8,
+      arrows: 'away',
+      arrowShaft: 10,
+      arrowLength: 5,
+      arrowWidth: 1.7,
+      letterHeight: 5,
+      labelGap: 5,
+      hatchAngle: 45,
+      hatchSpacing: 3,
     },
   },
 };
@@ -244,6 +313,10 @@ export class SheetStyles {
       dimension: { ...values.dimension },
     };
   }
+  /** How a style names section and detail views and hatches a cut: its own values, else those of its standard. A new object each time. */
+  static section(style: Pick<SheetStyle, 'standard' | 'section'>): SectionStyle {
+    return { ...(style.section ?? SheetStyles.values(style.standard).section) };
+  }
 
   /** How a style draws dimensions: its own values, else those of its standard. A new object each time. */
   static dimension(style: Pick<SheetStyle, 'standard' | 'dimension'>): DimensionStyle {
@@ -257,8 +330,15 @@ export class SheetStyles {
    */
   static withOverrides(style: SheetStyle, overrides: SheetStyleOverrides): SheetStyle {
     const given = overrides as Record<string, unknown>;
-    const groups = { widths: ['wide', 'narrow'], text: ['font', 'height'], dimension: Object.keys(SheetStyles.dimension(style)) };
-    const result: SheetStyle = { ...style, widths: { ...style.widths }, text: { ...style.text }, dimension: SheetStyles.dimension(style) };
+    const groups = { widths: ['wide', 'narrow'], text: ['font', 'height'], dimension: Object.keys(SheetStyles.dimension(style)), section: Object.keys(SheetStyles.section(style)) };
+    const result: SheetStyle = {
+      ...style,
+      widths: { ...style.widths },
+      text: { ...style.text },
+      dimension: SheetStyles.dimension(style),
+      // A style states its section values only once a file overrides one: without them they are its standard's.
+      ...(style.section || Object.hasOwn(given, 'section') ? { section: SheetStyles.section(style) } : {}),
+    };
     for (const [group, values] of Object.entries(given)) {
       if (!Object.hasOwn(groups, group)) {
         throw new Error(`a style has ${Object.keys(groups).join(', ')} — not ${JSON.stringify(group)}.`);
@@ -353,6 +433,27 @@ export class SheetStyles {
       }
       if (decimalSeparator !== '.' && decimalSeparator !== ',') {
         throw new Error(`A sheet's dimension decimalSeparator is "." or ",", got ${JSON.stringify(decimalSeparator)}`);
+      }
+    }
+    if (style.section) {
+      const { cuttingLine, cuttingWidth, arrows, hatchAngle, ...lengths } = style.section;
+      for (const [name, length] of Object.entries(lengths)) {
+        const positive = name !== 'endLength' && name !== 'overshoot' && name !== 'labelGap';
+        if (!Number.isFinite(length) || length < 0 || (positive && length === 0)) {
+          throw new Error(`A sheet's section ${name} must be ${positive ? 'a positive number' : 'zero or more'} of millimetres, got ${length}`);
+        }
+      }
+      if (!Number.isFinite(hatchAngle)) {
+        throw new Error(`A sheet's section hatchAngle must be a number of degrees, got ${hatchAngle}`);
+      }
+      if (!['continuous', 'dashed', 'chain', 'hidden', 'phantom'].includes(cuttingLine)) {
+        throw new Error(`A sheet's section cuttingLine is "chain", "phantom", "dashed" or "continuous", got ${JSON.stringify(cuttingLine)}`);
+      }
+      if (cuttingWidth !== 'wide' && cuttingWidth !== 'narrow') {
+        throw new Error(`A sheet's section cuttingWidth is "wide" or "narrow", got ${JSON.stringify(cuttingWidth)}`);
+      }
+      if (arrows !== 'toward' && arrows !== 'away') {
+        throw new Error(`A sheet's section arrows is "toward" or "away", got ${JSON.stringify(arrows)}`);
       }
     }
   }

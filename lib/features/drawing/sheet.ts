@@ -32,7 +32,10 @@ export type SheetOptions = {
    * `dimension` — `textHeight`, `arrowLength`, `arrowWidth`,
    * `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`,
    * `text` (`'aligned'` | `'horizontal'`), `decimalSeparator` (`'.'` |
-   * `','`), `centerlineOvershoot`, `centerMarkSize`, `leaderLanding`.
+   * `','`), `centerlineOvershoot`, `centerMarkSize`, `leaderLanding` — and
+   * `section`: `cuttingLine`, `cuttingWidth`, `endLength`, `overshoot`,
+   * `arrows` (`'toward'` | `'away'`), `arrowShaft`, `arrowLength`,
+   * `arrowWidth`, `letterHeight`, `labelGap`, `hatchAngle`, `hatchSpacing`.
    * Lengths are millimetres of paper.
    *
    *     sheet('A3', { standard: 'iso', style: { dimension: { textHeight: 5, decimalSeparator: '.' } } });

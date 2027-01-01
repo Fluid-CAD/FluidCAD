@@ -290,6 +290,19 @@ describe('DeclarationUsages — a drawing\'s references to a feature', () => {
     expect(result.newCode).toContain(`diameter(front.exposed('bore'));`);
   });
 
+  it('follows a section and a detail view to the model of the view they are made from', async () => {
+    const cut = SHEET
+      .replace(`view, projectedView,`, `view, projectedView, sectionView, detailView,`)
+      .replace(`  diameter(front.exposed('bore'));`, [
+        `  const a = sectionView(front).through(front.feature('Boss').sideFaces()).vertical();`,
+        `  const b = detailView(a).circle([0, 4], 6);`,
+        `  diameter(b.feature('Boss').sideFaces());`,
+        `  diameter(detailView(lid).circle([0, 0], 5).feature('Boss').sideFaces());`,
+      ].join('\n'));
+    // The reference in the section's own .through(), and the one on the detail of it; the cover's detail shows another model.
+    expect(referenceLines((await DeclarationUsages.of(cut, DRAWING, BOSS)).sites())).toEqual([11, 12, 13, 15, 16, 18]);
+  });
+
   it('matches the part by the name it is exported under, whatever the drawing calls it', async () => {
     const aliased = SHEET
       .replace(`import { plate } from`, `import { plate as base } from`)

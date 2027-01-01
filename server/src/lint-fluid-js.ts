@@ -102,7 +102,7 @@ const SDK_SYMBOLS = new Set<string>(['definePart', 'defineAssembly', 'Generator'
  * rule in a drawing file (it is refused there).
  */
 const DRAWING_SYMBOLS = new Set<string>([
-  'drawing', 'sheet', 'view', 'projectedView',
+  'drawing', 'sheet', 'view', 'projectedView', 'sectionView', 'detailView',
   'dimension', 'diameter', 'radius', 'angle', 'centerline', 'centerMark', 'note',
 ]);
 

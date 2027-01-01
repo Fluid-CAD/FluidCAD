@@ -143,6 +143,33 @@ describe('a drawing file rendered by the server', () => {
     expect(JSON.stringify(summary.drawing)).not.toContain('entities');
   });
 
+  it('lists a section and a detail view with what they are made from, and writes them on the page', async () => {
+    const data = await render(read('bracket.drawing.js')
+      .replace(`view, projectedView`, `view, projectedView, sectionView, detailView`)
+      .replace(`view(bracket, 'iso').at(330, 230).scale(1, 2).hiddenLines(false);`, [
+        `const cut = sectionView(front).through([40, 0]).vertical().at(330, 0);`,
+        `detailView(cut).circle([8, 4], 6).at(330, 90);`,
+      ].join('\n  ')));
+    const rows = data.drawing!.rows.filter((row: any) => row.kind === 'section-view' || row.kind === 'detail-view');
+    expect(rows.map((row: any) => [row.kind, row.status, row.message])).toEqual([['section-view', 'ok', undefined], ['detail-view', 'ok', undefined]]);
+    expect(rows[0].section).toMatchObject({ label: 'A', flip: false, through: [{ kind: 'point', at: [40, 0] }], sight: [-1, 0], hatch: { angle: 45, spacing: 3 } });
+    expect(rows[1].detail).toMatchObject({ label: 'B', parent: rows[0].id, radius: 6, circle: { model: { center: [8, 4], radius: 6 }, boundary: { center: [330, 90], radius: 12 } } });
+
+    const views = engine.getSceneSummary()!.drawing!.sheets[0].views;
+    const front = views[0];
+    expect(views.slice(-2)).toMatchObject([
+      { kind: 'section-view', status: 'ok', parent: front.id, label: 'A', sight: [-1, 0] },
+      { kind: 'detail-view', status: 'ok', parent: rows[0].id, label: 'B', circle: { center: [8, 4], radius: 6 } },
+    ]);
+    expect(views[views.length - 2].line!.map(([x]) => x)).toEqual([40, 40]);
+    // The page the render carries has the hatch and the letters.
+    const page = (data.drawing as any).pages?.[0];
+    if (page) {
+      expect(page.svg).toContain('data-sheet-layer="hatch"');
+      expect(page.svg).toContain('data-sheet-layer="section-lines"');
+    }
+  });
+
   it('builds no part the drawing exports on the side, and no leftover definition', async () => {
     const code = read('bracket.drawing.js').replace(
       `export const bracketDrawing`,

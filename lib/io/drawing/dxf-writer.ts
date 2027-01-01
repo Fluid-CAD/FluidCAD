@@ -5,6 +5,7 @@ import { Curves, DrawingLayers } from "./drawing.js";
 import { BSplineCurve2D } from "./bspline.js";
 import type { Sheet, SheetText } from "./sheet.js";
 import { Sheets } from "./sheet.js";
+import { Hatches } from "./hatch.js";
 import type { SheetLine, SheetLineType, SheetStyle } from "./sheet-style.js";
 import { SheetStyles } from "./sheet-style.js";
 import { SheetTexts } from "./sheet-text.js";
@@ -252,6 +253,9 @@ export class DxfWriter {
    *   `TEXT` with the sheet's other text. No
    *   `DIMENSION` entity and no dimension style: the file states what the
    *   page shows, and a program that opens it cannot re-measure it.
+   * - **A hatch is exploded** too: its lines as `LINE`s on the layer
+   *   `HATCH`, cut to the area (`Hatches.lines`). No `HATCH` entity: a
+   *   program that opens the file cannot change the pattern.
    * - **No block, no group, no source.** A view is not a block reference,
    *   and its entities are not gathered in a `GROUP` either: AutoCAD writes
    *   a group with a reactor on each of its entities, which is more than a
@@ -284,6 +288,13 @@ export class DxfWriter {
       if (entity.kind === 'fill') {
         // An arrowhead is its outline, closed: a dimension is written exploded, and a flat file has no fill worth the entity.
         page.curve(SheetPage.layerName(entity.layer), 7, { width: 'narrow', lineType: 'continuous' }, { kind: 'polyline', points: entity.outline, closed: true });
+        continue;
+      }
+      if (entity.kind === 'hatch') {
+        // A hatch is written exploded, like a dimension: the lines the page shows, on the hatch's layer.
+        for (const [a, b] of Hatches.lines(entity)) {
+          page.curve(SheetPage.layerName(entity.layer), 7, { width: 'narrow', lineType: 'continuous' }, { kind: 'line', a, b });
+        }
         continue;
       }
       DxfWriter.checkSpline(entity.curve);

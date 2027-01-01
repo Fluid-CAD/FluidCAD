@@ -322,10 +322,18 @@ export type SceneSummaryDrawing = {
     views: {
       id: string;
       name: string;
-      kind: 'view' | 'projected-view';
+      kind: 'view' | 'projected-view' | 'section-view' | 'detail-view';
       /** Paper millimetres from the sheet's bottom-left corner, where the view's model origin lands; absent for a view that did not build. */
       at?: { x: number; y: number };
       scale?: { paper: number; model: number };
+      /** A section or a detail view: the `id` of the view it is made from, and the letter it is named with. */
+      parent?: string;
+      label?: string;
+      /** A section view: the cutting line's ends in its parent's plane (model lengths from where the origin is seen), and the direction it is seen in; absent for one that did not build. */
+      line?: [number, number][];
+      sight?: [number, number];
+      /** A detail view: its circle in its parent's plane (model lengths); absent for one that did not build. */
+      circle?: { center: [number, number]; radius: number };
       status: 'ok' | 'error';
       message?: string;
       warnings: string[];
@@ -419,8 +427,12 @@ export class DrawingSummary {
       sheets[row.sheet]?.views.push({
         id: row.id,
         name: row.name,
-        kind: row.kind,
+        kind: row.kind as 'view' | 'projected-view' | 'section-view' | 'detail-view',
         ...(placed ? { at: { ...placed.at }, scale: { ...placed.scale } } : {}),
+        ...(row.section ? { parent: row.section.parent, label: row.section.label } : {}),
+        ...(row.section?.line && row.section.sight ? { line: row.section.line.model, sight: row.section.sight } : {}),
+        ...(row.detail ? { parent: row.detail.parent, label: row.detail.label } : {}),
+        ...(row.detail?.circle ? { circle: row.detail.circle.model } : {}),
         status: row.status,
         ...(row.message !== undefined ? { message: row.message } : {}),
         warnings: [...row.warnings],

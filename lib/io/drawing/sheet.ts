@@ -22,9 +22,11 @@ import type { SheetLineType, SheetStyle, TangentEdgeMode, WidthClass } from "./s
 // the view's row as `source`) and notes with their leaders
 // ({@link NOTE_LAYER}).
 //
-// What later phases add has its place here without moving what is here:
-// hatch as one more kind of `SheetEntity`, and the same kinds on a view in
-// its model coordinates.
+// A section view's hatch is one more kind of entity ({@link SheetHatch},
+// on {@link HATCH_LAYER}): the area and the pattern, which each writer
+// draws as lines (`Hatches.lines`). The cutting line of a section, the
+// circle of a detail and their letters and labels are curves, fills and
+// text on {@link SECTION_LAYER}, each with its view's row as `source`.
 
 /** A point or a direction of the model, as JSON keeps it. */
 export type Vec3 = [number, number, number];
@@ -163,8 +165,35 @@ export type SheetFill = {
   source?: string;
 };
 
+/** How an area is hatched: parallel lines at `angle` (degrees counter-clockwise from the paper's X axis), `spacing` millimetres of paper apart. */
+export type HatchPattern = { angle: number; spacing: number };
+
+/**
+ * A hatched area of the sheet — a face a section view's cut left — in paper
+ * millimetres: its outer border and its holes as loops of curves
+ * (`DrawingRegion`, on the paper), and the pattern it is filled with. The
+ * borders themselves are not drawn by it: they are curves of the view.
+ *
+ * `origin` is a point one of the pattern's lines runs through — the view's
+ * model origin on the paper — so the lines keep their place on the part
+ * when the view moves. `clip`, when present, is a circle the hatch stays
+ * inside: a detail view's boundary. A writer draws the lines
+ * (`Hatches.lines`): the same ones in every format.
+ */
+export type SheetHatch = {
+  kind: 'hatch';
+  layer: string;
+  outer: Curve2D[];
+  holes: Curve2D[][];
+  pattern: HatchPattern;
+  origin: Vec2;
+  clip?: { center: Vec2; radius: number };
+  /** As a curve's. */
+  source?: string;
+};
+
 /** What a sheet holds beside its views. */
-export type SheetEntity = SheetCurve | SheetText | SheetFill;
+export type SheetEntity = SheetCurve | SheetText | SheetFill | SheetHatch;
 
 /** The `source` of every entity of a built-in border. */
 export const BORDER_SOURCE = 'border';
@@ -176,6 +205,10 @@ export const DIMENSION_LAYER = 'dimensions';
 export const CENTERLINE_LAYER = 'centerlines';
 /** The layer a note's text and its leader are on. */
 export const NOTE_LAYER = 'notes';
+/** The layer of a section view's hatch. */
+export const HATCH_LAYER = 'hatch';
+/** The layer of what names a section or a detail: the cutting line with its arrows and letters, the detail's circles, the label under the view. */
+export const SECTION_LAYER = 'section-lines';
 
 /** One sheet: its paper and the views on it. Paper coordinates are millimetres, origin bottom-left, Y up. */
 export interface Sheet {
@@ -344,6 +377,13 @@ export class Sheets {
       if (entity.kind === 'fill') {
         if (entity.outline.length < 3 || entity.outline.some((corner) => !Number.isFinite(corner.x) || !Number.isFinite(corner.y))) {
           throw new Error('A filled shape of a sheet is three or more corners, each two numbers of millimetres');
+        }
+        continue;
+      }
+      if (entity.kind === 'hatch') {
+        const { angle, spacing } = entity.pattern;
+        if (!Number.isFinite(angle) || !Number.isFinite(spacing) || spacing <= 0) {
+          throw new Error(`A hatch is an angle and a positive spacing in millimetres, got ${angle}, ${spacing}`);
         }
         continue;
       }

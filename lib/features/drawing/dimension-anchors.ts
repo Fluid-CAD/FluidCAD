@@ -321,7 +321,10 @@ export class DimensionAnchors {
     if (!shapes.some((shape) => DimensionAnchors.shown(placed, shape, tolerance, outlineOnly))) {
       throw new DanglingReference(
         `${reference.describe()} is not visible in this view.`,
-        placed.hiddenLines ? "The view does not draw it: dimension it in a view that does." : "It is behind the model and the view draws no hidden lines: dimension it in another view, or turn .hiddenLines() on.",
+        placed.drawing.regions
+          // A section: what is before the cutting line is gone, and a detail of one shows only what is inside its circle.
+          ? "The cut took it away, or the view does not draw it: dimension it in a view that shows it."
+          : placed.hiddenLines ? "The view does not draw it: dimension it in a view that does." : "It is behind the model and the view draws no hidden lines: dimension it in another view, or turn .hiddenLines() on.",
       );
     }
   }

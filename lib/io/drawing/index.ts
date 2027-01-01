@@ -13,7 +13,7 @@ import { DrawingCleanup } from "./cleanup.js";
 import { DrawingViews } from "./views.js";
 import type { DrawingView } from "./views.js";
 
-export type { Curve2D, Drawing2D, DrawingBounds, DrawingEntity, DrawingLayer, DrawingSource, LayerStyle, LineType, Vec2, WrittenLayer } from "./drawing.js";
+export type { Curve2D, Drawing2D, DrawingBounds, DrawingEntity, DrawingLayer, DrawingRegion, DrawingSource, LayerStyle, LineType, Vec2, WrittenLayer } from "./drawing.js";
 export { Curves, DRAWING_LAYERS, DRAWING_TOLERANCE_MM, DrawingLayers, MODEL_VIEW_STYLES, VIEW_CLASS_LAYERS, VIEW_CLASS_STYLES } from "./drawing.js";
 export { DrawingViews } from "./views.js";
 export type { DrawingView, DrawingViewDirection, DrawingViewName, ViewVector } from "./views.js";
@@ -41,9 +41,13 @@ export { SvgWriter, SVG_DEFAULT_MARGIN_MM, SVG_DEFAULT_STROKE_WIDTH_MM } from ".
 export type { SvgSheetOptions, SvgWriterOptions } from "./svg-writer.js";
 import type { DxfSheetOptions } from "./dxf-writer.js";
 import type { SvgSheetOptions } from "./svg-writer.js";
-export { BORDER_SOURCE, CENTERLINE_LAYER, DIMENSION_LAYER, NOTE_LAYER, Sheets, TITLE_BLOCK_SOURCE } from "./sheet.js";
-export type { Sheet, SheetCurve, SheetDrawing, SheetEntity, SheetFill, SheetFont, SheetFormat, SheetSize, SheetText, SheetView, Vec3, ViewFrame, ViewScale } from "./sheet.js";
+export { BORDER_SOURCE, CENTERLINE_LAYER, DIMENSION_LAYER, HATCH_LAYER, NOTE_LAYER, SECTION_LAYER, Sheets, TITLE_BLOCK_SOURCE } from "./sheet.js";
+export type { HatchPattern, Sheet, SheetCurve, SheetDrawing, SheetEntity, SheetFill, SheetFont, SheetFormat, SheetHatch, SheetSize, SheetText, SheetView, Vec3, ViewFrame, ViewScale } from "./sheet.js";
+export { Hatches } from "./hatch.js";
+export { DrawingClip } from "./clip.js";
+export type { ClipCircle } from "./clip.js";
 export { SHEET_FONT, SheetStyles } from "./sheet-style.js";
+export type { SectionStyle } from "./sheet-style.js";
 export type { DimensionStyle, DrawingStandard, ProjectionAngle, SheetLine, SheetLineType, SheetMargins, SheetStyle, SheetStyleOverrides, TangentEdgeMode, WidthClass } from "./sheet-style.js";
 export { SheetTexts } from "./sheet-text.js";
 export type { FittedText, TextExtent, TextPathCommand } from "./sheet-text.js";

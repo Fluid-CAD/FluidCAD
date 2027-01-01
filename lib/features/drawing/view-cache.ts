@@ -4,7 +4,8 @@ import type { LengthUnit } from "../../units/units.js";
 /**
  * What one projection is of: the bodies drawn, by the id of each one's
  * wrapper in the order the view hands them in; the unit their numbers are
- * in; the frame they are seen in; and what the projection was asked for.
+ * in; the frame they are seen in; what the projection was asked for; and,
+ * for a section view, where the bodies are cut.
  *
  * A body's id is its identity as built. A wrapper is made when a feature
  * builds and never changed afterwards, and a compare hands the same
@@ -23,6 +24,13 @@ export type ViewCacheRequest = {
   tangentEdges: boolean;
   sources: boolean;
   lineClasses: boolean;
+  /**
+   * A section view: where its cut runs, as one string per distinct cut
+   * (`SectionProjection.key`). Two sections seen in the same frame through
+   * different points of the model are different views; a view that is no
+   * section leaves it out.
+   */
+  cut?: string;
 };
 
 /** How much the cache keeps: the views, and the curves in all of them together. */
@@ -155,6 +163,7 @@ export class ViewCache {
   static key(request: ViewCacheRequest): string {
     const { origin, x, y, normal } = request.frame;
     const flags = `${request.hiddenLines ? 'h' : '-'}${request.tangentEdges ? 't' : '-'}${request.sources ? 's' : '-'}${request.lineClasses ? 'c' : '-'}`;
-    return [request.unit, flags, [...origin, ...x, ...y, ...normal].map((n) => n + 0).join(','), request.bodies.join(',')].join('|');
+    const key = [request.unit, flags, [...origin, ...x, ...y, ...normal].map((n) => n + 0).join(','), request.bodies.join(',')];
+    return (request.cut === undefined ? key : [...key, `cut:${request.cut}`]).join('|');
   }
 }

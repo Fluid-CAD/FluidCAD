@@ -313,15 +313,22 @@ export type SerializedAssembly = {
  *   `size` (paper millimetres), `views` (`SheetView`: `id`, the view's
  *   frame, its curves in view coordinates as a `Drawing2D` whose entities
  *   name the model edges and faces they came from, `at`, `scale`,
- *   `tangentEdges`), and the sheet's own `style` and `entities` (border,
+ *   `tangentEdges`; a section view's `Drawing2D` also has `regions`, its
+ *   cut faces as loops of curves), and the sheet's own `style` and
+ *   `entities` (border,
  *   title block, text; each dimension's lines, arcs, arrowheads and value
  *   on the layer `dimensions`, centerlines and center marks on
  *   `centerlines`, notes and their leaders on `notes`, each with its row's
- *   id as `source` — a view's own centerlines with the view's).
+ *   id as `source` — a view's own centerlines with the view's; a section
+ *   view's hatch on `hatch` as entities of kind `hatch` (`outer`, `holes`,
+ *   `pattern` with `angle` and `spacing`, `origin`, and `clip` for a
+ *   detail's), and on `section-lines` its cutting line, arrows, letters and
+ *   label and a detail's circles, letter and label, with the view's id).
  *   The engine's `SvgWriter.writeSheet` writes one.
  * - `rows`: each sheet's row, then its views' and dimensions', in the
  *   order written (`DrawingRow`). `id` is the row's id in `result` and, for
  *   a view, its `SheetView.id`; `kind` is `sheet`, `view`, `projected-view`,
+ *   `section-view`, `detail-view`,
  *   `dimension`, `centerline`, `center-mark` or `note`; `parentId` the
  *   sheet's row for a view or an annotation;
  *   `sheet` the index into
@@ -337,6 +344,16 @@ export type SerializedAssembly = {
  *   `configurations`), and `own`, which of them the statement sets itself
  *   (false: the default, or what a projected view has from its parent).
  *   The drawing edits (`POST /api/drawing/…`) read them.
+ *   A section view's row has `section` beside them: `parent`, `label` and
+ *   `ownLabel`, `flip`, `direction` (`vertical`, `horizontal` or null),
+ *   `through` (the statement's points, each `{ kind: 'point', at }` or
+ *   `{ kind: 'reference', reference }`), `line` (the cutting line as drawn:
+ *   `model` points in the parent's plane and `paper` points, null when it
+ *   did not build), `sight` (the unit direction it is seen in), `hatch`
+ *   (`angle`, `spacing`, or null) and `ownHatch`. A detail view's row has
+ *   `detail`: `parent`, `label`, `ownLabel`, `center` (a point or a
+ *   reference), `radius`, and `circle` (`model`, `paper` — on the parent —
+ *   and `boundary` — round the detail —, each a `center` and a `radius`).
  *   A dimension's row has `dimension` instead: its `kind` (`linear`,
  *   `diameter`, `radius`, `angle`), the row id of the `view` it measures,
  *   its `orientation` (null for a radius, an angle and a diameter on its

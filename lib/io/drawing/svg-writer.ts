@@ -2,7 +2,8 @@ import type { LengthUnit } from "../../units/units.js";
 import { MM_PER_UNIT } from "../../units/units.js";
 import type { Curve2D, Drawing2D, DrawingLayer, DrawingSource, Vec2, WrittenLayer } from "./drawing.js";
 import { Curves, DRAWING_TOLERANCE_MM, DrawingLayers } from "./drawing.js";
-import type { Sheet, SheetCurve, SheetEntity, SheetFill, SheetText } from "./sheet.js";
+import type { Sheet, SheetCurve, SheetEntity, SheetFill, SheetHatch, SheetText } from "./sheet.js";
+import { Hatches } from "./hatch.js";
 import { Sheets } from "./sheet.js";
 import type { SheetLine, SheetStyle } from "./sheet-style.js";
 import { SheetStyles } from "./sheet-style.js";
@@ -81,6 +82,8 @@ const DECIMALS: Record<LengthUnit | 'deg', number> = { mm: 7, cm: 8, m: 10, in: 
  * micrometre, far under anything a letter shows, and half the characters.
  */
 const TEXT_DECIMALS = 3;
+/** The decimals of a hatch line's ends, in millimetres. */
+const HATCH_DECIMALS = 4;
 
 /**
  * The longest sweep one `A` command is given. An SVG arc is stated by its
@@ -341,7 +344,9 @@ export class SvgWriter {
           ? SvgWriter.sheetText(entity, style, textAs, attributes, flip, n)
           : entity.kind === 'fill'
             ? SvgWriter.sheetFill(entity, style, attributes, flip, n)
-            : SvgWriter.sheetCurve(entity, style, attributes, flip, n);
+            : entity.kind === 'hatch'
+              ? SvgWriter.sheetHatch(entity, style, attributes, flip, n)
+              : SvgWriter.sheetCurve(entity, style, attributes, flip, n);
         if (element) {
           lines.push(`    ${element}`);
         }
@@ -375,6 +380,26 @@ export class SvgWriter {
       return `${n(p.x)} ${n(p.y)}`;
     });
     return `<path${attributes} fill="${SvgWriter.escape(style.color)}" stroke="none" d="M ${corners.join(' L ')} Z"/>`;
+  }
+
+  /**
+   * One hatch: its lines as the strokes of one path, narrow and unbroken,
+   * already cut to the area — so the page needs no clip path and no
+   * pattern, prints as it shows, and holds the very lines a DXF of the
+   * sheet does. Null for an area too small to hold a line.
+   */
+  private static sheetHatch(entity: SheetHatch, style: SheetStyle, attributes: string, flip: Flip, n: Format): string | null {
+    // A hatch line's end is good to the tolerance its border is followed with: a tenth of a micrometre says all of it.
+    const h = (value: number) => SvgWriter.number(value, HATCH_DECIMALS);
+    const strokes = Hatches.lines(entity).map(([a, b]) => {
+      const [from, to] = [flip(a), flip(b)];
+      return `M ${h(from.x)} ${h(from.y)} L ${h(to.x)} ${h(to.y)}`;
+    });
+    if (strokes.length === 0) {
+      return null;
+    }
+    const pattern = ` data-hatch="${SvgWriter.number(entity.pattern.angle, DECIMALS.deg)} ${n(entity.pattern.spacing)}"`;
+    return `<path${attributes}${pattern}${SvgWriter.strokeOf(style, { width: 'narrow', lineType: 'continuous' }, n)} d="${strokes.join(' ')}"/>`;
   }
 
   /** One text: its letters' outlines as a filled path, or a `<text>`; null for outlines of nothing (a text of spaces). */

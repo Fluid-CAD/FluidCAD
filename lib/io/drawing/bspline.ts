@@ -114,6 +114,65 @@ export class BSplineCurve2D {
     return { x: x[degree] / w[degree], y: y[degree] / w[degree] };
   }
 
+  /**
+   * The stretch of the curve from parameter `from` to `to`, as a clamped
+   * curve of its own: the same points, exactly — each end's knot is
+   * inserted until the curve passes through a pole there (Boehm's
+   * algorithm, in homogeneous coordinates for a rational curve), and the
+   * poles and knots between the two are the stretch's. Both are clamped
+   * into the domain; throws for a stretch of no length.
+   */
+  static trimmed(curve: BSpline, from: number, to: number): BSpline {
+    const { degree } = curve;
+    const [t0, t1] = BSplineCurve2D.domain(curve);
+    const knots = [...curve.knots];
+    // Homogeneous poles: a rational curve is a polynomial one there.
+    const poles = curve.poles.map((pole, index) => {
+      const weight = curve.weights ? curve.weights[index] : 1;
+      return [pole.x * weight, pole.y * weight, weight];
+    });
+    const span = t1 - t0;
+    const snap = (value: number): number => {
+      const u = Math.min(Math.max(value, t0), t1);
+      // A parameter at a knot is that knot: inserting a value a rounding away from it would leave a span of no length.
+      return knots.find((knot) => Math.abs(knot - u) <= span * 1e-12) ?? u;
+    };
+    const [a, b] = [snap(from), snap(to)];
+    if (!(b > a)) {
+      throw new Error(`A stretch of a B-spline runs from a parameter to a larger one, got ${from} to ${to}`);
+    }
+    const insert = (u: number) => {
+      for (let multiplicity = knots.filter((knot) => knot === u).length; multiplicity < degree; multiplicity++) {
+        // The span [knots[k], knots[k + 1]) holding u.
+        let k = degree;
+        while (k + 1 < poles.length && knots[k + 1] <= u) {
+          k++;
+        }
+        const moved: number[][] = [];
+        for (let i = k - degree + 1; i <= k; i++) {
+          const alpha = (u - knots[i]) / (knots[i + degree] - knots[i]);
+          moved.push(poles[i].map((value, axis) => alpha * value + (1 - alpha) * poles[i - 1][axis]));
+        }
+        poles.splice(k - degree + 1, degree - 1, ...moved);
+        knots.splice(k + 1, 0, u);
+      }
+    };
+    insert(a);
+    insert(b);
+    // With its knot `degree` deep the curve is at a pole: the one before the last `degree` knots of `a`, and before the first of `b`.
+    const first = knots.lastIndexOf(a) - degree + 1;
+    const last = knots.indexOf(b);
+    const kept = poles.slice(first - 1, last);
+    const rational = curve.weights !== undefined;
+    return {
+      kind: 'bspline',
+      degree,
+      knots: [a, ...knots.slice(first, last + degree), b],
+      poles: kept.map(([x, y, w]) => ({ x: x / w, y: y / w })),
+      ...(rational ? { weights: kept.map(([, , w]) => w) } : {}),
+    };
+  }
+
   /** `count + 1` points evenly spaced in the parameter, both ends included. */
   static sample(curve: BSpline, count: number): Vec2[] {
     const [t0, t1] = BSplineCurve2D.domain(curve);

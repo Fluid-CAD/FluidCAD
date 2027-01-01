@@ -35,6 +35,9 @@ describe("unit() statement", () => {
   afterEach(() => {
     setCurrentFile("");
     getSceneManager().projectUnit = "mm";
+    // The scene a test left is still the root document: start one in the
+    // project's own unit, or the next file's tests build in this one's.
+    getSceneManager().startScene();
   });
 
   it("declares the root document's unit and stamps every object with it", () => {

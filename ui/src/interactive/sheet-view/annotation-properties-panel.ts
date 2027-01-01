@@ -109,7 +109,7 @@ export class AnnotationPropertiesPanel {
         <div data-role="position-row" class="${C.GROUP}">
           <div class="${C.GROUP_HEAD}">
             <span class="${C.HEADING}">Position</span>
-            <button type="button" data-role="reset-position" class="btn btn-sm font-medium shrink-0">Reset</button>
+            <button type="button" data-role="reset-position" class="btn btn-xs font-medium shrink-0">Reset</button>
           </div>
           <span data-role="position" class="${C.LABEL} tabular-nums"></span>
         </div>

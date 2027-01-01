@@ -23,9 +23,13 @@ export class PanelClasses {
   /** A group of a list: its heading, and close under it what it has. */
   static readonly LIST_GROUP = 'flex flex-col gap-1.5 min-w-0 border-t border-base-content/10 pt-3.5';
   /** A group's heading with what acts on the group at its end. */
-  static readonly GROUP_HEAD = 'flex items-center justify-between gap-2 min-h-8';
+  static readonly GROUP_HEAD = 'flex items-center justify-between gap-2 min-h-6';
   static readonly PAIR = 'grid grid-cols-2 gap-2';
   /** One thing of a list (a point, a crop, a break): what it is, then what is done with it. */
   static readonly ITEM = 'flex items-center gap-2 min-h-7 min-w-0';
+  /** A list of things with the same few numbers each: a small table, its columns named once. */
+  static readonly TABLE_FRAME = 'overflow-hidden rounded-md border border-base-content/15';
+  static readonly TABLE = 'w-full table-fixed text-left tabular-nums [&_td]:px-2 [&_td]:py-1 [&_th]:px-2 [&_th]:py-1 [&_tbody_tr]:border-t [&_tbody_tr]:border-base-content/10';
+  static readonly TABLE_HEAD = 'bg-base-200 text-[11px] text-base-content/70 [&_th]:font-medium [&_th]:whitespace-nowrap';
   static readonly ITEM_REMOVE = 'btn btn-ghost btn-xs btn-square shrink-0 -mr-1 text-base-content/65 hover:text-error [&>svg]:size-3.5';
 }

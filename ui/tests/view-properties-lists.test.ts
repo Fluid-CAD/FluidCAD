@@ -78,8 +78,9 @@ describe('ViewPropertiesPanel: the cutting line, the crop and the breaks', () =>
       { direction: 'vertical', from: -4, to: 4, gap: 6, ownGap: false, paper: null },
     ] } as unknown as Partial<DrawingRow>), '');
     expect(role('break-list').hidden).toBe(false);
-    expect([...role('breaks').children].map(item => [item.querySelector('[role="img"]')!.getAttribute('aria-label'), item.textContent!.trim()])).toEqual([
-      ['Across the sheet', '50 to 232.5'], ['Up the sheet', '-4 to 4'],
+    expect([...root.querySelectorAll('[data-role="break-list"] th')].map(cell => cell.textContent!.trim())).toEqual(['Direction', 'From', 'To', 'Gap (mm)', 'Remove']);
+    expect([...role('breaks').children].map(line => [line.querySelector('[role="img"]')!.getAttribute('aria-label'), line.children[1].textContent, line.children[2].textContent])).toEqual([
+      ['Across the sheet', '50', '232.5'], ['Up the sheet', '-4', '4'],
     ]);
     const gap = root.querySelector<HTMLInputElement>('[data-break-gap="1"]')!;
     expect(gap.value).toBe('6');

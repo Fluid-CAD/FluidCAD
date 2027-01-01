@@ -248,7 +248,7 @@ export class ViewPropertiesPanel {
         <div data-role="crop-row" class="${C.LIST_GROUP}">
           <div class="${C.GROUP_HEAD}">
             <span class="${C.HEADING}">Crop</span>
-            <button data-role="crop-draw" type="button" class="btn btn-sm font-medium" title="Draw what the view keeps: drag across it, or click two corners. Tab for a circle."></button>
+            <button data-role="crop-draw" type="button" class="btn btn-xs font-medium" title="Draw what the view keeps: drag across it, or click two corners. Tab for a circle."></button>
           </div>
           <div data-role="crop-item" class="flex flex-col gap-1">
             <div class="${C.ITEM}">
@@ -264,15 +264,21 @@ export class ViewPropertiesPanel {
         <div data-role="breaks-row" class="${C.LIST_GROUP}">
           <div class="${C.GROUP_HEAD}">
             <span class="${C.HEADING}">Breaks</span>
-            <button data-role="break-add" type="button" class="btn btn-sm font-medium" title="Leave a strip of the view out and close it up: drag across the strip, or click where it starts and where it ends. Tab to shorten the view up the sheet.">Add break…</button>
+            <button data-role="break-add" type="button" class="btn btn-xs font-medium" title="Leave a strip of the view out and close it up: drag across the strip, or click where it starts and where it ends. Tab to shorten the view up the sheet.">Add break…</button>
           </div>
-          <div data-role="break-list" class="flex flex-col gap-1">
-            <div class="flex items-center gap-2 ${C.LABEL}" aria-hidden="true">
-              <span class="flex-1">Left out</span>
-              <span class="w-18 shrink-0">Gap (mm)</span>
-              <span class="w-6 shrink-0 -mr-1"></span>
-            </div>
-            <ul data-role="breaks" class="flex flex-col gap-1"></ul>
+          <div data-role="break-list" class="${C.TABLE_FRAME}">
+            <table class="${C.TABLE}">
+              <thead class="${C.TABLE_HEAD}">
+                <tr>
+                  <th scope="col" class="w-8"><span class="sr-only">Direction</span></th>
+                  <th scope="col" title="Where the strip left out starts, in the view's own coordinates">From</th>
+                  <th scope="col" title="Where the strip left out ends, in the view's own coordinates">To</th>
+                  <th scope="col" class="w-16" title="The blank left between the two sides, millimetres of paper">Gap (mm)</th>
+                  <th scope="col" class="w-8"><span class="sr-only">Remove</span></th>
+                </tr>
+              </thead>
+              <tbody data-role="breaks"></tbody>
+            </table>
           </div>
         </div>
       </fieldset>
@@ -638,18 +644,17 @@ export class ViewPropertiesPanel {
       return;
     }
     list.replaceChildren(...breaks.map((gone, index) => {
-      const item = document.createElement('li');
-      item.className = C.ITEM;
+      const item = document.createElement('tr');
       item.dataset.break = String(index);
+      item.title = 'Drag the break\'s two lines on the sheet to move them.';
       const way = gone.direction === 'horizontal' ? 'Across the sheet' : 'Up the sheet';
       const range = `${mm(gone.from)} to ${mm(gone.to)}`;
       item.innerHTML = `
-        <span class="flex flex-1 items-center gap-1.5 min-w-0" title="${way}: the strip left out, in the view's own coordinates. Drag its two lines on the sheet to move them.">
-          <span class="shrink-0 text-base-content/65 [&>svg]:size-3.5" role="img" aria-label="${way}">${BREAK_ICONS[gone.direction]}</span>
-          <span class="min-w-0 tabular-nums">${range}</span>
-        </span>
-        <input data-break-gap="${index}" type="number" step="any" min="0" inputmode="decimal" class="input input-sm input-bordered w-18 shrink-0" title="The blank left between the two sides, millimetres of paper. Empty: the sheet's own." aria-label="Gap of the break from ${range}, millimetres" />
-        <button type="button" data-break-remove="${index}" class="${C.ITEM_REMOVE}" title="Remove this break" aria-label="Remove the break from ${range}">${ICON_CLOSE}</button>`;
+        <td><span class="block text-base-content/65 [&>svg]:size-3.5" role="img" aria-label="${way}" title="${way}">${BREAK_ICONS[gone.direction]}</span></td>
+        <td>${mm(gone.from)}</td>
+        <td>${mm(gone.to)}</td>
+        <td><input data-break-gap="${index}" type="number" step="any" min="0" inputmode="decimal" class="input input-xs input-bordered w-12 px-1.5" title="Empty: the sheet's own gap" aria-label="Gap of the break from ${range}, millimetres" /></td>
+        <td><button type="button" data-break-remove="${index}" class="${C.ITEM_REMOVE}" title="Remove this break" aria-label="Remove the break from ${range}">${ICON_CLOSE}</button></td>`;
       item.querySelector<HTMLInputElement>('input')!.value = String(gone.gap);
       return item;
     }));

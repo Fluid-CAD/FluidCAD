@@ -1,0 +1,45 @@
+---
+sidebar_position: 12.79981
+title: "ViewReference"
+description: "Geometry of a view's part, named for a dimension, a centerline or a note."
+---
+
+# ViewReference
+
+Geometry of a view's part, named for a dimension, a centerline or a note: what [`view.feature(name).<bucket>()`](/docs/api/types/view-feature), `view.edges(filter)`, `view.faces(filter)` and `view.exposed(name)` of a [`DrawingView`](/docs/api/types/drawing-view) return. See the [guide](/docs/drawings/references).
+
+A reference is a name, not geometry. Nothing is looked up until the annotation that holds it builds, and nothing is selected or changed in the part. A reference that names nothing when the annotation builds leaves the annotation's row dangling.
+
+```js
+dimension(front.feature('Base').startFaces(), front.feature('Boss').endEdges());
+diameter(top.feature('Bore').internalFaces());
+dimension(top.feature('Boss').sideFaces().center(), top.feature('Bore').internalFaces().center());
+```
+
+## Methods
+
+Each returns a new reference narrowed to one point, as the same methods do on a selection in a part file.
+
+### start()
+
+```ts
+start(): ViewReference
+```
+
+The start of the edge the reference names: its first, when it names several.
+
+### end()
+
+```ts
+end(): ViewReference
+```
+
+The end of the edge the reference names: its first, when it names several.
+
+### center()
+
+```ts
+center(): ViewReference
+```
+
+The centre of the edge or the face the reference names: a circle's centre, a point on a cylinder's axis, the middle of anything else.

@@ -1,10 +1,10 @@
 ---
 id: api/sheet
 title: sheet(size, options?)
-summary: Starts a sheet of a drawing — a paper size ('A0' to 'A4', 'A' to 'E', or { width, height } in mm), a standard ('iso' first angle, 'asme' third angle) and an orientation. The views written after it, up to the next sheet(), are on it; it comes with a border and a title block FluidCAD fills in. Only inside a drawing() body in a *.drawing.js file. Imported from fluidcad/drawing.
-tags: [api, drawing, sheet, paper, first angle, third angle, title block, iso, asme]
+summary: "Starts a sheet of a drawing — a paper size ('A0' to 'A4', 'A' to 'E', or { width, height } in mm), a standard ('iso' first angle, 'asme' third angle), an orientation and style overrides (line widths, text height, how dimensions are drawn). The views, dimensions, centerlines and notes written after it, up to the next sheet(), are on it; it comes with a border and a title block FluidCAD fills in. Only inside a drawing() body in a *.drawing.js file. Imported from fluidcad/drawing."
+tags: [api, drawing, sheet, paper, first angle, third angle, title block, iso, asme, style, dimension style]
 symbols: [sheet]
-seeAlso: [api/drawing, api/view, concepts/drawings]
+seeAlso: [api/drawing, api/view, api/drawing-dimension, api/centerline, api/note, concepts/drawings]
 ---
 
 # sheet
@@ -14,7 +14,7 @@ Imported from `fluidcad/drawing`. Written inside a `drawing()` body.
 ```ts
 sheet(size, options?): Sheet
   // size:    'A0' | 'A1' | 'A2' | 'A3' | 'A4' | 'A' | 'B' | 'C' | 'D' | 'E' | { width, height }
-  // options: { standard?: 'iso' | 'asme' | 'ansi', orientation?: 'landscape' | 'portrait' }
+  // options: { standard?: 'iso' | 'asme' | 'ansi', orientation?: 'landscape' | 'portrait', style?: { widths?, text?, dimension? } }
   .name(label)       // the sheet's name: the Sheets list, and export's `sheet`
 ```
 
@@ -24,10 +24,11 @@ sheet('A4', { orientation: 'portrait' });
 sheet('B', { standard: 'asme' });             // 11 × 17 in, third angle
 sheet({ width: 600, height: 300 });           // any paper, in millimetres
 sheet('A4', { orientation: 'portrait' }).name('Details');
+sheet('A3', { style: { dimension: { textHeight: 5, decimalSeparator: '.' } } });
 ```
 
-Every `view()` and `projectedView()` after a `sheet()` is on that sheet, up
-to the next `sheet()`. A view before the first sheet throws "a view goes on a
+Every `view()`, `projectedView()`, dimension, centerline and note after a
+`sheet()` is on that sheet, up to the next `sheet()`. A view before the first sheet throws "a view goes on a
 sheet — start one first".
 
 ## Sizes
@@ -67,6 +68,42 @@ sheet conforms to a standard.
 | wide / narrow lines | 0.5 / 0.25 mm | 0.6 / 0.3 mm |
 | text height | 3.5 mm | 3 mm |
 
+## Style: what the standard sets, and `style` overrides
+
+The standard also sets how dimensions, centerlines and notes are drawn.
+`style` states any of these values over the standard's; what is left out
+stays the standard's. Lengths are millimetres of paper, whatever the scale
+of a view.
+
+```js
+sheet('B', { standard: 'asme', style: {
+  widths: { narrow: 0.2 },
+  text: { height: 3.5 },
+  dimension: { textHeight: 4, arrowLength: 4, decimalSeparator: ',' },
+} });
+```
+
+| `style.` | `'iso'` | `'asme'` | |
+|---|---|---|---|
+| `widths.wide` / `widths.narrow` | 0.5 / 0.25 | 0.6 / 0.3 | line widths (0.7 / 0.35 on paper 841 mm long or more) |
+| `text.font` / `text.height` | Liberation Sans / 3.5 | Liberation Sans / 3 | the title block's text |
+| `dimension.textHeight` | 3.5 | 3 | a dimension's value, and a note's text |
+| `dimension.arrowLength` / `arrowWidth` | 3 / 0.8 | 3.2 / 1.07 | an arrowhead, tip to base and across its base |
+| `dimension.extensionGap` | 1 | 1.5 | the blank before an extension line |
+| `dimension.extensionOvershoot` | 2 | 3 | an extension line's run past the dimension line |
+| `dimension.textGap` | 1 | 1.5 | between the dimension line and its value |
+| `dimension.offset` / `spacing` | 10 / 8 | 10 / 8 | the first unplaced dimension off its view's outline, and each further one off the one before |
+| `dimension.text` | `'aligned'` | `'horizontal'` | the value along its line and above it, or upright in a break of the line |
+| `dimension.decimalSeparator` | `','` | `'.'` | the mark before a value's decimals |
+| `dimension.centerlineOvershoot` | 3 | 3 | a centerline's run past what it is the axis of, and a center mark's arms past their circle |
+| `dimension.centerMarkSize` | 1.5 | 1.5 | half of each stroke of a center mark's cross |
+| `dimension.leaderLanding` | 4 | 4 | the level stretch a leader ends in beside its text |
+
+These too are FluidCAD's presets, not checked against the standards' texts.
+A key the style does not have, or a value it cannot use, is a `build-error`
+on the sheet's row that lists the keys; the sheet is then drawn with its
+standard's own style.
+
 ## Coordinates
 
 Paper millimetres from the sheet's **bottom-left corner**, Y up. That is
@@ -100,3 +137,5 @@ sheet falls back to A3 landscape `'iso'` and its views are still drawn.
 - `standard is 'iso' or 'asme', got "din"`
 - `orientation is 'landscape' or 'portrait', got …`
 - `a size given as { width, height } is already lying or standing — leave orientation out`
+- `sheet(): a style's dimension has textHeight, arrowLength, … — not "textHight".` (the sheet keeps its size and standard, with the standard's style)
+- `sheet(): a sheet's dimension arrowLength must be a positive number of millimetres, got -1.`

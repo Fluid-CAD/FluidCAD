@@ -19,8 +19,8 @@ projectedView(front, 'below').at(0, 60);
 Which face of the model the view shows follows from the sheet's
 projection: on a first angle sheet (`standard: 'iso'`) the view below the
 front view is the top view; on a third angle sheet (`'asme'`) it is the
-bottom view. The view takes its parent's scale, hidden lines and tangent
-edges unless it sets its own, and sits 20 mm from the parent's edge
+bottom view. The view takes its parent's scale, hidden lines, tangent
+edges and centerlines unless it sets its own, and sits 20 mm from the parent's edge
 unless `.at(x, y)` moves it — along the line between the two only: `x`
 counts for a view on the left or the right, `y` for one above or below,
 and the other coordinate is ignored. `.aligned(false)` frees it from its
@@ -52,8 +52,8 @@ projectedView(front, 'below').at(0, 60);
 Which face of the model the view shows follows from the sheet's
 projection: on a first angle sheet (`standard: 'iso'`) the view below the
 front view is the top view; on a third angle sheet (`'asme'`) it is the
-bottom view. The view takes its parent's scale, hidden lines and tangent
-edges unless it sets its own, and sits 20 mm from the parent's edge
+bottom view. The view takes its parent's scale, hidden lines, tangent
+edges and centerlines unless it sets its own, and sits 20 mm from the parent's edge
 unless `.at(x, y)` moves it — along the line between the two only: `x`
 counts for a view on the left or the right, `y` for one above or below,
 and the other coordinate is ignored. `.aligned(false)` frees it from its

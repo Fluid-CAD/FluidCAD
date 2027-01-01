@@ -20,7 +20,18 @@ The view draws the part's solids, in the part's own unit; surfaces are
 left out, with a warning on the view's row. Chain `.at(x, y)` (where the
 model's origin lands, paper millimetres), `.scale(paper, model)`,
 `.hiddenLines(bool)`, `.tangentEdges('solid' | 'phantom' | 'hidden')`,
-`.rotate(degrees)`, `.configuration(name)` and `.name(label)`.
+`.centerlines(bool)`, `.rotate(degrees)`, `.configuration(name)` and
+`.name(label)`.
+
+The view draws the center mark of every whole cylinder it sees along its
+axis — a hole, a boss — and a centerline along every one it sees from
+the side; `.centerlines(false)` leaves them out.
+
+The view is also how a dimension names the part's geometry:
+`.feature('Name')` answers the feature's buckets
+(`front.feature('Boss').endEdges()`), `.edges(filter)` and
+`.faces(filter)` filter the whole model, and `.exposed('name')` reads an
+`expose()` of the part — see `dimension()`.
 
 **Returns**: [**`DrawingView`**](/docs/api/types/drawing-view)
 
@@ -48,7 +59,18 @@ The view draws the part's solids, in the part's own unit; surfaces are
 left out, with a warning on the view's row. Chain `.at(x, y)` (where the
 model's origin lands, paper millimetres), `.scale(paper, model)`,
 `.hiddenLines(bool)`, `.tangentEdges('solid' | 'phantom' | 'hidden')`,
-`.rotate(degrees)`, `.configuration(name)` and `.name(label)`.
+`.centerlines(bool)`, `.rotate(degrees)`, `.configuration(name)` and
+`.name(label)`.
+
+The view draws the center mark of every whole cylinder it sees along its
+axis — a hole, a boss — and a centerline along every one it sees from
+the side; `.centerlines(false)` leaves them out.
+
+The view is also how a dimension names the part's geometry:
+`.feature('Name')` answers the feature's buckets
+(`front.feature('Boss').endEdges()`), `.edges(filter)` and
+`.faces(filter)` filter the whole model, and `.exposed('name')` reads an
+`expose()` of the part — see `dimension()`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|

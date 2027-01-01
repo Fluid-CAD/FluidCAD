@@ -707,7 +707,7 @@ export function renderIndexPage(): string {
   lines.push('- **Transforms** - Translate, rotate, mirror, copy, and repeat');
   lines.push('- **Utilities** - Select, color, remove, load, and other utilities');
   lines.push('- **Sheet Metal** - The rules of a sheet metal part, imported from `fluidcad/sheet-metal`');
-  lines.push('- **Drawings** - The sheets and views of a drawing file, imported from `fluidcad/drawing`');
+  lines.push('- **Drawings** - The sheets, views, dimensions, centerlines and notes of a drawing file, imported from `fluidcad/drawing`');
   lines.push('');
   lines.push('## Types');
   lines.push('');
@@ -773,6 +773,77 @@ ${bodyDescription}
 | Property | Type | Description |
 |----------|------|-------------|
 ${rows}
+`;
+}
+
+/** The methods every dimension of a sheet has (`DimensionBase`): where its value goes and how it is stated. */
+function dimensionMethods(what: string): string {
+  const frame = what === 'the dimension line'
+    ? '`u` slides the value along the dimension line from its middle, and `v` is how far the dimension line stands off what it measures: positive is above the measured span, or to its left.'
+    : what === 'the circle'
+      ? 'On a circle seen along its axis the value sits `(u, v)` from the centre, across and up the sheet, and the leader turns to pass through it. A diameter across a cylinder seen from the side reads them as a linear dimension does: `u` along the dimension line from its middle, `v` how far the line stands off.'
+      : 'The value sits `u` out along the bisector of the measured angle from its corner and `v` to its side, and the arc is drawn through it.';
+  return `
+### labelAt()
+
+\`\`\`ts
+labelAt(u: number, v: number): this
+\`\`\`
+
+Places the value, in the dimension's own frame, so the placement follows the geometry when the part changes or the view moves. Both numbers are millimetres of paper, whatever the view's scale. ${frame} Without it the value is placed clear of its view and of what is already written beside it.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`u\` | \`number\` | Millimetres of paper, in the dimension's frame |
+| \`v\` | \`number\` | Millimetres of paper, in the dimension's frame |
+
+### precision()
+
+\`\`\`ts
+precision(decimals: number): this
+\`\`\`
+
+How many decimals the value is stated to, every one of them written: \`.precision(2)\` states 12.5 as "12.50". Without it a value has its unit's usual decimals at most, and no zeros at its end.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`decimals\` | \`number\` | A whole number from 0 to 8 |
+
+### prefix()
+
+\`\`\`ts
+prefix(text: string): this
+\`\`\`
+
+What is written before the value, and before its ⌀ or R: \`.prefix('4× ')\` states "4× ⌀6".
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`text\` | \`string\` | One line of text |
+
+### suffix()
+
+\`\`\`ts
+suffix(text: string): this
+\`\`\`
+
+What is written after the value: \`.suffix(' H7')\` states "⌀12 H7".
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`text\` | \`string\` | One line of text |
+
+### name()
+
+\`\`\`ts
+name(value: string): this
+\`\`\`
+
+Names the dimension's row in the timeline. One with no name is "Dimension 1", "Diameter 1", "Radius 1", "Angle 1", … by its kind.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`value\` | \`string\` | The row's name |
 `;
 }
 
@@ -920,7 +991,9 @@ description: "A view of a part on a sheet, returned by view() and projectedView(
 
 A view of a part on a sheet, returned by [\`view()\`](/docs/api/features/drawing/view) and [\`projectedView()\`](/docs/api/features/drawing/projectedView). Every method returns the view, so they chain. See the [guide](/docs/drawings/views).
 
-A projected view takes its parent's scale, hidden lines and tangent edges unless it sets its own.
+A projected view takes its parent's scale, hidden lines, tangent edges and centerlines unless it sets its own.
+
+The view is also how a dimension, a centerline or a note names the part's geometry: \`feature()\`, \`edges()\`, \`faces()\` and \`exposed()\` return a [\`ViewReference\`](/docs/api/types/view-reference) and do not chain on. See [References](/docs/drawings/references).
 
 ## Methods
 
@@ -1010,6 +1083,30 @@ Whether a projected view stays lined up with its parent. Lined up — the defaul
 |-----------|------|-------------|
 | \`on\` | \`boolean\` | \`false\` frees the view from its parent's line; \`true\` lines it up again |
 
+### centerlines()
+
+\`\`\`ts
+centerlines(show?: boolean): this
+\`\`\`
+
+Whether the view draws centerlines and center marks by itself: a center mark on every whole cylinder it sees along its axis, such as a hole or a boss, and a centerline along every one it sees from the side. On when never set. [\`centerline()\`](/docs/api/features/drawing/centerline) and [\`centerMark()\`](/docs/api/features/drawing/centerMark) draw what this leaves out.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`show\` | \`boolean\` | \`true\` (the default) draws them, \`false\` leaves them out *(optional)* |
+
+### aligned()
+
+\`\`\`ts
+aligned(on?: boolean): this
+\`\`\`
+
+A projected view only. \`.aligned(false)\` frees the view from its parent's line: \`.at(x, y)\` then places it anywhere on the sheet, both numbers counting, and it still shows the same face at its parent's scale. \`.aligned(true)\`, or no call, lines it up again.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`on\` | \`boolean\` | \`true\` (the default) keeps the view lined up with its parent *(optional)* |
+
 ### name()
 
 \`\`\`ts
@@ -1021,6 +1118,287 @@ Names the view's row in the timeline. A view with no name is "View 1", "Projecte
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | \`value\` | \`string\` | The view's name |
+
+### feature()
+
+\`\`\`ts
+feature(name: string): ViewFeature
+\`\`\`
+
+A feature of the part the view draws, for naming its geometry: \`front.feature('Boss').endEdges()\`. Returns a [\`ViewFeature\`](/docs/api/types/view-feature), which answers the feature's own buckets. The name is looked up when the annotation builds: a name the part does not have, or has twice, leaves that annotation's row dangling.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`name\` | \`string\` | The feature's \`.name()\`, else its numbered label in the part's timeline (\`'Extrude 2'\`) |
+
+### edges()
+
+\`\`\`ts
+edges(...filters: EdgeFilter[]): ViewReference
+\`\`\`
+
+Edges of the whole part the view draws, by [edge filter](/docs/api/filters/edge-filter): for geometry no feature's bucket names, and for a part with no features, such as a STEP import. The least durable reference: prefer \`feature()\`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`filters\` | \`EdgeFilter[]\` | \`edge()\` filters from \`fluidcad/filters\` |
+
+### faces()
+
+\`\`\`ts
+faces(...filters: FaceFilter[]): ViewReference
+\`\`\`
+
+Faces of the whole part the view draws, by [face filter](/docs/api/filters/face-filter): as \`edges()\`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`filters\` | \`FaceFilter[]\` | \`face()\` filters from \`fluidcad/filters\` |
+
+### exposed()
+
+\`\`\`ts
+exposed(name: string): ViewReference
+\`\`\`
+
+What the part published under \`name\` with [\`expose()\`](/docs/api/features/assembly/expose). It reads the exposure and changes nothing in the part.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`name\` | \`string\` | The name of one of the part's \`expose()\` statements |
+`,
+
+  ViewReference: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "Geometry of a view's part, named for a dimension, a centerline or a note."
+---
+
+# ${type.displayName}
+
+Geometry of a view's part, named for a dimension, a centerline or a note: what [\`view.feature(name).<bucket>()\`](/docs/api/types/view-feature), \`view.edges(filter)\`, \`view.faces(filter)\` and \`view.exposed(name)\` of a [\`DrawingView\`](/docs/api/types/drawing-view) return. See the [guide](/docs/drawings/references).
+
+A reference is a name, not geometry. Nothing is looked up until the annotation that holds it builds, and nothing is selected or changed in the part. A reference that names nothing when the annotation builds leaves the annotation's row dangling.
+
+\`\`\`js
+dimension(front.feature('Base').startFaces(), front.feature('Boss').endEdges());
+diameter(top.feature('Bore').internalFaces());
+dimension(top.feature('Boss').sideFaces().center(), top.feature('Bore').internalFaces().center());
+\`\`\`
+
+## Methods
+
+Each returns a new reference narrowed to one point, as the same methods do on a selection in a part file.
+
+### start()
+
+\`\`\`ts
+start(): ViewReference
+\`\`\`
+
+The start of the edge the reference names: its first, when it names several.
+
+### end()
+
+\`\`\`ts
+end(): ViewReference
+\`\`\`
+
+The end of the edge the reference names: its first, when it names several.
+
+### center()
+
+\`\`\`ts
+center(): ViewReference
+\`\`\`
+
+The centre of the edge or the face the reference names: a circle's centre, a point on a cylinder's axis, the middle of anything else.
+`,
+
+  ViewFeature: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "A feature of a view's part, returned by view.feature(name), for naming its geometry."
+---
+
+# ${type.displayName}
+
+A feature of a view's part, returned by \`feature(name)\` of a [\`DrawingView\`](/docs/api/types/drawing-view). It answers the feature's own bucket accessors, with the indices and filters they take in a part file, each returning a [\`ViewReference\`](/docs/api/types/view-reference). There is nothing else on it. See the [guide](/docs/drawings/references).
+
+\`\`\`js
+front.feature('Base').startFaces();                      // every face of the bucket
+top.feature('Holes').internalFaces(0);                   // one of them, by index
+front.feature('Body').sideFaces(face().onPlane('xy'));   // those a filter keeps
+\`\`\`
+
+## Methods
+
+\`\`\`ts
+startEdges(...args: (number | EdgeFilter)[]): ViewReference
+endEdges(...args: (number | EdgeFilter)[]): ViewReference
+sideEdges(...args: (number | EdgeFilter)[]): ViewReference
+capEdges(...args: (number | EdgeFilter)[]): ViewReference
+internalEdges(...args: (number | EdgeFilter)[]): ViewReference
+boundaryEdges(...args: (number | EdgeFilter)[]): ViewReference
+edges(...args: (number | EdgeFilter)[]): ViewReference
+startFaces(...args: (number | FaceFilter)[]): ViewReference
+endFaces(...args: (number | FaceFilter)[]): ViewReference
+sideFaces(...args: (number | FaceFilter)[]): ViewReference
+capFaces(...args: (number | FaceFilter)[]): ViewReference
+internalFaces(...args: (number | FaceFilter)[]): ViewReference
+bendFaces(...args: (number | FaceFilter)[]): ViewReference
+faces(...args: (number | FaceFilter)[]): ViewReference
+\`\`\`
+
+A bucket a custom feature declares is read the same way, by its accessor's name.
+
+Which of these a feature answers depends on the feature: an extrude or a cut has start, end, side, cap and internal buckets, and a feature with no buckets of its own, such as a fillet, has none. A bucket the feature does not have leaves the annotation's row dangling, and the row's message lists the ones it has. For geometry no bucket names, use \`edges(filter)\` or \`faces(filter)\` of the view.
+`,
+
+  DrawingDimension: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "A linear dimension on a sheet, returned by dimension()."
+---
+
+# ${type.displayName}
+
+A linear dimension on a sheet, returned by [\`dimension()\`](/docs/api/features/drawing/dimension). Every method returns the dimension, so they chain. See the [guide](/docs/drawings/dimensions).
+
+## Methods
+
+### horizontal()
+
+\`\`\`ts
+horizontal(): this
+\`\`\`
+
+Measures across the paper: the distance between the two references from left to right, whatever lies between them up and down.
+
+### vertical()
+
+\`\`\`ts
+vertical(): this
+\`\`\`
+
+Measures up the paper.
+
+### aligned()
+
+\`\`\`ts
+aligned(): this
+\`\`\`
+
+Measures along the line between two points, or square to a line. This is what a dimension does when no orientation is set.
+${dimensionMethods('the dimension line')}`,
+
+  RadialDimension: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "A diameter or a radius dimension on a sheet, returned by diameter() and radius()."
+---
+
+# ${type.displayName}
+
+A diameter or a radius dimension on a sheet, returned by [\`diameter()\`](/docs/api/features/drawing/diameter) and [\`radius()\`](/docs/api/features/drawing/radius). Every method returns the dimension, so they chain. See the [guide](/docs/drawings/dimensions).
+
+## Methods
+${dimensionMethods('the circle')}`,
+
+  AngularDimension: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "An angle dimension on a sheet, returned by angle()."
+---
+
+# ${type.displayName}
+
+An angle dimension on a sheet, returned by [\`angle()\`](/docs/api/features/drawing/angle). Every method returns the dimension, so they chain. See the [guide](/docs/drawings/dimensions).
+
+## Methods
+
+### supplement()
+
+\`\`\`ts
+supplement(): this
+\`\`\`
+
+Measures the angle beside the one that holds both lines, what is left of a half turn: the 45° of a ramp that meets a floor at 135°.
+${dimensionMethods('the angle')}`,
+
+  Centerline: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "A centerline or a center mark on a view, returned by centerline() and centerMark()."
+---
+
+# ${type.displayName}
+
+A centerline or a center mark on a view, returned by [\`centerline()\`](/docs/api/features/drawing/centerline) and [\`centerMark()\`](/docs/api/features/drawing/centerMark). See the [guide](/docs/drawings/centerlines).
+
+## Methods
+
+### name()
+
+\`\`\`ts
+name(value: string): this
+\`\`\`
+
+Names the row in the timeline. One with no name is "Centerline 1", "Center mark 1", ….
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`value\` | \`string\` | The row's name |
+`,
+
+  Note: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "A note on a sheet, returned by note()."
+---
+
+# ${type.displayName}
+
+A note on a sheet, returned by [\`note()\`](/docs/api/features/drawing/note). Every method returns the note, so they chain. See the [guide](/docs/drawings/notes).
+
+## Methods
+
+### at()
+
+\`\`\`ts
+at(x: number, y: number): this
+\`\`\`
+
+Places the note: where its first line starts, on its baseline, in paper millimetres from the sheet's bottom-left corner, Y up. Further lines follow below. Without it a note with a leader is put outside the view it points into, and one without a leader in the top-left corner of the sheet's frame.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`x\` | \`number\` | Millimetres from the left edge of the paper |
+| \`y\` | \`number\` | Millimetres from the bottom edge of the paper |
+
+### leader()
+
+\`\`\`ts
+leader(reference: ViewReference): this
+\`\`\`
+
+Points the note at geometry of a view on the same sheet: an arrowhead on a point, on the middle of an edge, or on the rim of a circle or a hole; a dot on a face seen from the front. A reference that names nothing, or geometry its view does not show, leaves the note dangling.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`reference\` | [\`ViewReference\`](/docs/api/types/view-reference) | What the leader points at |
+
+### name()
+
+\`\`\`ts
+name(value: string): this
+\`\`\`
+
+Names the note's row in the timeline. A note with no name is "Note 1", "Note 2", ….
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`value\` | \`string\` | The note's name |
 `,
 
   Vertex: (type) => `---

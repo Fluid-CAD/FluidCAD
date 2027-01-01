@@ -1,0 +1,53 @@
+---
+sidebar_position: 7
+title: "radius"
+description: "Dimensions the radius of a circle or an arc of a view's model."
+---
+
+# radius()
+
+Dimensions the radius of a circle or an arc of a view's model.
+
+```js
+radius(top.edges(edge().arc(10).nearest('y')));                 // a rounded corner seen along its axis
+radius(top.edges(edge().arc(8))).labelAt(12, 12);
+
+```
+The reference is a circular edge or a cylindrical face, in a view that
+looks along its axis. The dimension is a leader to the arc, pointing at
+its centre, the value stated with an R. `.labelAt(u, v)` puts the value
+`(u, v)` millimetres of paper from the centre, as a sketch's radius
+takes it: inside the arc the leader starts at the centre, outside it
+points at the rim. `.precision(decimals)`, `.prefix(text)`,
+`.suffix(text)` and `.name(label)` as on `dimension()`.
+
+**Returns**: [**`RadialDimension`**](/docs/api/types/radial-dimension)
+
+:::tip
+See the [guide](/docs/drawings/dimensions) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+radius(reference: ViewReference): RadialDimension
+```
+
+Dimensions the radius of a circle or an arc of a view's model.
+
+```js
+radius(top.edges(edge().arc(10).nearest('y')));                 // a rounded corner seen along its axis
+radius(top.edges(edge().arc(8))).labelAt(12, 12);
+
+```
+The reference is a circular edge or a cylindrical face, in a view that
+looks along its axis. The dimension is a leader to the arc, pointing at
+its centre, the value stated with an R. `.labelAt(u, v)` puts the value
+`(u, v)` millimetres of paper from the centre, as a sketch's radius
+takes it: inside the arc the leader starts at the centre, outside it
+points at the rim. `.precision(decimals)`, `.prefix(text)`,
+`.suffix(text)` and `.name(label)` as on `dimension()`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `reference` | [ViewReference](/docs/api/types/view-reference) | A circular edge or a cylindrical face of a view's model. |

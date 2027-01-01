@@ -1,0 +1,53 @@
+---
+sidebar_position: 10
+title: "centerMark"
+description: "Draws a center mark on a circle of a view: a small cross at its centre and four arms running past it."
+---
+
+# centerMark()
+
+Draws a center mark on a circle of a view: a small cross at its centre
+and four arms running past it.
+
+```js
+centerMark(top.edges(edge().arc(10).nearest('y')));  // a rounded corner's centre
+centerMark(top.edges(edge().arc(8)));
+
+```
+A view marks every whole cylinder it sees along its axis by itself
+(`view.centerlines(false)` turns that off); this is for what that leaves
+out — an arc, a fillet. The reference is a circular edge or a
+cylindrical face, in a view that looks along its axis. A dimension to
+the `.center()` of what is marked starts its extension line where the
+mark's arm ends.
+
+**Returns**: [**`Centerline`**](/docs/api/types/centerline)
+
+:::tip
+See the [guide](/docs/drawings/centerlines) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+centerMark(reference: ViewReference): Centerline
+```
+
+Draws a center mark on a circle of a view: a small cross at its centre
+and four arms running past it.
+
+```js
+centerMark(top.edges(edge().arc(10).nearest('y')));  // a rounded corner's centre
+centerMark(top.edges(edge().arc(8)));
+
+```
+A view marks every whole cylinder it sees along its axis by itself
+(`view.centerlines(false)` turns that off); this is for what that leaves
+out — an arc, a fillet. The reference is a circular edge or a
+cylindrical face, in a view that looks along its axis. A dimension to
+the `.center()` of what is marked starts its extension line where the
+mark's arm ends.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `reference` | [ViewReference](/docs/api/types/view-reference) |  |

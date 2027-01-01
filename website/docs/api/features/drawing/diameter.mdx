@@ -1,0 +1,69 @@
+---
+sidebar_position: 6
+title: "diameter"
+description: "Dimensions the diameter of a circle or a cylinder of a view's model."
+---
+
+# diameter()
+
+Dimensions the diameter of a circle or a cylinder of a view's model.
+
+```js
+diameter(top.feature('Bore').internalFaces());                  // a hole seen along its axis: a leader through its centre
+diameter(top.edges(edge().circle(30))).labelAt(20, 20);
+diameter(front.feature('Boss').sideFaces());                    // a cylinder seen from the side: across its two outline lines
+diameter(top.feature('Bore').internalFaces()).prefix('2× ').suffix(' H7').precision(1);
+
+```
+The reference is a circular edge or a cylindrical face. A view that
+looks along its axis shows a circle (or an arc): the dimension is a
+leader through the centre, the value from the model's own curve or
+surface, stated with a ⌀ (Ø where the sheet's font has no ⌀).
+`.labelAt(u, v)` puts the value `(u, v)` millimetres of paper from the
+centre, as a sketch's diameter takes it, and the leader turns to pass
+through it. A view that sees the cylinder from the side draws the
+diameter between its two outline lines, as `dimension()` draws a length,
+and `.labelAt(u, v)` reads as it does there.
+
+`.precision(decimals)`, `.prefix(text)`, `.suffix(text)` and
+`.name(label)` as on `dimension()`. A reference that names nothing, or
+nothing round, leaves the row dangling.
+
+**Returns**: [**`RadialDimension`**](/docs/api/types/radial-dimension)
+
+:::tip
+See the [guide](/docs/drawings/dimensions) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+diameter(reference: ViewReference): RadialDimension
+```
+
+Dimensions the diameter of a circle or a cylinder of a view's model.
+
+```js
+diameter(top.feature('Bore').internalFaces());                  // a hole seen along its axis: a leader through its centre
+diameter(top.edges(edge().circle(30))).labelAt(20, 20);
+diameter(front.feature('Boss').sideFaces());                    // a cylinder seen from the side: across its two outline lines
+diameter(top.feature('Bore').internalFaces()).prefix('2× ').suffix(' H7').precision(1);
+
+```
+The reference is a circular edge or a cylindrical face. A view that
+looks along its axis shows a circle (or an arc): the dimension is a
+leader through the centre, the value from the model's own curve or
+surface, stated with a ⌀ (Ø where the sheet's font has no ⌀).
+`.labelAt(u, v)` puts the value `(u, v)` millimetres of paper from the
+centre, as a sketch's diameter takes it, and the leader turns to pass
+through it. A view that sees the cylinder from the side draws the
+diameter between its two outline lines, as `dimension()` draws a length,
+and `.labelAt(u, v)` reads as it does there.
+
+`.precision(decimals)`, `.prefix(text)`, `.suffix(text)` and
+`.name(label)` as on `dimension()`. A reference that names nothing, or
+nothing round, leaves the row dangling.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `reference` | [ViewReference](/docs/api/types/view-reference) | A circular edge or a cylindrical face of a view's model. |

@@ -1,0 +1,67 @@
+---
+sidebar_position: 8
+title: "Styles and standards"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import styleIso from '!!raw-loader!./_examples/styles-iso.drawing.js';
+import styleAsme from '!!raw-loader!./_examples/styles-asme.drawing.js';
+import styleOverride from '!!raw-loader!./_examples/styles-override.drawing.js';
+
+# Styles and standards
+
+A sheet's `standard` sets more than [first or third angle](/docs/drawings/sheets#first-and-third-angle). It also gives the sheet its **style**: the line widths, the text height, and how dimensions, centerlines and notes are drawn. `style` in the sheet's options states any of those values itself.
+
+```js
+sheet('A3');                                    // the 'iso' style
+sheet('B', { standard: 'asme' });               // the 'asme' style
+sheet('A3', { style: { dimension: { textHeight: 5, decimalSeparator: '.' } } });
+```
+
+:::caution
+The two styles are FluidCAD's own presets. Their values have not been checked against the ISO or ASME standards, and a sheet makes no claim to conform to either.
+:::
+
+## The two styles
+
+The same three dimensions on an `'iso'` sheet and on an `'asme'` sheet. Only the standard differs.
+
+<ModeTable columns={[
+  {title: "standard: 'iso'", image: '/img/docs/drawings/styles-iso.png', source: styleIso, description: 'A value lies along its dimension line, above it, and a comma stands before its decimals.'},
+  {title: "standard: 'asme'", image: '/img/docs/drawings/styles-asme.png', source: styleAsme, description: 'A value stays upright, in a break of its dimension line, and a point stands before its decimals.'},
+]} />
+
+You choose the standard when you [add or change a sheet](/docs/drawings/sheets#with-the-mouse). The style's own values are set in code.
+
+## Stating a value yourself
+
+`style` takes three groups, `widths`, `text` and `dimension`. What you leave out stays the standard's. Lengths are millimetres of paper, whatever the scale of a view.
+
+![The front view with larger dimension text and arrowheads, upright values and a point before the decimals, on an iso sheet](/img/docs/drawings/styles-override.png)
+
+<ExplainedCode code={styleOverride} fileName="styles-override.drawing.js" />
+
+| `style.` | `'iso'` | `'asme'` | What it is |
+|---|---|---|---|
+| `widths.wide`, `widths.narrow` | 0.5, 0.25 | 0.6, 0.3 | The two line widths. 0.7 and 0.35 on paper 841 mm long or more |
+| `text.font`, `text.height` | Liberation Sans, 3.5 | Liberation Sans, 3 | The title block's text |
+| `dimension.textHeight` | 3.5 | 3 | A dimension's value, and a note's text |
+| `dimension.arrowLength`, `dimension.arrowWidth` | 3, 0.8 | 3.2, 1.07 | An arrowhead, from its tip to its base and across its base |
+| `dimension.extensionGap` | 1 | 1.5 | The blank between what is measured and the start of an extension line |
+| `dimension.extensionOvershoot` | 2 | 3 | How far an extension line runs past the dimension line |
+| `dimension.textGap` | 1 | 1.5 | The blank between the dimension line and its value |
+| `dimension.offset`, `dimension.spacing` | 10, 8 | 10, 8 | How far the first dimension you did not place stands off its view's outline, and each further one off the one before |
+| `dimension.text` | `'aligned'` | `'horizontal'` | `'aligned'`: the value lies along its line, above it. `'horizontal'`: it stays upright, in a break of the line |
+| `dimension.decimalSeparator` | `','` | `'.'` | The mark before a value's decimals |
+| `dimension.centerlineOvershoot` | 3 | 3 | How far a centerline runs past what it is the axis of, and a center mark's arms past their circle |
+| `dimension.centerMarkSize` | 1.5 | 1.5 | Half the length of each stroke of a center mark's cross |
+| `dimension.leaderLanding` | 4 | 4 | The level stretch a leader ends in beside its text |
+
+A style belongs to its sheet: each `sheet()` of a drawing has its own.
+
+A key the style does not have, or a value it cannot use, is an error on the sheet's row that lists the keys. The sheet keeps its size and its standard, and is drawn with the standard's own style.
+
+## In an exported file
+
+An SVG draws the dimensions, centerlines and notes as the page shows them. A DXF writes them as lines, arrowheads and text: the lines on three layers, `DIMENSIONS`, `CENTERLINES` and `NOTES`, and the text on the sheet's `TEXT` layer. They are not DXF dimension objects: a CAD program shows them, and does not measure with them.

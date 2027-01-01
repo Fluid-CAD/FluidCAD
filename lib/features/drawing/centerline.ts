@@ -47,7 +47,7 @@ export class CenterlineObject extends AnnotationObject {
     const statement = this.statement();
     if (given.length === 0 || !given.every((reference) => reference instanceof ViewReference)) {
       this.reject(kind === 'center-mark'
-        ? "centerMark(): takes a reference to a circle or a cylinder of a view's model — centerMark(top.feature('Round').sideFaces(0))."
+        ? "centerMark(): takes a reference to a circle or a cylinder of a view's model — centerMark(top.edges(edge().arc(10)))."
         : "centerline(): takes one or two references to a view's model — centerline(front.feature('Bore').internalFaces()).");
       return;
     }

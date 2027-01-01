@@ -1,0 +1,38 @@
+---
+sidebar_position: 12.79982
+title: "ViewFeature"
+description: "A feature of a view's part, returned by view.feature(name), for naming its geometry."
+---
+
+# ViewFeature
+
+A feature of a view's part, returned by `feature(name)` of a [`DrawingView`](/docs/api/types/drawing-view). It answers the feature's own bucket accessors, with the indices and filters they take in a part file, each returning a [`ViewReference`](/docs/api/types/view-reference). There is nothing else on it. See the [guide](/docs/drawings/references).
+
+```js
+front.feature('Base').startFaces();                      // every face of the bucket
+top.feature('Holes').internalFaces(0);                   // one of them, by index
+front.feature('Body').sideFaces(face().onPlane('xy'));   // those a filter keeps
+```
+
+## Methods
+
+```ts
+startEdges(...args: (number | EdgeFilter)[]): ViewReference
+endEdges(...args: (number | EdgeFilter)[]): ViewReference
+sideEdges(...args: (number | EdgeFilter)[]): ViewReference
+capEdges(...args: (number | EdgeFilter)[]): ViewReference
+internalEdges(...args: (number | EdgeFilter)[]): ViewReference
+boundaryEdges(...args: (number | EdgeFilter)[]): ViewReference
+edges(...args: (number | EdgeFilter)[]): ViewReference
+startFaces(...args: (number | FaceFilter)[]): ViewReference
+endFaces(...args: (number | FaceFilter)[]): ViewReference
+sideFaces(...args: (number | FaceFilter)[]): ViewReference
+capFaces(...args: (number | FaceFilter)[]): ViewReference
+internalFaces(...args: (number | FaceFilter)[]): ViewReference
+bendFaces(...args: (number | FaceFilter)[]): ViewReference
+faces(...args: (number | FaceFilter)[]): ViewReference
+```
+
+A bucket a custom feature declares is read the same way, by its accessor's name.
+
+Which of these a feature answers depends on the feature: an extrude or a cut has start, end, side, cap and internal buckets, and a feature with no buckets of its own, such as a fillet, has none. A bucket the feature does not have leaves the annotation's row dangling, and the row's message lists the ones it has. For geometry no bucket names, use `edges(filter)` or `faces(filter)` of the view.

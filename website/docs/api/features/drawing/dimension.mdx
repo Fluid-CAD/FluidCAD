@@ -1,0 +1,128 @@
+---
+sidebar_position: 5
+title: "dimension"
+description: "Dimensions the model of a view: a linear dimension between two references, or along one."
+---
+
+# dimension()
+
+Dimensions the model of a view: a linear dimension between two
+references, or along one.
+
+```js
+const front = view(bracket, 'front').at(120, 170);
+
+dimension(front.feature('Foot').startEdges(), front.feature('Wall').endEdges());   // between two parallel lines
+dimension(front.feature('Bore').sideFaces().center(), front.edges(edge().line().onPlane('yz'))).horizontal();
+dimension(front.feature('Wall').sideEdges(0));                                    // the length of one edge
+dimension(front.feature('Bore').sideFaces());                                     // a cylinder seen from the side: its diameter
+dimension(front.feature('Foot').startEdges(0).start(), front.feature('Wall').endEdges(0).end())
+  .vertical().labelAt(0, -12).name('Height');
+
+```
+A reference names geometry of the part through the view that shows it:
+`view.feature('Name')` with one of the feature's buckets (`startEdges`,
+`endEdges`, `sideEdges`, `startFaces`, `endFaces`, `sideFaces`,
+`capFaces`, `internalFaces`, …, with the indices and filters they take in
+a part file), `view.edges(filter)` / `view.faces(filter)` over the whole
+model, or `view.exposed('name')`. `.start()`, `.end()` and `.center()`
+take one point of it. What counts is how the reference looks in the view:
+everything it names seen as one point, or as one straight line — so a
+face seen edge-on is a line, and so are the end edges of a boss seen from
+the side.
+
+- **Two points**: the distance between them — `.aligned()` (the default)
+  along the line between them, `.horizontal()` across the paper,
+  `.vertical()` up it.
+- **A point and a line, or two parallel lines**: the distance square to
+  the line.
+- **One straight edge**: its length. **One cylindrical face seen from the
+  side**: its diameter, across its two outline lines, stated with its ⌀
+  as `diameter()` states it.
+
+The value is measured on the model, in the model's unit, and stated in
+the drawing's unit; it follows the part when the part changes.
+`.labelAt(u, v)` places the value as it does in a sketch — `u` along the
+dimension line from its middle, `v` how far the line stands off what it
+measures — in millimetres of paper. `.precision(decimals)`,
+`.prefix(text)` and `.suffix(text)` say how the value is stated; the mark
+before its decimals is the sheet's style's. `.name(label)` names the row.
+
+A dimension nobody placed stands outside its view's outline, each
+further one a step beyond the one before, and keeps the style's offset
+clear of every other view: what does not fit between two views goes to
+the free side.
+
+A reference that names nothing any more — the feature was renamed or
+removed, the edge is gone, the view no longer shows it — leaves the
+dimension dangling: its row says why, nothing is drawn for it, and the
+rest of the sheet renders.
+
+**Returns**: [**`DrawingDimension`**](/docs/api/types/drawing-dimension)
+
+:::tip
+See the [guide](/docs/drawings/dimensions) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+dimension(a: ViewReference, b?: ViewReference): DrawingDimension
+```
+
+Dimensions the model of a view: a linear dimension between two
+references, or along one.
+
+```js
+const front = view(bracket, 'front').at(120, 170);
+
+dimension(front.feature('Foot').startEdges(), front.feature('Wall').endEdges());   // between two parallel lines
+dimension(front.feature('Bore').sideFaces().center(), front.edges(edge().line().onPlane('yz'))).horizontal();
+dimension(front.feature('Wall').sideEdges(0));                                    // the length of one edge
+dimension(front.feature('Bore').sideFaces());                                     // a cylinder seen from the side: its diameter
+dimension(front.feature('Foot').startEdges(0).start(), front.feature('Wall').endEdges(0).end())
+  .vertical().labelAt(0, -12).name('Height');
+
+```
+A reference names geometry of the part through the view that shows it:
+`view.feature('Name')` with one of the feature's buckets (`startEdges`,
+`endEdges`, `sideEdges`, `startFaces`, `endFaces`, `sideFaces`,
+`capFaces`, `internalFaces`, …, with the indices and filters they take in
+a part file), `view.edges(filter)` / `view.faces(filter)` over the whole
+model, or `view.exposed('name')`. `.start()`, `.end()` and `.center()`
+take one point of it. What counts is how the reference looks in the view:
+everything it names seen as one point, or as one straight line — so a
+face seen edge-on is a line, and so are the end edges of a boss seen from
+the side.
+
+- **Two points**: the distance between them — `.aligned()` (the default)
+  along the line between them, `.horizontal()` across the paper,
+  `.vertical()` up it.
+- **A point and a line, or two parallel lines**: the distance square to
+  the line.
+- **One straight edge**: its length. **One cylindrical face seen from the
+  side**: its diameter, across its two outline lines, stated with its ⌀
+  as `diameter()` states it.
+
+The value is measured on the model, in the model's unit, and stated in
+the drawing's unit; it follows the part when the part changes.
+`.labelAt(u, v)` places the value as it does in a sketch — `u` along the
+dimension line from its middle, `v` how far the line stands off what it
+measures — in millimetres of paper. `.precision(decimals)`,
+`.prefix(text)` and `.suffix(text)` say how the value is stated; the mark
+before its decimals is the sheet's style's. `.name(label)` names the row.
+
+A dimension nobody placed stands outside its view's outline, each
+further one a step beyond the one before, and keeps the style's offset
+clear of every other view: what does not fit between two views goes to
+the free side.
+
+A reference that names nothing any more — the feature was renamed or
+removed, the edge is gone, the view no longer shows it — leaves the
+dimension dangling: its row says why, nothing is drawn for it, and the
+rest of the sheet renders.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `a` | [ViewReference](/docs/api/types/view-reference) | What the dimension starts at, or the one edge or cylinder it measures. |
+| `b` | [ViewReference](/docs/api/types/view-reference) | What it measures to. *(optional)* |

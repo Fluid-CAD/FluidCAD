@@ -98,6 +98,13 @@ export const features: FeatureEntry[] = [
   { name: 'sheet', displayName: 'sheet', category: 'drawing', sourceFile: 'core/drawing/sheet.ts', interfaceName: null, functionName: 'sheet', returnType: 'SheetObject', relatedGuide: '/docs/drawings/sheets', sidebarPosition: 2 },
   { name: 'view', displayName: 'view', category: 'drawing', sourceFile: 'core/drawing/view.ts', interfaceName: null, functionName: 'view', returnType: 'DrawingViewObject', relatedGuide: '/docs/drawings/views', sidebarPosition: 3 },
   { name: 'projectedView', displayName: 'projectedView', category: 'drawing', sourceFile: 'core/drawing/view.ts', interfaceName: null, functionName: 'projectedView', returnType: 'DrawingViewObject', relatedGuide: '/docs/drawings/views#projected-views', sidebarPosition: 4 },
+  { name: 'dimension', displayName: 'dimension', category: 'drawing', sourceFile: 'core/drawing/dimension.ts', interfaceName: null, functionName: 'dimension', returnType: 'DimensionObject', relatedGuide: '/docs/drawings/dimensions', sidebarPosition: 5 },
+  { name: 'diameter', displayName: 'diameter', category: 'drawing', sourceFile: 'core/drawing/radial.ts', interfaceName: null, functionName: 'diameter', returnType: 'RadialDimensionObject', relatedGuide: '/docs/drawings/dimensions', sidebarPosition: 6 },
+  { name: 'radius', displayName: 'radius', category: 'drawing', sourceFile: 'core/drawing/radial.ts', interfaceName: null, functionName: 'radius', returnType: 'RadialDimensionObject', relatedGuide: '/docs/drawings/dimensions', sidebarPosition: 7 },
+  { name: 'angle', displayName: 'angle', category: 'drawing', sourceFile: 'core/drawing/angle.ts', interfaceName: null, functionName: 'angle', returnType: 'AngularDimensionObject', relatedGuide: '/docs/drawings/dimensions', sidebarPosition: 8 },
+  { name: 'centerline', displayName: 'centerline', category: 'drawing', sourceFile: 'core/drawing/centerline.ts', interfaceName: null, functionName: 'centerline', returnType: 'CenterlineObject', relatedGuide: '/docs/drawings/centerlines', sidebarPosition: 9 },
+  { name: 'centerMark', displayName: 'centerMark', category: 'drawing', sourceFile: 'core/drawing/centerline.ts', interfaceName: null, functionName: 'centerMark', returnType: 'CenterlineObject', relatedGuide: '/docs/drawings/centerlines', sidebarPosition: 10 },
+  { name: 'note', displayName: 'note', category: 'drawing', sourceFile: 'core/drawing/note.ts', interfaceName: null, functionName: 'note', returnType: 'NoteObject', relatedGuide: '/docs/drawings/notes', sidebarPosition: 11 },
 
   // 2D Sketching — Basic Geometry
   { name: 'line', displayName: 'line', category: '2d', sourceFile: 'core/2d/line.ts', interfaceName: 'LineFunction', returnType: 'ISolvedLine', relatedGuide: '/docs/sketching/introduction', sidebarPosition: 1 },
@@ -241,6 +248,13 @@ export const types: TypeEntry[] = [
   // Drawings: classes, written as custom pages (api-doc-templates.ts)
   { name: 'SheetObject', displayName: 'Sheet', sourceFile: 'features/drawing/sheet.ts', sidebarPosition: 12.7997 },
   { name: 'DrawingViewObject', displayName: 'DrawingView', sourceFile: 'features/drawing/view.ts', sidebarPosition: 12.7998 },
+  { name: 'ViewReference', displayName: 'ViewReference', sourceFile: 'features/drawing/view-reference.ts', sidebarPosition: 12.79981 },
+  { name: 'ViewFeature', displayName: 'ViewFeature', sourceFile: 'features/drawing/view-reference.ts', sidebarPosition: 12.79982 },
+  { name: 'DimensionObject', displayName: 'DrawingDimension', sourceFile: 'features/drawing/dimension.ts', sidebarPosition: 12.79983 },
+  { name: 'RadialDimensionObject', displayName: 'RadialDimension', sourceFile: 'features/drawing/radial-dimension.ts', sidebarPosition: 12.79984 },
+  { name: 'AngularDimensionObject', displayName: 'AngularDimension', sourceFile: 'features/drawing/angular-dimension.ts', sidebarPosition: 12.79985 },
+  { name: 'CenterlineObject', displayName: 'Centerline', sourceFile: 'features/drawing/centerline.ts', sidebarPosition: 12.79986 },
+  { name: 'NoteObject', displayName: 'Note', sourceFile: 'features/drawing/note.ts', sidebarPosition: 12.79987 },
   { name: 'IHole', displayName: 'Hole', sourceFile: 'core/interfaces.ts', extendsType: 'ISceneObject', sidebarPosition: 12.8 },
   { name: 'IText', displayName: 'Text', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 17.5 },
   { name: 'IOffset', displayName: 'Offset', sourceFile: 'core/interfaces.ts', extendsType: 'IExtrudableGeometry', sidebarPosition: 32 },
@@ -378,6 +392,7 @@ export const optionsTypeProperties: Record<string, OptionsProperty[]> = {
   SheetOptions: [
     { name: 'standard', type: "'iso' | 'asme'", description: "The conventions the sheet follows, which fix its projection: `'iso'` is first angle, `'asme'` third angle; `'ansi'` is read as `'asme'`. Left out: `'asme'` for the sizes `'A'` to `'E'`, `'iso'` for every other.", optional: true },
     { name: 'orientation', type: "'landscape' | 'portrait'", description: "The paper lying (`'landscape'`, the default) or standing. Not for a size given as `{ width, height }`.", optional: true },
+    { name: 'style', type: '{ widths?, text?, dimension? }', description: "Values of the sheet's style stated over its standard's, lengths in millimetres of paper: `widths` (`wide`, `narrow`), `text` (`font`, `height`) and `dimension` (`textHeight`, `arrowLength`, `arrowWidth`, `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`, `text`: `'aligned'` or `'horizontal'`, `decimalSeparator`: `'.'` or `','`, `centerlineOvershoot`, `centerMarkSize`, `leaderLanding`). What is left out stays the standard's.", optional: true },
   ],
   LinearRepeatOptions: [
     { name: 'count', type: 'number | number[]', description: 'Number of instances per axis (including the original)', optional: false },
@@ -445,6 +460,11 @@ export const typeDisplayNameMap: Record<string, string> = {
   'ILoftedFlange': 'LoftedFlange',
   'SheetObject': 'Sheet',
   'DrawingViewObject': 'DrawingView',
+  'DimensionObject': 'DrawingDimension',
+  'RadialDimensionObject': 'RadialDimension',
+  'AngularDimensionObject': 'AngularDimension',
+  'CenterlineObject': 'Centerline',
+  'NoteObject': 'Note',
   'IHole': 'Hole',
   'IText': 'Text',
   'IOffset': 'Offset',

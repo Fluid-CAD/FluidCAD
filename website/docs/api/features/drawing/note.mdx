@@ -1,0 +1,63 @@
+---
+sidebar_position: 11
+title: "note"
+description: "Writes a note on the current sheet."
+---
+
+# note()
+
+Writes a note on the current sheet.
+
+```js
+note('BREAK ALL EDGES 0.5').at(30, 40);
+note('DRILL THROUGH\n2 PLACES').leader(top.feature('Bore').internalFaces());
+note('GROUND').leader(front.feature('Base').endFaces()).at(200, 180).name('Finish');
+
+```
+`.at(x, y)` places it: where its first line starts, on its baseline, in
+paper millimetres from the sheet's bottom-left corner. A line feed in
+the text starts a new line below. `.leader(ref)` points it at geometry
+of a view — a point of it, the middle of an edge, the rim of a circle or
+a hole; a face seen from the front takes a dot instead of an arrowhead.
+A note with a leader and no `.at()` is put outside the view it points
+into; one with neither starts in the top-left corner of the sheet's
+frame. `.name(label)` names the row.
+
+A leader whose reference names nothing any more leaves the note
+dangling, as a dimension is: its row says why and nothing is drawn.
+
+**Returns**: [**`Note`**](/docs/api/types/note)
+
+:::tip
+See the [guide](/docs/drawings/notes) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+note(text: string): Note
+```
+
+Writes a note on the current sheet.
+
+```js
+note('BREAK ALL EDGES 0.5').at(30, 40);
+note('DRILL THROUGH\n2 PLACES').leader(top.feature('Bore').internalFaces());
+note('GROUND').leader(front.feature('Base').endFaces()).at(200, 180).name('Finish');
+
+```
+`.at(x, y)` places it: where its first line starts, on its baseline, in
+paper millimetres from the sheet's bottom-left corner. A line feed in
+the text starts a new line below. `.leader(ref)` points it at geometry
+of a view — a point of it, the middle of an edge, the rim of a circle or
+a hole; a face seen from the front takes a dot instead of an arrowhead.
+A note with a leader and no `.at()` is put outside the view it points
+into; one with neither starts in the top-left corner of the sheet's
+frame. `.name(label)` names the row.
+
+A leader whose reference names nothing any more leaves the note
+dangling, as a dimension is: its row says why and nothing is drawn.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `text` | string | What the note says. |

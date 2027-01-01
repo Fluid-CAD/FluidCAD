@@ -10,9 +10,9 @@ import bracketDrawing from '!!raw-loader!./_examples/bracket.drawing.js';
 
 # Drawings
 
-A drawing is a file of its own, `<name>.drawing.js`, that puts views of a part on sheets of paper: a front view, the views projected from it, a pictorial view, each at a scale, inside a border with a title block. The views are drawn from the part itself, so the drawing follows the part: change the part and every view is drawn again.
+A drawing is a file of its own, `<name>.drawing.js`, that puts views of a part on sheets of paper: a front view, the views projected from it, a pictorial view, each at a scale, inside a border with a title block, with the dimensions, centerlines and notes written about them. The views are drawn from the part itself and the dimensions are measured on it, so the drawing follows the part: change the part and every view is drawn again, with every dimension stating the new size.
 
-You make a drawing on the sheet with the mouse, or write it in code. Either way each sheet and each view is a statement in the file: placing or dragging a view writes its statement, and editing the statement moves the view.
+You make a drawing on the sheet with the mouse, or write it in code. Either way each sheet, each view and each dimension is a statement in the file: placing or dragging a view writes its statement, and editing the statement moves the view.
 
 ![An A3 sheet with the front, top and left views of a bracket, a pictorial view and a title block](/img/docs/drawings/bracket-sheet.png)
 
@@ -24,10 +24,15 @@ The part is an ordinary part file. Its material is what the title block states, 
 
 - [Sheets](/docs/drawings/sheets): the paper sizes, first and third angle, several sheets, and the border and title block.
 - [Views](/docs/drawings/views): which side a view shows, where it sits, its scale, hidden lines, and views projected from another.
+- [Dimensions](/docs/drawings/dimensions): lengths, diameters, radii and angles, with the Dimension tool or in code.
+- [References](/docs/drawings/references): how a dimension points at the part, why it survives an edit, and what happens when it cannot.
+- [Centerlines](/docs/drawings/centerlines): the centerlines and center marks a view draws, and the ones you add.
+- [Notes](/docs/drawings/notes): text on the sheet, with or without a leader.
+- [Styles and standards](/docs/drawings/styles): how a sheet's standard draws all of this, and how to change it.
 
 ## The drawing file
 
-A drawing file imports its four statements from `fluidcad/drawing`, and the part from the part's own file:
+A drawing file imports its statements from `fluidcad/drawing`, and the part from the part's own file:
 
 | Statement | What it does |
 |---|---|
@@ -35,15 +40,23 @@ A drawing file imports its four statements from `fluidcad/drawing`, and the part
 | `sheet(size, options)` | Starts a sheet. The views after it, up to the next `sheet()`, are on it |
 | `view(part, orientation)` | Places a view of a part on the current sheet |
 | `projectedView(parent, side)` | Places a view projected from another, lined up beside it |
+| `dimension(a, b)`, `diameter(ref)`, `radius(ref)`, `angle(a, b)` | Dimension the part through a view: see [Dimensions](/docs/drawings/dimensions) |
+| `centerline(a, b)`, `centerMark(ref)` | Draw a centerline or a center mark on a view: see [Centerlines](/docs/drawings/centerlines) |
+| `note(text)` | Writes a note on the current sheet: see [Notes](/docs/drawings/notes) |
 
-A file holds one drawing, with as many sheets as it needs. The drawing must be exported: one that is declared and not exported is reported as "defined but never rendered". The modeling statements (`sketch`, `extrude`, …) and `unit()` are not allowed in a drawing file, and `sheet()`, `view()` and `projectedView()` are not allowed anywhere else.
+A file holds one drawing, with as many sheets as it needs. The drawing must be exported: one that is declared and not exported is reported as "defined but never rendered". The modeling statements (`sketch`, `extrude`, …) and `unit()` are not allowed in a drawing file, and the statements of `fluidcad/drawing` are not allowed anywhere else.
 
 ## Create a drawing
 
 ### Of a part
 
-1. Right-click the part's tab and choose **Create drawing…**.
-2. In the **Create drawing** dialog choose the sheet and the views, then click **Create**.
+1. Open the **Create drawing** dialog, one of three ways:
+   - Right-click the part's tab and choose **Create drawing…**.
+   - With the part's tab active, click **+** (Open a file) on the top bar and choose **Create drawing of "block"…**, the last row of the list.
+   - With the part's tab active, click **Find** on the toolbar (or press <kbd>S</kbd>), type `drawing` and choose **Create drawing**.
+2. In the dialog choose the sheet and the views, then click **Create**.
+
+![The Open a file list on a part's tab: the project's files, and the row Create drawing of "block"… at the end](/img/docs/ui/drawing-create-picker.png)
 
 ![The Create drawing dialog: Sheet size, Orientation, Standard, Views and Scale, with a sketch of the layout](/img/docs/ui/drawing-create-dialog.png)
 
@@ -68,20 +81,21 @@ Every edit draws the sheet again.
 
 ## The drawing tab
 
-While a drawing's tab is active, the sheet takes the place of the model, and the modeling tools are replaced by the drawing's own: **Undo**, **Redo**, **Insert view**, **Projected view**, **Fit** and **Export**.
+While a drawing's tab is active, the sheet takes the place of the model, and the modeling tools are replaced by the drawing's own: **Undo**, **Redo**, **Insert view**, **Projected view**, **Dimension**, **Centerline**, **Note**, **Fit** and **Export**.
 
 <UiFigure
   src="/img/docs/ui/drawing-tab.png"
-  alt="A drawing tab: the Sheets list and the timeline on the left, the A3 sheet in the middle with the top view picked, and its properties on the right"
+  alt="A drawing tab: the Sheets list and the timeline on the left, the A3 sheet in the middle with its dimensioned views and the top view picked, and the view's properties on the right"
   markers={[
-    {n: 1, x: 30.2, y: 2.6, label: 'Drawing tab', description: 'A drawing file opens as a tab like a part or an assembly, marked Drawing.'},
-    {n: 2, x: 12.2, y: 8.4, label: 'Toolbar', description: 'Undo and Redo step back and forth through your edits. Insert view and Projected view place views. Fit shows the whole sheet again. Export writes the sheets as SVG, PNG or DXF.'},
-    {n: 3, x: 11.8, y: 20.4, label: 'Sheets', description: 'One row per sheet, with its paper, its standard and how many views it holds. Click a row to show that sheet. The + adds a sheet, and a row\'s menu renames it, changes its paper or deletes it.'},
-    {n: 4, x: 11.8, y: 37.8, label: 'Timeline', description: 'The statements of the file: each sheet with its views under it. Click a row to pick its view. A row\'s menu renames or removes it.'},
-    {n: 5, x: 41.5, y: 58.1, label: 'A picked view', description: 'Click a view on the sheet to pick it, and drag it to move it. Its row is marked in the timeline and, when the code editor is open, its statement is shown there.'},
-    {n: 6, x: 89.4, y: 33, label: 'View properties', description: 'The picked view\'s name, scale, side or orientation, hidden lines and tangent edges. See Views.'},
-    {n: 7, x: 64.9, y: 81.7, label: 'Title block', description: 'Filled in by FluidCAD: see Sheets.'},
-    {n: 8, x: 95, y: 98.2, label: 'Caption', description: 'The name of the sheet on screen, its paper and its standard.'},
+    {n: 1, x: 27.5, y: 2.6, label: 'Drawing tab', description: 'A drawing file opens as a tab like a part or an assembly, marked Drawing.'},
+    {n: 2, x: 18.2, y: 8.6, label: 'Toolbar', description: 'Undo and Redo step back and forth through your edits. Insert view and Projected view place views. Dimension, Centerline and Note write on them. Fit shows the whole sheet again. Export writes the sheets as SVG, PNG or DXF.'},
+    {n: 3, x: 11.8, y: 15.2, label: 'Sheets', description: 'One row per sheet, with its paper, its standard and how many views it holds. Click a row to show that sheet. The + adds a sheet, and a row\'s menu renames it, changes its paper or deletes it.'},
+    {n: 4, x: 11.8, y: 26.3, label: 'Timeline', description: 'The statements of the file: each sheet with its views under it. Click a row to pick what it made. A row\'s menu renames or removes it.'},
+    {n: 5, x: 12, y: 60, label: 'Dimensions and annotations', description: 'Each dimension, centerline, center mark and note is a row under the view it is written about, with its value. See Dimensions.'},
+    {n: 6, x: 49.2, y: 68.1, label: 'A picked view', description: 'Click a view on the sheet to pick it, and drag it to move it. Its row is marked in the timeline and, when the code editor is open, its statement is shown there.'},
+    {n: 7, x: 89.4, y: 24.7, label: 'Properties', description: 'The picked view\'s name, scale, side or orientation, hidden lines, tangent edges and centerlines. A picked dimension or note shows its own. See Views and Dimensions.'},
+    {n: 8, x: 78.1, y: 86, label: 'Title block', description: 'Filled in by FluidCAD: see Sheets.'},
+    {n: 9, x: 95.2, y: 98.2, label: 'Caption', description: 'The name of the sheet on screen, its paper and its standard.'},
   ]}
 />
 
@@ -90,11 +104,12 @@ While a drawing's tab is active, the sheet takes the place of the model, and the
 - Every edit made with the mouse is one step of **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z), and is written to the drawing's file at once.
 - The sheet is drawn as it prints, black on white, in the light and the dark theme.
 - The sheet follows the files. Edit the drawing or the part it draws, and the sheet is drawn again. FluidCAD remembers each sheet's pan and zoom, and which sheet you were on, while the page is open.
-- A statement that cannot be built does not stop the others: its row turns red in the timeline with the reason, its sheet gets a red dot in the **Sheets** list, and the rest of the drawing is still drawn. If the file itself does not run, the last sheet that did stays on screen with the error above it.
+- Click a dimension or a note to pick it, and drag its value or its text to move it: see [Dimensions](/docs/drawings/dimensions#with-the-mouse).
+- A statement that cannot be built does not stop the others: its row turns red in the timeline with the reason, its sheet gets a red dot in the **Sheets** list, and the rest of the drawing is still drawn. A dimension that lost what it measures is marked the same way: see [References](/docs/drawings/references#dangling). If the file itself does not run, the last sheet that did stays on screen with the error above it.
 
 ## Export
 
-Click **Export** on the toolbar. The **Export drawing** dialog writes each sheet as the page shows it, with its border, its title block and every view at its place and scale.
+Click **Export** on the toolbar. The **Export drawing** dialog writes each sheet as the page shows it, with its border, its title block, every view at its place and scale, and its dimensions, centerlines and notes.
 
 ![The Export drawing dialog: Format SVG, PNG or DXF, Sheet, Stroke width (mm) and Stop at a row that did not build](/img/docs/ui/drawing-export-dialog.png)
 
@@ -104,7 +119,7 @@ Click **Export** on the toolbar. The **Export drawing** dialog writes each sheet
 | **Text** | DXF only. **As text, in the sheet's font** keeps the text editable; a program without the font draws it in another. **As outlines, no font needed** writes the outline of each letter instead |
 | **Sheet** | The sheet on screen, another one, or **All sheets**, which downloads them together as one zip |
 | **Stroke width (mm)** | One width for every line, in place of the sheet's own line widths. Leave it empty to keep them |
-| **Stop at a row that did not build** | Off: a view that did not build is left off the sheet, and the dialog says which. On: the export fails instead and writes nothing |
+| **Stop at a row that did not build** | Off: a view that did not build, or a [dangling](/docs/drawings/references#dangling) dimension, is left off the sheet, and the dialog says which. On: the export fails instead and writes nothing |
 
 The file is named after the drawing file: `bracket.svg`, or `bracket-1.svg`, `bracket-2.svg` for a drawing with several sheets.
 
@@ -112,7 +127,9 @@ From the command line, `fluidcad export svg` and `fluidcad export dxf` on a draw
 
 ## What drawings do not do yet
 
-- **No dimensions or annotations.** A sheet holds views, the border and the title block. There are no dimensions, notes, centre lines or symbols.
+- **Dimensions state a size and nothing more.** There are no tolerances, no chained, baseline or ordinate dimensions, no symbols for surface finish, welds or geometric tolerances, and no tables. A `.prefix()` or a `.suffix()` is text: ` H7` is written, not looked up.
+- **Nothing keeps dimensions apart.** A dimension can lie over another, or over a view that has grown: move it.
+- **A DXF has no dimension objects.** Dimensions are exported as lines, arrowheads and text.
 - **Parts only.** A view draws a `part()`. An assembly as a view's model is an error on that view's row.
 - **Solids only.** A view draws the part's solids. Surfaces are left out, with a warning on the view's row; a part made of surfaces alone is an error.
 - **No section or detail views.**
@@ -122,5 +139,5 @@ From the command line, `fluidcad export svg` and `fluidcad export dxf` on a draw
 - **The title block is filled in for you.** Its fields cannot be edited, and the sheet has one layout of border and title block per standard.
 
 :::caution
-The line widths, dash lengths, text heights, margins and the title block layout are FluidCAD's own presets. They have not been checked against the ISO or ASME standards, and a sheet makes no claim to conform to either.
+The line widths, dash lengths, text heights, margins, the title block layout and the way dimensions are drawn are FluidCAD's own presets. They have not been checked against the ISO or ASME standards, and a sheet makes no claim to conform to either.
 :::

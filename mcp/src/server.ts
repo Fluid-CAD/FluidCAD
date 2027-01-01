@@ -287,9 +287,14 @@ export const SERVER_INSTRUCTIONS = [
   '`drawing`, `sheet`, `view` and `projectedView` from "fluidcad/drawing"',
   'and the part it draws from the part\'s own file, and exports',
   '`drawing("Name", () => { sheet("A3"); const front = view(part, "front").at(120, 170); projectedView(front, "right"); })`.',
-  'Writing one renders it: its rows are its sheets and views, a view that',
-  'does not build is a `build-error` on its row, and get_scene_summary',
-  'lists them under `drawing`. export with `format: "svg"` or `"dxf"` then',
+  'It is dimensioned with `dimension`, `diameter`, `radius`, `angle`,',
+  '`centerline`, `centerMark` and `note` from the same module, which measure',
+  'the part through references such as `front.feature("Body").sideFaces()`:',
+  'read the fluidcad skill\'s references/drawings.md before writing one.',
+  'Writing one renders it: its rows are its sheets, views, dimensions and',
+  'annotations, a row that does not build is a `build-error` on its row (a',
+  'dimension whose reference names nothing is `dangling`), and',
+  'get_scene_summary lists them under `drawing`. export with `format: "svg"` or `"dxf"` then',
   'writes its sheets (`sheet`, `strict`) instead of a view on a plane; a drawing',
   'has no shapes to measure, screenshot or export as STEP.',
   '',
@@ -1670,7 +1675,7 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         strict: z
           .boolean()
           .optional()
-          .describe('SVG or DXF of a drawing file only: fail the export when a view of the sheet did not build, instead of writing the sheet without it and a warning. Defaults to false.'),
+          .describe('SVG or DXF of a drawing file only: fail the export when a row of the sheet did not build (a view, or a dangling dimension or annotation), instead of writing the sheet without it and a warning. Defaults to false.'),
         text: z
           .enum(['text', 'outlines'])
           .optional()

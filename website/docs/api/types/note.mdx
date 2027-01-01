@@ -1,0 +1,48 @@
+---
+sidebar_position: 12.79987
+title: "Note"
+description: "A note on a sheet, returned by note()."
+---
+
+# Note
+
+A note on a sheet, returned by [`note()`](/docs/api/features/drawing/note). Every method returns the note, so they chain. See the [guide](/docs/drawings/notes).
+
+## Methods
+
+### at()
+
+```ts
+at(x: number, y: number): this
+```
+
+Places the note: where its first line starts, on its baseline, in paper millimetres from the sheet's bottom-left corner, Y up. Further lines follow below. Without it a note with a leader is put outside the view it points into, and one without a leader in the top-left corner of the sheet's frame.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `x` | `number` | Millimetres from the left edge of the paper |
+| `y` | `number` | Millimetres from the bottom edge of the paper |
+
+### leader()
+
+```ts
+leader(reference: ViewReference): this
+```
+
+Points the note at geometry of a view on the same sheet: an arrowhead on a point, on the middle of an edge, or on the rim of a circle or a hole; a dot on a face seen from the front. A reference that names nothing, or geometry its view does not show, leaves the note dangling.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `reference` | [`ViewReference`](/docs/api/types/view-reference) | What the leader points at |
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Names the note's row in the timeline. A note with no name is "Note 1", "Note 2", ….
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | `string` | The note's name |

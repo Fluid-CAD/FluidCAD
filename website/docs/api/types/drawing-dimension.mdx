@@ -1,0 +1,96 @@
+---
+sidebar_position: 12.79983
+title: "DrawingDimension"
+description: "A linear dimension on a sheet, returned by dimension()."
+---
+
+# DrawingDimension
+
+A linear dimension on a sheet, returned by [`dimension()`](/docs/api/features/drawing/dimension). Every method returns the dimension, so they chain. See the [guide](/docs/drawings/dimensions).
+
+## Methods
+
+### horizontal()
+
+```ts
+horizontal(): this
+```
+
+Measures across the paper: the distance between the two references from left to right, whatever lies between them up and down.
+
+### vertical()
+
+```ts
+vertical(): this
+```
+
+Measures up the paper.
+
+### aligned()
+
+```ts
+aligned(): this
+```
+
+Measures along the line between two points, or square to a line. This is what a dimension does when no orientation is set.
+
+### labelAt()
+
+```ts
+labelAt(u: number, v: number): this
+```
+
+Places the value, in the dimension's own frame, so the placement follows the geometry when the part changes or the view moves. Both numbers are millimetres of paper, whatever the view's scale. `u` slides the value along the dimension line from its middle, and `v` is how far the dimension line stands off what it measures: positive is above the measured span, or to its left. Without it the value is placed clear of its view and of what is already written beside it.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `u` | `number` | Millimetres of paper, in the dimension's frame |
+| `v` | `number` | Millimetres of paper, in the dimension's frame |
+
+### precision()
+
+```ts
+precision(decimals: number): this
+```
+
+How many decimals the value is stated to, every one of them written: `.precision(2)` states 12.5 as "12.50". Without it a value has its unit's usual decimals at most, and no zeros at its end.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `decimals` | `number` | A whole number from 0 to 8 |
+
+### prefix()
+
+```ts
+prefix(text: string): this
+```
+
+What is written before the value, and before its ⌀ or R: `.prefix('4× ')` states "4× ⌀6".
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `text` | `string` | One line of text |
+
+### suffix()
+
+```ts
+suffix(text: string): this
+```
+
+What is written after the value: `.suffix(' H7')` states "⌀12 H7".
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `text` | `string` | One line of text |
+
+### name()
+
+```ts
+name(value: string): this
+```
+
+Names the dimension's row in the timeline. One with no name is "Dimension 1", "Diameter 1", "Radius 1", "Angle 1", … by its kind.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `value` | `string` | The row's name |

@@ -50,7 +50,7 @@ export function diameter(reference: ViewReference): RadialDimensionObject {
 /**
  * Dimensions the radius of a circle or an arc of a view's model.
  *
- *     radius(top.feature('Round').sideFaces(0));                      // a fillet seen along its axis
+ *     radius(top.edges(edge().arc(10).nearest('y')));                 // a rounded corner seen along its axis
  *     radius(top.edges(edge().arc(8))).labelAt(12, 12);
  *
  * The reference is a circular edge or a cylindrical face, in a view that

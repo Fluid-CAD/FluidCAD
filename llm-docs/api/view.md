@@ -1,10 +1,10 @@
 ---
 id: api/view
 title: view(part, orientation?) and projectedView(parent, side)
-summary: Places views of a part on the current sheet of a drawing. view() draws a part() definition from 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso' or { direction, up }; projectedView() draws the same part from one side of a parent view, lined up beside it by the sheet's first or third angle. Chain .at(x, y) (where the part's origin lands, paper mm from the bottom-left), .scale(paper, model), .hiddenLines(bool), .tangentEdges(mode), .rotate(deg), .configuration(name), .name(label). Parts only, solids only. Imported from fluidcad/drawing.
+summary: "Places views of a part on the current sheet of a drawing. view() draws a part() definition from 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso' or { direction, up }; projectedView() draws the same part from one side of a parent view, lined up beside it by the sheet's first or third angle. Chain .at(x, y) (where the part's origin lands, paper mm from the bottom-left), .scale(paper, model), .hiddenLines(bool), .tangentEdges(mode), .centerlines(bool), .rotate(deg), .configuration(name), .name(label). A view draws the centerlines and center marks of its part's cylinders by itself, and is how a dimension names the part's geometry: .feature(name), .exposed(name), .edges(filter), .faces(filter). Parts only, solids only. Imported from fluidcad/drawing."
 tags: [api, drawing, view, projection, projected view, scale, hidden lines, tangent edges, first angle, third angle]
 symbols: [view, projectedView]
-seeAlso: [api/drawing, api/sheet, concepts/drawings, api/part, api/configurations]
+seeAlso: [api/drawing, api/sheet, api/view-reference, api/drawing-dimension, api/centerline, concepts/drawings, api/part, api/configurations]
 ---
 
 # view, projectedView
@@ -19,10 +19,17 @@ projectedView(parent, side): DrawingView     // side: 'above' | 'below' | 'left'
   .scale(paper, model)         // .scale(1, 2) is 1:2; default 1:1
   .hiddenLines(show = true)    // hidden edges, dashed; default on
   .tangentEdges(mode)          // 'solid' (default) | 'phantom' | 'hidden'
+  .centerlines(show = true)    // the view's own centerlines and center marks; default on
   .rotate(degrees)             // view() only: counter-clockwise on the paper
   .configuration(name)         // view() only: a row of the part's configurations()
   .aligned(on = true)          // projectedView() only: false frees it from its parent's line
   .name(label)                 // the row's name; default "View 1", "Projected view 1"
+
+// references for dimensions, centerlines and notes — these return a reference, not the view:
+  .feature(name)               // a feature of the part: front.feature('Boss').endEdges()
+  .exposed(name)               // an expose('name', …) of the part
+  .edges(...filters)           // edges of the whole part, by edge() filter
+  .faces(...filters)           // faces of the whole part, by face() filter
 ```
 
 ```js
@@ -86,6 +93,31 @@ positive numbers. A ratio of true lengths: a part written in inches is
   borders) are drawn: `'solid'` narrow unbroken lines (default), `'phantom'`
   narrow long-dash-two-short lines, `'hidden'` not drawn.
 
+## Centerlines and center marks: .centerlines(bool)
+
+A view draws, by itself, a center mark on every whole cylinder it sees
+along its axis (a hole, a boss) and a centerline along every one it sees
+from the side. They belong to the view: they are not rows and need no
+statement. `.centerlines(false)` leaves them out; a projected view takes
+its parent's setting unless it sets its own. `centerline()` and
+`centerMark()` ([[api/centerline]]) add what the view leaves out: a line of
+symmetry, the centre of a fillet.
+
+## Naming the part's geometry
+
+`.feature(name)`, `.exposed(name)`, `.edges(filter)` and `.faces(filter)`
+name geometry of the part for a dimension, a centerline or a note's leader.
+They read the part and change nothing in it. Keep the view in a variable to
+use them:
+
+```js
+const front = view(mount, 'front').at(90, 200);
+dimension(front.feature('Body').sideFaces(face().onPlane('xy')));   // the underside, seen edge-on: its length
+```
+
+[[api/view-reference]] has the forms, which to prefer and what a reference
+is in each view; [[api/drawing-dimension]] the dimensions.
+
 ## projectedView(parent, side)
 
 The same part, seen from one side of `parent`, placed on that `side` of it
@@ -101,8 +133,8 @@ Which face it shows follows from the sheet's standard ([[api/sheet]]):
 | `'right'` | left | right |
 | `'left'` | right | left |
 
-- It takes its parent's scale, hidden lines and tangent edges unless it sets
-  its own.
+- It takes its parent's scale, hidden lines, tangent edges and centerlines
+  unless it sets its own.
 - `.at(x, y)` moves it along the line to its parent only: `x` counts for
   `'left'` / `'right'`, `y` for `'above'` / `'below'`; the other number is
   ignored.
@@ -135,7 +167,8 @@ views and sheets still render.
 - `view(): 'Bracket' has no configuration 'Long' — it declares no configurations()`
 - `view(): the part 'X' did not build — …`
 - `view(): the part 'Skin' has only surfaces — a view draws solids` (hint: `thicken(t, s)`)
-- `.scale(paper, model) takes two positive numbers`, `.at(x, y) takes two numbers`, `.rotate(degrees) takes a number`
+- `.scale(paper, model) takes two positive numbers`, `.at(x, y) takes two numbers`, `.rotate(degrees) takes a number`, `.centerlines() takes true or false`
+- `view(): .feature() takes the feature's name, e.g. front.feature('Boss').endEdges().` (thrown: the file's error)
 - `projectedView(): the side is 'above', 'below', 'left' or 'right', got "diagonal"`
 - `view(): only a projected view is lined up with a parent — .aligned() is for projectedView()`
 - `projectedView(): the parent view did not build` (fix the parent's row first)

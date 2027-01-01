@@ -44,7 +44,13 @@ website/docs/
                      parts and assemblies from the Custom dropdown)
   drawings/          introduction (what a *.drawing.js file is, the sample, the drawing tab, Export drawing, the limits),
                      sheets (sizes, first and third angle, several sheets, border and title block),
-                     views (orientation, .at(), scale, hidden lines, tangent edges, projected views, configurations, row errors).
+                     views (orientation, .at(), scale, hidden lines, tangent edges, projected views, configurations, row errors),
+                     dimensions (the Dimension tool and what each pick makes, dragging a value, the properties, dimension / diameter /
+                     radius / angle in code, the value, placement, row errors), references (view.feature / exposed / edges / faces,
+                     what survives an edit, dangling, Re-attach, what a rename follows), centerlines (what a view draws by itself,
+                     the Centerline tool, centerline / centerMark), notes (the Note tool, note().at().leader()),
+                     styles (the two standards' styles, sheet style overrides, annotations in SVG and DXF).
+                     The mouse workflow's figures are captures of the real drawing tab, 2880 x 1800, in `static/img/docs/ui/drawing-*.png`.
                      Figures are the sheets themselves: each `_examples/*.drawing.js` exported with
                      `fluidcad export svg` and turned into a PNG (`magick -density 150`), not screenshots;
                      every example carries `// @screenshot skip`. Its export is on import-export/export and cli

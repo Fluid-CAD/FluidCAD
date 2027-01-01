@@ -36,7 +36,7 @@ export class RadialDimensionObject extends DimensionBase {
       [reference],
       kind === 'diameter'
         ? "a reference to a circle or a cylinder of a view's model — diameter(top.feature('Bore').internalFaces())."
-        : "a reference to a circle or an arc of a view's model — radius(top.feature('Round').sideFaces()).",
+        : "a reference to a circle or an arc of a view's model — radius(top.edges(edge().arc(10))).",
     );
   }
 

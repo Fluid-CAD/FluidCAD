@@ -8,7 +8,9 @@ description: "A view of a part on a sheet, returned by view() and projectedView(
 
 A view of a part on a sheet, returned by [`view()`](/docs/api/features/drawing/view) and [`projectedView()`](/docs/api/features/drawing/projectedView). Every method returns the view, so they chain. See the [guide](/docs/drawings/views).
 
-A projected view takes its parent's scale, hidden lines and tangent edges unless it sets its own.
+A projected view takes its parent's scale, hidden lines, tangent edges and centerlines unless it sets its own.
+
+The view is also how a dimension, a centerline or a note names the part's geometry: `feature()`, `edges()`, `faces()` and `exposed()` return a [`ViewReference`](/docs/api/types/view-reference) and do not chain on. See [References](/docs/drawings/references).
 
 ## Methods
 
@@ -98,6 +100,30 @@ Whether a projected view stays lined up with its parent. Lined up — the defaul
 |-----------|------|-------------|
 | `on` | `boolean` | `false` frees the view from its parent's line; `true` lines it up again |
 
+### centerlines()
+
+```ts
+centerlines(show?: boolean): this
+```
+
+Whether the view draws centerlines and center marks by itself: a center mark on every whole cylinder it sees along its axis, such as a hole or a boss, and a centerline along every one it sees from the side. On when never set. [`centerline()`](/docs/api/features/drawing/centerline) and [`centerMark()`](/docs/api/features/drawing/centerMark) draw what this leaves out.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `show` | `boolean` | `true` (the default) draws them, `false` leaves them out *(optional)* |
+
+### aligned()
+
+```ts
+aligned(on?: boolean): this
+```
+
+A projected view only. `.aligned(false)` frees the view from its parent's line: `.at(x, y)` then places it anywhere on the sheet, both numbers counting, and it still shows the same face at its parent's scale. `.aligned(true)`, or no call, lines it up again.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `on` | `boolean` | `true` (the default) keeps the view lined up with its parent *(optional)* |
+
 ### name()
 
 ```ts
@@ -109,3 +135,51 @@ Names the view's row in the timeline. A view with no name is "View 1", "Projecte
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `value` | `string` | The view's name |
+
+### feature()
+
+```ts
+feature(name: string): ViewFeature
+```
+
+A feature of the part the view draws, for naming its geometry: `front.feature('Boss').endEdges()`. Returns a [`ViewFeature`](/docs/api/types/view-feature), which answers the feature's own buckets. The name is looked up when the annotation builds: a name the part does not have, or has twice, leaves that annotation's row dangling.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `name` | `string` | The feature's `.name()`, else its numbered label in the part's timeline (`'Extrude 2'`) |
+
+### edges()
+
+```ts
+edges(...filters: EdgeFilter[]): ViewReference
+```
+
+Edges of the whole part the view draws, by [edge filter](/docs/api/filters/edge-filter): for geometry no feature's bucket names, and for a part with no features, such as a STEP import. The least durable reference: prefer `feature()`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `filters` | `EdgeFilter[]` | `edge()` filters from `fluidcad/filters` |
+
+### faces()
+
+```ts
+faces(...filters: FaceFilter[]): ViewReference
+```
+
+Faces of the whole part the view draws, by [face filter](/docs/api/filters/face-filter): as `edges()`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `filters` | `FaceFilter[]` | `face()` filters from `fluidcad/filters` |
+
+### exposed()
+
+```ts
+exposed(name: string): ViewReference
+```
+
+What the part published under `name` with [`expose()`](/docs/api/features/assembly/expose). It reads the exposure and changes nothing in the part.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `name` | `string` | The name of one of the part's `expose()` statements |

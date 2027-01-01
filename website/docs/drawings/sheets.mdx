@@ -11,7 +11,7 @@ import twoSheets from '!!raw-loader!./_examples/two-sheets.drawing.js';
 
 # Sheets
 
-`sheet()` starts a sheet of the drawing: a piece of paper of a given size, with a border and a title block. Every `view()` and `projectedView()` written after it is on that sheet, up to the next `sheet()`.
+`sheet()` starts a sheet of the drawing: a piece of paper of a given size, with a border and a title block. Every view, dimension and note written after it is on that sheet, up to the next `sheet()`.
 
 ```js
 sheet('A3');                                  // A3 lying, first angle
@@ -66,7 +66,7 @@ The two sheets below place the same three statements. Only the standard differs.
   {title: "Third angle: standard: 'asme'", image: '/img/docs/drawings/third-angle.png', source: thirdAngle, description: 'Below the front view: the bottom view, the wall hidden behind the foot. On the right: the right view, the end of the foot in front of the wall.'},
 ]} />
 
-The symbol in the title block says which one the sheet uses. The standard also sets the sheet's margins, line widths and text height.
+The symbol in the title block says which one the sheet uses. The standard also sets the sheet's margins, line widths and text height. It sets how dimensions are drawn too: see [Styles and standards](/docs/drawings/styles).
 
 A view written with `view()` shows the side its statement names on either kind of sheet. Only projected views depend on the angle.
 

@@ -14,7 +14,7 @@ import barPart from '!!raw-loader!./_examples/bar.part.js';
 
 # Views
 
-`view(part, orientation)` places a view of a part on the current sheet: the part's solids as they look from one side, with the edges behind them dashed. `projectedView(parent, side)` places a view projected from another view and keeps the two lined up.
+`view(part, orientation)` places a view of a part on the current sheet: the part's solids as they look from one side, with the edges behind them dashed and the centres of its holes marked. `projectedView(parent, side)` places a view projected from another view and keeps the two lined up.
 
 The part is a [`part()`](/docs/part/part-definition) definition, usually imported from its part file. A view draws its solids. Surfaces are left out, with a warning on the view's row.
 
@@ -52,7 +52,7 @@ Press **Esc**, click **Cancel** or click **Insert view** again to put the tool d
 
 Pick a view to open its properties, docked on the right. Each change is written at once.
 
-![The properties of a projected view: Name, Model, Scale, Side of its parent, Hidden lines, Tangent edges and Aligned with parent](/img/docs/ui/drawing-view-properties.png)
+![The properties of a projected view: Name, Model, Scale, Side of its parent, Hidden lines, Tangent edges, Centerlines and Aligned with parent](/img/docs/ui/drawing-view-properties.png)
 
 | Field | What it does |
 |---|---|
@@ -62,17 +62,18 @@ Pick a view to open its properties, docked on the right. Each change is written 
 | **Side of its parent** | A projected view only: **Above**, **Below**, **Left** or **Right** |
 | **Hidden lines** | Whether hidden edges are drawn, dashed |
 | **Tangent edges** | **Solid**, **Phantom** or **Not drawn** |
+| **Centerlines** | Whether the view draws the [centerlines and center marks](/docs/drawings/centerlines) of the part's holes and cylinders |
 | **Rotation (degrees)** | A `view()` only: a turn on the paper |
 | **Configuration** | A `view()` of a part that has configurations: the one to draw |
 | **Aligned with parent** | A projected view only. Clear it to free the view from its parent's line; tick it to line the view up again |
 
-A projected view takes its scale, hidden lines and tangent edges from its parent. Such a value is marked **from** and the parent's name. Change it to give the view its own, and click **Use parent's** beside it to go back.
+A projected view takes its scale, hidden lines, tangent edges and centerlines from its parent. Such a value is marked **from** and the parent's name. Change it to give the view its own, and click **Use parent's** beside it to go back.
 
 If a change cannot be written, the reason is shown under the dialog and the view stays as it was.
 
 ### Delete a view
 
-Pick the view and press **Delete**, click **Delete** in its properties, or choose **Remove** in its timeline row's menu. Deleting a view that has projected views deletes them too: FluidCAD lists them and asks first.
+Pick the view and press **Delete**, click **Delete** in its properties, or choose **Remove** in its timeline row's menu. Deleting a view deletes the views projected from it and the dimensions, centerlines and notes written about it too: FluidCAD lists them and asks first.
 
 ## In code
 
@@ -84,6 +85,7 @@ Each chained method sets one thing about the view:
 | `.scale(paper, model)` | The scale | 1:1 |
 | `.hiddenLines(bool)` | Whether hidden edges are drawn | Drawn, dashed |
 | `.tangentEdges(mode)` | How smooth joins between faces are drawn | `'solid'` |
+| `.centerlines(bool)` | Whether the view draws the [centerlines and center marks](/docs/drawings/centerlines) of holes and cylinders | Drawn |
 | `.rotate(degrees)` | A turn on the paper | Not turned |
 | `.configuration(name)` | The row of the part's configurations to draw | The part as its file writes it |
 | `.name(label)` | The view's name in the timeline | "View 1", "Projected view 1", … |
@@ -160,7 +162,7 @@ A tangent edge is a smooth join between two faces, such as the border of a fille
 - **Which face it shows** follows from the sheet: on a first angle sheet the view below the front view is the top view, on a third angle sheet it is the bottom view. See [First and third angle](/docs/drawings/sheets#first-and-third-angle).
 - **It stays lined up** with its parent. A view on the left or the right is at its parent's height; a view above or below is in its parent's column.
 - **It sits 20 mm from its parent's edge** unless `.at(x, y)` moves it, and `.at()` moves it along the line between the two only: `x` counts for a view on the left or the right, `y` for a view above or below. The other number is ignored.
-- **It takes its parent's scale, hidden lines and tangent edges** unless it sets its own.
+- **It takes its parent's scale, hidden lines, tangent edges and centerlines** unless it sets its own.
 - **`.aligned(false)` frees it** from its parent's line: `.at(x, y)` then places it anywhere on the sheet, both numbers counting — `projectedView(front, 'right').aligned(false).at(300, 60)`. It still shows the same face and still takes its parent's scale. `.aligned(true)`, or no call, lines it up again.
 - **It follows its parent.** Move, scale or turn the parent and its projected views move with it.
 

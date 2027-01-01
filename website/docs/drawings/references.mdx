@@ -1,0 +1,123 @@
+---
+sidebar_position: 5
+title: "References"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import references from '!!raw-loader!./_examples/references.drawing.js';
+import blockPart from '!!raw-loader!./_examples/block.part.js';
+
+# References
+
+A dimension, a centerline, a center mark and a note's leader each point at geometry of the part. They do not hold the geometry: they hold a **reference**, a name for it, written through the view that shows it. Every time the sheet is drawn the reference is looked up in the part again, so the annotation follows the part as it changes.
+
+```js
+const front = view(block, 'front').at(95, 205);
+
+front.feature('Bore').internalFaces()           // a bucket of a feature, by the feature's name
+front.exposed('bore')                           // what the part published with expose()
+front.edges(edge().line().onPlane('yz'))        // a filter over the whole model
+front.feature('Holes').internalFaces(0).center()  // one point of a reference
+```
+
+When you pick an edge or a face with the [Dimension](/docs/drawings/dimensions#with-the-mouse), **Centerline** or **Note** tool, FluidCAD writes the reference for you.
+
+## The forms
+
+| Reference | Names |
+|---|---|
+| `view.feature('Name').<bucket>(…)` | Faces or edges a feature of the part made: `startFaces`, `endFaces`, `sideFaces`, `internalFaces`, `startEdges`, `endEdges`, `sideEdges`, … with the index or the [filter](/docs/3d-operations/selection-and-filters) the bucket takes in a part file |
+| `view.exposed('name')` | What the part published under that name with [`expose()`](/docs/part/expose) |
+| `view.edges(filter)`, `view.faces(filter)` | The edges or faces of the whole model that pass a filter |
+| `.start()`, `.end()` | One end of the edge a reference names |
+| `.center()` | The centre of a circle, a point on a cylinder's axis, or the middle of any other edge or face |
+
+![The front and top views of the block, dimensioned through a feature's buckets, an exposure, a filter and two centres](/img/docs/drawings/references.png)
+
+<ExplainedCode code={references} fileName="references.drawing.js" />
+
+<ExplainedCode code={blockPart} fileName="block.part.js" title="The part it draws" />
+
+### A feature and its buckets
+
+`view.feature('Body')` finds the feature the part's file names so with `.name('Body')`. A feature with no name is found by its row's label in the part's timeline, such as `'Extrude 2'`. That label counts the rows of its kind, so it moves when a feature is added before it: name the features a drawing references. The tools do this for you, and say so, the first time you pick geometry of a feature that has no name.
+
+The buckets are the feature's own, the ones a part file reads from it: see [Selection and filters](/docs/3d-operations/selection-and-filters). A feature that has none, such as a fillet, cannot be referenced this way: use `view.edges()` or `view.faces()` for what it made.
+
+### What the part exposes
+
+`view.exposed('bore')` reads an `expose('bore', …)` of the part. The part decides what the name stands for, so the part can be rebuilt another way and keep the name.
+
+Write the `expose()` after the features that cut into what it publishes. An exposure holds the faces as they were where it is written: a face that a later feature cuts is no longer the one the view draws, and the reference is reported as not visible.
+
+### A filter over the model
+
+`view.edges(filter)` and `view.faces(filter)` name geometry by where it is and what it is, whichever feature made it: `edge().line().onPlane('yz')`, `edge().arc(10).nearest('y')`, `face().cylinder(30)`. Nothing in them depends on a feature's name. They depend on the numbers: a filter that asks for an arc of radius 10 finds nothing when the radius becomes 12.
+
+### What a reference must look like
+
+What counts is how the reference looks in its view.
+
+- A **length** or a **centerline** needs each reference to be one point or one straight line in the view. A flat face seen edge-on is a line. So are the end edges of a boss seen from the side.
+- A **diameter**, a **radius** and a **center mark** need a circular edge or a cylindrical face.
+- A reference that names several things that are not on one line is refused: narrow it with an index or a filter, or take one point of it.
+
+The same reference can be a line in one view and a circle in another: `front.feature('Bore').internalFaces()` is the bore's axis in the front view, and its circle in the top view.
+
+## Why a dimension survives an edit
+
+A reference is looked up again each time the part is built. As long as it still names the same kind of thing, the annotation is drawn at the new place with the new value:
+
+- Change a size in the part, and every dimension states the new size.
+- Move a hole, and its center mark, its diameter and the dimensions to its centre move with it.
+- Add a feature that does not change what the reference names, and nothing happens to it.
+
+What a reference does not survive:
+
+- The feature it names is removed, or renamed by editing its `.name()` in the part's code.
+- The bucket comes to hold something else. `feature('Bore').internalFaces()` is one cylinder while the bore goes through; a bore that stops short has a floor as well, and the reference then names two faces. A filter keeps it to the cylinder: `internalFaces(face().cylinder())`.
+- The filter matches nothing any more, or the view no longer draws the geometry.
+
+## Dangling
+
+An annotation whose reference cannot be resolved is **dangling**. The drawing still draws, and says clearly what broke:
+
+- The row turns red in the timeline, with the reason. Its view and its sheet get a red dot, and so does the sheet's row in the **Sheets** list.
+- The reason is shown above the sheet.
+- A red pill at the bottom of the sheet counts them: "2 dangling dimensions". Click it to show the first in the code.
+- The annotation is drawn as a **red dashed ghost** where it last was, so you can see what is missing. The ghost is the page's own: it is not part of the sheet and is not exported.
+
+![A drawing with two dangling dimensions: their rows red in the timeline, the reason above the sheet, the two drawn as red dashed ghosts, and the pill that counts them](/img/docs/ui/drawing-dangling.png)
+
+The ghost is what the annotation drew the last time it was built, and is remembered while FluidCAD runs. A drawing opened with a reference already broken has the red row, the reason and the pill, and no ghost.
+
+### Re-attach
+
+To point a dangling annotation at other geometry:
+
+1. Pick it, by its ghost or its row, and click **Re-attach** in its properties. Or choose **Re-attach** in its row's menu.
+2. Click the edge, circle or point it is to measure now. For a dimension between two references, FluidCAD asks for the one that broke. Press <kbd>Tab</kbd> to give the other one instead.
+
+The statement keeps its name, its value's place and its prefix and suffix. Only the reference is written again. Press <kbd>Esc</kbd> to leave it as it is.
+
+![Re-attach armed on a dangling dimension: its ghost in red, the hint naming the reference to click, and the bore's outline under the pointer](/img/docs/ui/drawing-reattach.png)
+
+You can also fix the reference in the code, or put back in the part what the reference names: **Undo** in the part's tab brings a removed feature back, and the annotation with it.
+
+![The properties of a dangling diameter: the reason in red and the Re-attach button](/img/docs/ui/drawing-dangling-properties.png)
+
+### Export
+
+A dangling annotation is left off an exported sheet, and the export says so: the **Export drawing** dialog lists each one under "Exported, with a note", and the command line prints a warning for each. With **Stop at a row that did not build** on (`--strict` on the command line), the export fails instead and writes nothing.
+
+## Renaming a feature
+
+**Rename** on the feature's row in the part's timeline follows the name into the drawings: each `feature('old name')` on a view of that part is rewritten in the drawing's file, in the same step. Nothing dangles.
+
+What a rename does not follow:
+
+- **A name changed in the code.** Editing `.name('Bore')` in the part's file by hand changes the part only. The drawing still asks for `'Bore'`, and its annotations dangle until you re-attach them or change the name in the drawing too.
+- **A name that is not written as plain text**, such as `feature(name)` with a variable, or a view FluidCAD cannot trace back to the part. These are left as written, and FluidCAD says how many it left and where.
+- **Filters.** `view.edges()` and `view.faces()` hold no name, so a rename does not touch them.
+
+Removing a feature from the part does not ask about the drawings that reference it. They show the dangling annotations the next time they are drawn.

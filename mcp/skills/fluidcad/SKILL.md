@@ -403,13 +403,15 @@ A part that states `sheetMetal()` refuses `translate()`, `rotate()` and `copy()`
 
 ## Drawing files
 
-A technical drawing of a part (views on a sheet with a border and a title block) is a file of its own, `<name>.drawing.js`, written with `drawing()`, `sheet()`, `view()` and `projectedView()` from `fluidcad/drawing`. It imports the part's `part()` definition from the part's file and renders as sheets, not as a model. **`read references/drawings.md` before writing one.**
+A technical drawing of a part (dimensioned views on a sheet with a border and a title block) is a file of its own, `<name>.drawing.js`, written with `drawing()`, `sheet()`, `view()`, `projectedView()` and the annotation statements `dimension()`, `diameter()`, `radius()`, `angle()`, `centerline()`, `centerMark()` and `note()` from `fluidcad/drawing`. It imports the part's `part()` definition from the part's file and renders as sheets, not as a model. **`read references/drawings.md` before writing one.**
 
-1. **Finish the part first**, in its own `*.part.js` file, exported as `export const x = part("X", () => { … })`.
-2. **Tell the user the limits before writing**: no dimensions or annotations, no section or detail views, parts only (no assembly), solids only, SVG or DXF (no PDF). Never claim a sheet conforms to ISO or ASME.
+1. **Finish the part first**, in its own `*.part.js` file, exported as `export const x = part("X", () => { … })`, with a `.name("…")` on every feature the drawing will dimension.
+2. **Tell the user the limits before writing**: linear, diameter, radius and angle dimensions, centerlines and notes only (no tolerances, geometric tolerances or symbols), no section or detail views, parts only (no assembly), solids only, SVG or DXF (no PDF). Never claim a sheet conforms to ISO or ASME.
 3. **Write the sheet and its views**: `sheet("A3")`, a `view(part, "front").at(x, y).scale(1, 1)`, then `projectedView(front, "below")` and `projectedView(front, "right")`. `.at(x, y)` is where the part's origin lands, in paper millimetres from the sheet's bottom-left corner; work the layout out from the part's bounding box, because nothing reports an overlap.
-4. **Check it by its rows**: `write_file` renders it and a view that cannot be built is a `build-error` on its own row; `get_scene_summary` lists the sheets and views under `drawing`; `export` with `format: "svg"` returns each sheet's SVG to read. A drawing has no shapes to measure, validate or screenshot.
-5. **Hand over** with `export`, `format: "svg"` (or `"dxf"` when the user wants it in a CAD program), `saveAsPath` and `strict: true`.
+4. **Dimension it through references, not numbers**: `dimension(side.feature("Body").startFaces(), side.feature("Body").endFaces())`, `diameter(top.feature("Bore").internalFaces())`. A dimension measures the part and follows it. Prefer a named feature's bucket, then `view.exposed("name")`, then `view.edges(filter)` / `view.faces(filter)`; write each dimension in the view that shows its geometry as a line, a point or a circle; leave `.labelAt()` out at first.
+5. **Check it by its rows**: `write_file` renders it and a view that cannot be built is a `build-error` on its own row; `get_scene_summary` lists the sheets, views, dimensions and annotations under `drawing`. A dimension whose reference names nothing is `dangling: true` with the reason in `message`: fix the reference. Compare each dimension's `text` with the size the part should have. `export` with `format: "svg"` returns each sheet's SVG to read. A drawing has no shapes to measure, validate or screenshot.
+6. **After any later edit to the part, render the drawing again**: renaming or removing a feature in the part file leaves the drawing's references dangling, and nothing rewrites them for you.
+7. **Hand over** with `export`, `format: "svg"` (or `"dxf"` when the user wants it in a CAD program), `saveAsPath` and `strict: true`.
 
 This is not the view export: `export` with `format: "dxf"` or `"svg"` and a `plane`, on a part or an assembly, still writes one view of the model with no sheet (`references/handoff.md`). The file on screen decides which of the two an SVG export is.
 
@@ -424,7 +426,7 @@ Load only what the task needs, from this skill's `references/` folder. If you ar
 - `references/sketching.md`: read before the first sketch, or when a sketch solves somewhere you did not draw it.
 - `references/handoff.md`: read when the user wants an STL, a STEP, a DXF or SVG view of the model, the sheets of a drawing file, a sheet metal flat pattern, a package, or asks "how do I use this".
 - `references/sheet-metal.md`: read before the first sheet metal statement. Every tool of `fluidcad/sheet-metal` with what it needs and its doc page, what is not a sheet metal part, and the flat pattern's refusals.
-- `references/drawings.md`: read before writing a `*.drawing.js` drawing file. The statements of `fluidcad/drawing`, laying views out on a sheet, checking a drawing by its rows and its SVG, and what drawings cannot do yet.
+- `references/drawings.md`: read before writing a `*.drawing.js` drawing file. The statements of `fluidcad/drawing`, laying views out on a sheet, dimensioning through references to the part's features, reading a dangling row, checking a drawing by its rows and its SVG, and what drawings cannot do yet.
 
 Assemblies (parts, inserts, mates, connectors) are covered by the separate **fluidcad-assembly** skill; modeling from a drawing by **fluidcad-from-drawing**; writing a custom feature (a reusable feature type in a `*.feature.js` module, offered under the toolbar's Custom dropdown) by **fluidcad-custom-features**. All three are also served by the MCP server (`skill://fluidcad-assembly/SKILL.md`, `skill://fluidcad-from-drawing/SKILL.md`, `skill://fluidcad-custom-features/SKILL.md`, or `read_skill`).
 

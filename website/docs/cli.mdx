@@ -444,7 +444,7 @@ npx fluidcad export svg -e bracket.part.js --plane front      # a view export of
 | Flag | Description | Default |
 |------|-------------|---------|
 | `--sheet <number\|name>` | The one sheet to write, by its number from 1 or by its name | Every sheet |
-| `--strict` | Fail, writing nothing, when a view did not build | The view is left off its sheet, with a warning on stderr |
+| `--strict` | Fail, writing nothing, when a view did not build or a dimension is [dangling](/docs/drawings/references#dangling) | The view or the dimension is left off its sheet, with a warning on stderr |
 | `--stroke-width <mm>` | `export svg` only. One width for every line, in millimetres on paper | The sheet's own line widths |
 | `--text-outlines` | `export dxf` only. Write each text as the outlines of its letters, which need no font | Text is written as `TEXT` entities in the sheet's font |
 

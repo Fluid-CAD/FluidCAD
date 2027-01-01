@@ -1,0 +1,181 @@
+---
+sidebar_position: 4
+title: "Dimensions"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import {ModeTable} from '@site/src/components/docs/ModeTable';
+import blockPart from '!!raw-loader!./_examples/block.part.js';
+import blockDrawing from '!!raw-loader!./_examples/block.drawing.js';
+import linear from '!!raw-loader!./_examples/dimensions-linear.drawing.js';
+import round from '!!raw-loader!./_examples/dimensions-round.drawing.js';
+import angles from '!!raw-loader!./_examples/dimensions-angle.drawing.js';
+
+# Dimensions
+
+A dimension states a size of the part on the sheet: a length, a diameter, a radius or an angle. It is measured on the part itself, through the view that shows it, so its value follows the part: change the part and the dimension states the new size.
+
+You place dimensions on the sheet with the **Dimension** tool, or write them in code. Either way each one is a statement in the drawing file and a row under its view in the timeline.
+
+![An A3 sheet of a stepped block: its front, top and side views with lengths, diameters, a radius and an angle, a centerline, two notes and a pictorial view](/img/docs/drawings/block-sheet.png)
+
+<ExplainedCode code={blockDrawing} fileName="block.drawing.js" />
+
+<ExplainedCode code={blockPart} fileName="block.part.js" title="The part it draws" />
+
+How a dimension names what it measures, and what happens when the part loses it, is on [References](/docs/drawings/references).
+
+## With the mouse
+
+Click **Dimension** on the toolbar, or press <kbd>D</kbd>. One tool makes every kind of dimension: what you pick decides which.
+
+1. Move over a view. The edge, circle or point under the pointer is marked.
+2. Click it. The dimension it makes follows the pointer, with its value.
+3. Click on the sheet to place it, or click a second edge or point first and then place it.
+
+The tool stays on for the next dimension. Press <kbd>Esc</kbd> to take the last pick back, and again to put the tool down.
+
+![The Dimension tool: the block's underside picked in the front view, and its length, 100, following the pointer below the view](/img/docs/ui/drawing-dimension-length.png)
+
+| You pick | The tool makes |
+|---|---|
+| One straight edge | Its length |
+| One circle | Its diameter. An arc of less than half a turn: its radius |
+| One cylinder seen from the side (an outline line of a hole or a boss) | Its diameter, across its two outline lines |
+| Two parallel edges | The distance between them |
+| Two edges that cross | The angle between them |
+| A point and an edge | The distance from the point, square to the edge |
+| Two points | The distance between them: across the paper with the pointer above or below the two, up the paper with the pointer to their left or right, along the line between them anywhere else |
+
+As a second pick, a circle stands for its centre and a cylinder seen from the side for its axis. Both picks are in one view.
+
+![Two edges picked in the front view, the underside and the pad's top, and the height between them, 30, following the pointer on the left](/img/docs/ui/drawing-dimension-two-edges.png)
+
+A circle gives a leader through its centre. The value goes where you click:
+
+![A hole picked in the top view: its diameter, 12, on a leader through the centre, following the pointer](/img/docs/ui/drawing-dimension-diameter.png)
+
+Two edges that cross make two angles, one beside the other. Move the pointer into the one you want before you click:
+
+<ModeTable columns={[
+  {title: 'The pointer between the two edges', image: '/img/docs/ui/drawing-dimension-angle-135.png', description: 'The sector that holds both edges: 135°.'},
+  {title: 'The pointer beside them', image: '/img/docs/ui/drawing-dimension-angle-45.png', description: 'The sector beside it, what is left of a half turn: 45°. The statement gets .supplement().'},
+]} />
+
+The tool writes the statement for you, with a [reference](/docs/drawings/references) to what you picked and a `.labelAt()` for where you clicked. A feature of the part that has no name yet is given one in the part's file the first time you pick its geometry, and FluidCAD says so: the name is what the drawing finds it by.
+
+When a pick cannot be dimensioned, the reason is shown and nothing is written.
+
+### Move a value
+
+Drag a dimension's value to move it. The dimension line, or the leader, follows. The drop writes the statement's `.labelAt()` and is one step of **Undo**. Press <kbd>Esc</kbd> while dragging to put it back.
+
+![The length's value dragged away from the view: the dimension line follows it](/img/docs/ui/drawing-dimension-drag.png)
+
+### Dimension properties
+
+Click a dimension on the sheet, or its row in the timeline, to open its properties, docked on the right. Each change is written at once.
+
+![The properties of a diameter: Name, View, Value, Decimals, Prefix, Suffix and Reset position](/img/docs/ui/drawing-annotation-properties.png)
+
+| Field | What it does |
+|---|---|
+| **Name** | The dimension's name in the timeline |
+| **View** | The view it measures in |
+| **Value** | The value as the sheet states it |
+| **Measured** | A linear dimension only: **Aligned**, **Horizontal** or **Vertical** |
+| **Supplementary angle** | An angle only: measure the angle beside the one that holds both lines |
+| **Decimals** | How many decimals the value is stated with. **Use default** goes back to the unit's own |
+| **Prefix**, **Suffix** | Text before and after the value, such as `2× ` and ` H7` |
+| **Reset position** | Takes the `.labelAt()` away: FluidCAD places the dimension again |
+
+### Delete a dimension
+
+Pick it and press <kbd>Delete</kbd>, click **Delete** in its properties, or choose **Remove** in its row's menu.
+
+## In code
+
+| Statement | Measures |
+|---|---|
+| `dimension(a, b)` | A distance between two references, or with one reference the length of an edge |
+| `diameter(ref)` | The diameter of a circle or a cylinder |
+| `radius(ref)` | The radius of a circle or an arc |
+| `angle(a, b)` | The angle between two straight things |
+
+They are imported from `fluidcad/drawing`. `diameter`, `radius` and `angle` are also the names of a sketch's constraints in `fluidcad/constraints`: a drawing file imports the drawing ones.
+
+Each chained method sets one thing:
+
+| Method | Sets | When left out |
+|---|---|---|
+| `.labelAt(u, v)` | Where the value sits, in millimetres of paper | FluidCAD places it outside the view |
+| `.precision(decimals)` | How many decimals the value is stated with | The unit's usual decimals at most, with no zeros at the end |
+| `.prefix(text)` | Text before the value | None |
+| `.suffix(text)` | Text after the value | None |
+| `.name(label)` | The row's name in the timeline | "Dimension 1", "Diameter 1", "Radius 1", "Angle 1", … |
+| `.horizontal()`, `.vertical()`, `.aligned()` | `dimension()` between two points only: what is measured | `.aligned()` |
+| `.supplement()` | `angle()` only: the angle beside | The sector that holds both lines |
+
+## Lengths
+
+`dimension()` measures by how its references look in the view: each is a point or a straight line there. A flat face seen edge-on is a line, and so is a cylinder seen from the side, which stands for its axis.
+
+| References | Measures |
+|---|---|
+| One straight edge, or one face seen edge-on | Its length |
+| One cylinder seen from the side | Its diameter, stated with the diameter sign |
+| Two parallel lines | The distance between them |
+| A point and a line | The distance from the point, square to the line |
+| Two points | The distance between them: `.aligned()` along the line between them, `.horizontal()` across the paper, `.vertical()` up it |
+
+![The front view of the block with its length, its height, the bore's position, and the ramp measured along itself and across the paper](/img/docs/drawings/dimensions-linear.png)
+
+<ExplainedCode code={linear} fileName="dimensions-linear.drawing.js" />
+
+`.labelAt(u, v)` reads as it does in a sketch: `u` moves the value along the dimension line from its middle, and `v` is how far the line stands off what it measures.
+
+## Diameters and radii
+
+`diameter(ref)` and `radius(ref)` take a circular edge or a cylindrical face. In a view that looks along its axis, the dimension is a leader: a diameter's passes through the centre, a radius's points at the arc. `.labelAt(u, v)` puts the value `u` across and `v` up from the centre, and the leader turns to pass through it.
+
+![The top view of the block: the bore's diameter with a suffix, the counterbore's, the two holes' with a prefix, and the corner's radius](/img/docs/drawings/dimensions-round.png)
+
+<ExplainedCode code={round} fileName="dimensions-round.drawing.js" />
+
+In a view that sees a cylinder from the side, `diameter()` is drawn between its two outline lines, as a length is.
+
+## Angles
+
+`angle(a, b)` measures between two straight lines of the view: straight edges, flat faces seen edge-on, or cylinders seen from the side. Two lines that cross make two angles. `angle()` measures the sector that holds both lines, and `.supplement()` the one beside it.
+
+![The front view twice: the 135 degrees between the base's top and the ramp, and with supplement() the 45 degrees beside it](/img/docs/drawings/dimensions-angle.png)
+
+<ExplainedCode code={angles} fileName="dimensions-angle.drawing.js" />
+
+`.labelAt(u, v)` puts the value `u` millimetres out from the corner along the middle of the angle and `v` to its side. The arc is drawn through it.
+
+## The value
+
+- **It is measured on the part**, not on the paper, so a view's scale does not change it.
+- **It is stated in the project's unit**: the `"unit"` of the project's [`fluidcad.json`](/docs/project-configuration), millimetres when there is none. That is not always the part's unit. A part written with `unit('in')` in a millimetre project has a 4 in side stated as `101.6`. The unit's name is not written on the sheet.
+- **Decimals**: at most the unit's usual number, and no zeros at the end: `100`, `25,46`. `.precision(1)` states exactly one: `100,0`.
+- **The mark before the decimals** is the sheet's: a comma on an `'iso'` sheet, a point on an `'asme'` one. See [Styles](/docs/drawings/styles).
+- **The diameter sign** is drawn as Ø.
+
+## Where a dimension is placed
+
+A dimension with no `.labelAt()` is placed outside its view's outline. Each further one on the same side stands a step beyond the one before, in the order the statements are written, so write the shorter one first. A dimension that does not fit between two views goes to the free side.
+
+A placed dimension keeps its `.labelAt()` when the part changes: the value stays that far from what it measures. Nothing moves it out of the way of a part that has grown, or of another dimension: drag it, or use **Reset position**.
+
+## When a dimension cannot be drawn
+
+A dimension whose reference names nothing in the part is **dangling**: its row turns red with the reason, nothing is drawn for it, and the rest of the sheet is still drawn. See [References](/docs/drawings/references#dangling).
+
+| The row says | Why |
+|---|---|
+| "… has no feature …" | The feature was renamed or removed in the part |
+| "… names no geometry in …" | The bucket is empty, or the filter matches nothing |
+| "… is not visible in this view" | The view does not draw what the reference names |
+| "… that are not on one line in this view" | The reference names several things, and a dimension is drawn to one point or one straight line. Narrow it with an index or a filter, or take a point of it |
+| "a dimension goes on a sheet, with the view it measures" | The statement is written before the first `sheet()` |

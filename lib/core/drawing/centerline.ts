@@ -41,7 +41,7 @@ export function centerline(a: ViewReference, b?: ViewReference): CenterlineObjec
  * Draws a center mark on a circle of a view: a small cross at its centre
  * and four arms running past it.
  *
- *     centerMark(top.feature('Round').sideFaces(0));       // a fillet's centre
+ *     centerMark(top.edges(edge().arc(10).nearest('y')));  // a rounded corner's centre
  *     centerMark(top.edges(edge().arc(8)));
  *
  * A view marks every whole cylinder it sees along its axis by itself

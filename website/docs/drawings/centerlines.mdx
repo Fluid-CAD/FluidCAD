@@ -1,0 +1,63 @@
+---
+sidebar_position: 6
+title: "Centerlines"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import centerlines from '!!raw-loader!./_examples/centerlines.drawing.js';
+
+# Centerlines and center marks
+
+A centerline is a narrow chain line along an axis or a line of symmetry. A center mark is a small cross at the centre of a circle, with four arms that run past the circle.
+
+A view draws most of them by itself. `centerline()` and `centerMark()`, or the **Centerline** tool, add the ones it leaves out.
+
+![The top view of the block twice. On the left its holes have center marks, and a centerline and a corner's center mark are added by hand. On the right the view draws none](/img/docs/drawings/centerlines.png)
+
+<ExplainedCode code={centerlines} fileName="centerlines.drawing.js" />
+
+## What a view draws by itself
+
+For every whole cylinder of the part, a hole or a boss:
+
+- a **center mark** in a view that looks along its axis,
+- a **centerline** along its axis in a view that sees it from the side.
+
+These are not statements and have no rows. They follow the part.
+
+`.centerlines(false)` on a view leaves them out. In the app, pick the view and clear **Centerlines** in its properties. A projected view takes the setting from its parent unless it sets its own. The centerlines and center marks written by hand are drawn either way.
+
+An arc, such as a rounded corner, and a line of symmetry are not marked by the view: add them by hand.
+
+## With the mouse
+
+Click **Centerline** on the toolbar. One tool makes both:
+
+| You click | The tool makes |
+|---|---|
+| A circle or an arc | A center mark at its centre |
+| A cylinder's outline line, in a view that sees it from the side | A centerline along its axis |
+| Two parallel edges | A centerline midway between them |
+| Two points | A centerline through them |
+
+A first click that makes nothing by itself, a straight edge or a point, waits for the second. Both are in one view.
+
+![The Centerline tool over a rounded corner of the top view: the arc is marked, and a click puts a center mark at its centre](/img/docs/ui/drawing-center-mark.png)
+
+![The Centerline tool after a click on one long side of the block: the hint asks for the second edge the centerline runs between](/img/docs/ui/drawing-centerline.png)
+
+The tool stays on. Press <kbd>Esc</kbd> to take a click back, and again to put the tool down. To delete a centerline or a center mark, pick it and press <kbd>Delete</kbd>, or choose **Remove** in its row's menu.
+
+## In code
+
+| Statement | Draws |
+|---|---|
+| `centerline(ref)` | The axis of a cylindrical face seen from the side, running past both its ends |
+| `centerline(a, b)` | A line through two points, or midway between two parallel lines over the stretch both cover |
+| `centerMark(ref)` | The mark of a circular edge or a cylindrical face, in a view that looks along its axis |
+
+Both take `.name(label)`. The arguments are [references](/docs/drawings/references), as a dimension's are, and a reference that names nothing leaves the row [dangling](/docs/drawings/references#dangling).
+
+A dimension to the `.center()` of something that carries a center mark starts its extension line where the mark's arm ends.
+
+How far a centerline runs past what it is the axis of, and the size of a center mark's cross, are the sheet's: see [Styles](/docs/drawings/styles).

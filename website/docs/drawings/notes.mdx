@@ -1,0 +1,52 @@
+---
+sidebar_position: 7
+title: "Notes"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import notes from '!!raw-loader!./_examples/notes.drawing.js';
+
+# Notes
+
+A note is text on the sheet. It stands by itself, or points at geometry of a view with a leader.
+
+![The top view of the block with a note of two lines on the sheet, a note with a leader that ends in a dot on the ramp, and one with an arrowhead on a hole's rim](/img/docs/drawings/notes.png)
+
+<ExplainedCode code={notes} fileName="notes.drawing.js" />
+
+## With the mouse
+
+Click **Note** on the toolbar.
+
+- **A note on the sheet**: click where it goes. Type the text in the box that opens and press <kbd>Enter</kbd>, or click **Add**.
+- **A note with a leader**: click the edge it points at first, then where the text goes, then type it.
+
+<kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. <kbd>Esc</kbd> or **Cancel** closes the box without writing a note.
+
+![The Note tool: the ramp's edge picked in the top view, a leader from it to the pointer, and the box with the note's text](/img/docs/ui/drawing-note.png)
+
+The tool stays on for the next note. Press <kbd>Esc</kbd> to put it down.
+
+- **Move a note**: drag its text. The leader follows.
+- **Change its text**: pick the note and edit **Text** in its properties. **Name** names its row, and **Reset position** takes its place away so FluidCAD places it again.
+- **Delete it**: pick it and press <kbd>Delete</kbd>, or choose **Remove** in its row's menu.
+
+## In code
+
+`note(text)` writes a note on the current sheet.
+
+| Method | Sets | When left out |
+|---|---|---|
+| `.at(x, y)` | Where the first line starts, on its baseline, in millimetres from the sheet's bottom-left corner | With a leader: outside the view it points into. With none: the top-left corner of the sheet's frame |
+| `.leader(ref)` | What the note points at: a [reference](/docs/drawings/references) to geometry of a view | No leader |
+| `.name(label)` | The row's name in the timeline | "Note 1", "Note 2", … |
+
+A line feed in the text, `\n`, starts a new line below.
+
+The leader ends on what the reference names: at a point, at the middle of an edge, or on the rim of a circle or a hole, with an arrowhead. On a face seen from the front it ends in a dot on the face.
+
+Two notes with no `.at()` and no leader start at the same place: give each an `.at()`.
+
+A note with a leader belongs to the view it points into and is listed under it. A note with none is listed under the sheet. A leader whose reference names nothing any more leaves the note [dangling](/docs/drawings/references#dangling), as a dimension is.
+
+Notes are set in the sheet's font at the height of the sheet's dimension text: see [Styles](/docs/drawings/styles).

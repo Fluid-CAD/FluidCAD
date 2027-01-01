@@ -10,6 +10,8 @@ A view of a part on a sheet, returned by [`view()`](/docs/api/features/drawing/v
 
 A projected view takes its parent's scale, hidden lines, tangent edges and centerlines unless it sets its own.
 
+A [`SectionView`](/docs/api/types/section-view), a [`DetailView`](/docs/api/types/detail-view) and an [`AuxiliaryView`](/docs/api/types/auxiliary-view) are views too: each has the methods of this page beside its own.
+
 The view is also how a dimension, a centerline or a note names the part's geometry: `feature()`, `edges()`, `faces()` and `exposed()` return a [`ViewReference`](/docs/api/types/view-reference) and do not chain on. See [References](/docs/drawings/references).
 
 ## Methods
@@ -94,7 +96,7 @@ The row of the part's [`configurations()`](/docs/part/configurations) table the 
 aligned(on: boolean = true): this
 ```
 
-Whether a projected view stays lined up with its parent. Lined up — the default, and `.aligned(true)` — `.at(x, y)` moves it along the line between the two only. `.aligned(false)` frees it: `.at(x, y)` then places it anywhere on the sheet, both numbers counting, while it still shows the same face and still takes its parent's scale, hidden lines and tangent edges. Freed and never placed, it sits where a lined up one would. Not for a `view()`, which is lined up with nothing.
+Whether a projected view, a section view or an auxiliary view stays lined up with its parent. Lined up — the default, and `.aligned(true)` — `.at(x, y)` moves it along the line between the two only. `.aligned(false)` frees it: `.at(x, y)` then places it anywhere on the sheet, both numbers counting, while it still shows the same face and still takes its parent's scale, hidden lines and tangent edges. Freed and never placed, it sits where a lined up one would. Not for a `view()` or a detail view, which are lined up with nothing.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -112,17 +114,42 @@ Whether the view draws centerlines and center marks by itself: a center mark on 
 |-----------|------|-------------|
 | `show` | `boolean` | `true` (the default) draws them, `false` leaves them out *(optional)* |
 
-### aligned()
+### crop()
 
 ```ts
-aligned(on?: boolean): this
+crop(shape: { center: [number, number]; radius: number } | { from: [number, number]; to: [number, number] }, options?: { boundary?: boolean }): this
 ```
 
-A projected view only. `.aligned(false)` frees the view from its parent's line: `.at(x, y)` then places it anywhere on the sheet, both numbers counting, and it still shows the same face at its parent's scale. `.aligned(true)`, or no call, lines it up again.
+Shows only what lies inside a circle or a rectangle of the view: a partial view. The shape is in the view's plane, in the model's unit, from where the model's origin is seen. The curves are cut where they cross it, and a section's hatch with them. No boundary is drawn unless `{ boundary: true }` asks for one: a narrow unbroken line round what is kept. A view has one crop: a second call replaces the first. A crop that holds nothing of the view is the view's error. See the [guide](/docs/drawings/auxiliary-crop-break#cropped-views).
+
+```js
+projectedView(front, 'right').crop({ from: [-10, 0], to: [10, 30] });
+auxiliaryView(front, [58, 12], [40, 30]).crop({ center: [0, 20], radius: 25 }, { boundary: true });
+```
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `on` | `boolean` | `true` (the default) keeps the view lined up with its parent *(optional)* |
+| `shape` | `{ center, radius }` \| `{ from, to }` | A circle, by its centre `[x, y]` and a radius greater than 0, or a rectangle, by two opposite corners |
+| `options.boundary` | `boolean` | `true` draws the shape round what is kept; `false` when left out *(optional)* |
+
+### break()
+
+```ts
+break(spec: { from: number; to: number; direction?: 'horizontal' | 'vertical'; gap?: number }): this
+```
+
+Leaves a strip of the view out and closes the two sides up: a long part drawn short. A break line is drawn on either side of the blank. A dimension across the break still states the model's length; what lies in the strip is not in the view. Several breaks are several calls; two along one direction may not overlap. See the [guide](/docs/drawings/auxiliary-crop-break#broken-views).
+
+```js
+view(shaft, 'front').break({ from: 40, to: 160 });
+view(column, 'front').break({ from: 30, to: 200, direction: 'vertical', gap: 4 });
+```
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `spec.from`, `spec.to` | `number` | The two sides of the strip left out: two different coordinates of the view's plane, in the model's unit, from where the model's origin is seen |
+| `spec.direction` | `'horizontal' \| 'vertical'` | The way the view gets shorter: `'horizontal'` (the default) leaves out what lies between two coordinates across the paper, `'vertical'` between two heights *(optional)* |
+| `spec.gap` | `number` | The blank left between the two sides, in millimetres of paper, 0 or more; the sheet's own (`section.breakGap` of its style, 6) when left out *(optional)* |
 
 ### name()
 

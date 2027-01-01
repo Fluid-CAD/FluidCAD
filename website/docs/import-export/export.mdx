@@ -192,11 +192,15 @@ The lines of all views share one layer per kind of line:
 | `DIMENSIONS` | The dimensions' lines and arrowheads. Their values are on `TEXT` | 7 | Continuous | Narrow |
 | `CENTERLINES` | The centerlines and center marks, a view's own and the ones written by hand | 7 | `CENTER` | Narrow |
 | `NOTES` | The notes' leaders. Their text is on `TEXT` | 7 | Continuous | Narrow |
+| `HATCH` | The hatch of a section's cut faces, as lines | 7 | Continuous | Narrow |
+| `SECTION-LINES` | The cutting lines of sections with their arrows, and the boundary of a detail on its parent and round the detail. Their letters and labels are on `TEXT` | 7 | The cutting line's: `CENTER` on an `'iso'` sheet, `PHANTOM_WIDE` on an `'asme'` one | The cutting line's: narrow on an `'iso'` sheet, wide on an `'asme'` one |
+| `BREAK-LINES` | The break lines of a broken view, and the boundary of a crop | 7 | Continuous | Narrow |
 
 - Every line takes its color, line type and lineweight from its layer. A line that is drawn unlike the rest of its layer states its own: the narrow lines between the title block's cells, the centre lines of the projection symbol, and the smooth edges of a view whose tangent edge mode differs from the first view's.
 - The lineweights are the sheet's two line widths, so they follow its standard and size: 0.7 and 0.35 mm on an A1 or A0 sheet.
 - The file defines the line types it uses, `HIDDEN`, `PHANTOM` and `CENTER`, with the same dash lengths in millimetres as the SVG page.
 - A dimension is written as what it is drawn with: `LINE` and `ARC` entities, arrowheads as closed polylines and its value as text. The file holds no DXF dimension objects, so a CAD program shows the dimensions and does not measure with them.
+- A hatch is written as what it is drawn with too: one `LINE` per stroke, cut to the face, on `HATCH`. The file holds no DXF hatch objects, so a CAD program shows the hatch and cannot change its pattern.
 - A view with `.tangentEdges('hidden')` writes no smooth edges, and a view with `.hiddenLines(false)` no hidden ones.
 - The colors are the layers' own, not the sheet's single black: grey for hidden lines and light grey for smooth edges, which a CAD program prints as you set it up.
 

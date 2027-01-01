@@ -1,0 +1,35 @@
+---
+sidebar_position: 12.799803
+title: "AuxiliaryView"
+description: "An auxiliary view, returned by auxiliaryView()."
+---
+
+# AuxiliaryView
+
+An auxiliary view, returned by [`auxiliaryView()`](/docs/api/features/drawing/auxiliaryView): the model seen square to a straight edge of its parent view, so a face the parent sees edge-on and at a slant is seen from the front, at its true size. Every method returns the view, so they chain. See the [guide](/docs/drawings/auxiliary-crop-break#auxiliary-views).
+
+An auxiliary view is a [`DrawingView`](/docs/api/types/drawing-view): `at()`, `scale()`, `hiddenLines()`, `tangentEdges()`, `centerlines()`, `aligned()`, `crop()`, `break()`, `name()` and the references `feature()`, `edges()`, `faces()` and `exposed()` work on it as on any view. It takes its parent's scale, hidden lines, tangent edges and centerlines unless it sets its own. `rotate()` and `configuration()` are refused. A view with no name is "Auxiliary view 1", "Auxiliary view 2", ….
+
+The view is the parent's, folded about the edge: it sits lined up with its parent square to the edge, on the side the sheet's projection puts a view seen that way, 20 mm from the parent's edge unless `.at(x, y)` moves it along that line; `.aligned(false)` frees it. The whole model is drawn: [`crop()`](/docs/api/types/drawing-view#crop) keeps the part the view is for. Nothing is drawn on the parent for it: no arrow and no letter.
+
+## Methods
+
+### flip()
+
+```ts
+flip(on?: boolean): this
+```
+
+Looks the other way. A view folded about a referenced edge looks at the model from outside, from the side of the edge away from the middle of the parent; one folded about two points looks to the left of the line from the first to the second. Flipped, each looks from the other side and sits on the other side of its parent.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `on` | `boolean` | `true` (the default) looks the other way *(optional)* |
+
+## Errors
+
+| Message | When |
+|---------|------|
+| `auxiliaryView(): one point is no edge — give a reference to something straight in the parent, or two points.` | One `[x, y]` after the parent |
+| `auxiliaryView(): … is one point in the parent view — an auxiliary view is folded about something straight there.` | The reference is seen as a point, or as a cylinder from the side, in the parent |
+| `auxiliaryView(): the two points of the edge are the same point.` | Two points in one place |

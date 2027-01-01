@@ -707,7 +707,7 @@ export function renderIndexPage(): string {
   lines.push('- **Transforms** - Translate, rotate, mirror, copy, and repeat');
   lines.push('- **Utilities** - Select, color, remove, load, and other utilities');
   lines.push('- **Sheet Metal** - The rules of a sheet metal part, imported from `fluidcad/sheet-metal`');
-  lines.push('- **Drawings** - The sheets, views, dimensions, centerlines and notes of a drawing file, imported from `fluidcad/drawing`');
+  lines.push('- **Drawings** - The sheets, views, section, detail and auxiliary views, dimensions, centerlines and notes of a drawing file, imported from `fluidcad/drawing`');
   lines.push('');
   lines.push('## Types');
   lines.push('');
@@ -993,6 +993,8 @@ A view of a part on a sheet, returned by [\`view()\`](/docs/api/features/drawing
 
 A projected view takes its parent's scale, hidden lines, tangent edges and centerlines unless it sets its own.
 
+A [\`SectionView\`](/docs/api/types/section-view), a [\`DetailView\`](/docs/api/types/detail-view) and an [\`AuxiliaryView\`](/docs/api/types/auxiliary-view) are views too: each has the methods of this page beside its own.
+
 The view is also how a dimension, a centerline or a note names the part's geometry: \`feature()\`, \`edges()\`, \`faces()\` and \`exposed()\` return a [\`ViewReference\`](/docs/api/types/view-reference) and do not chain on. See [References](/docs/drawings/references).
 
 ## Methods
@@ -1077,7 +1079,7 @@ The row of the part's [\`configurations()\`](/docs/part/configurations) table th
 aligned(on: boolean = true): this
 \`\`\`
 
-Whether a projected view stays lined up with its parent. Lined up — the default, and \`.aligned(true)\` — \`.at(x, y)\` moves it along the line between the two only. \`.aligned(false)\` frees it: \`.at(x, y)\` then places it anywhere on the sheet, both numbers counting, while it still shows the same face and still takes its parent's scale, hidden lines and tangent edges. Freed and never placed, it sits where a lined up one would. Not for a \`view()\`, which is lined up with nothing.
+Whether a projected view, a section view or an auxiliary view stays lined up with its parent. Lined up — the default, and \`.aligned(true)\` — \`.at(x, y)\` moves it along the line between the two only. \`.aligned(false)\` frees it: \`.at(x, y)\` then places it anywhere on the sheet, both numbers counting, while it still shows the same face and still takes its parent's scale, hidden lines and tangent edges. Freed and never placed, it sits where a lined up one would. Not for a \`view()\` or a detail view, which are lined up with nothing.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -1095,17 +1097,42 @@ Whether the view draws centerlines and center marks by itself: a center mark on 
 |-----------|------|-------------|
 | \`show\` | \`boolean\` | \`true\` (the default) draws them, \`false\` leaves them out *(optional)* |
 
-### aligned()
+### crop()
 
 \`\`\`ts
-aligned(on?: boolean): this
+crop(shape: { center: [number, number]; radius: number } | { from: [number, number]; to: [number, number] }, options?: { boundary?: boolean }): this
 \`\`\`
 
-A projected view only. \`.aligned(false)\` frees the view from its parent's line: \`.at(x, y)\` then places it anywhere on the sheet, both numbers counting, and it still shows the same face at its parent's scale. \`.aligned(true)\`, or no call, lines it up again.
+Shows only what lies inside a circle or a rectangle of the view: a partial view. The shape is in the view's plane, in the model's unit, from where the model's origin is seen. The curves are cut where they cross it, and a section's hatch with them. No boundary is drawn unless \`{ boundary: true }\` asks for one: a narrow unbroken line round what is kept. A view has one crop: a second call replaces the first. A crop that holds nothing of the view is the view's error. See the [guide](/docs/drawings/auxiliary-crop-break#cropped-views).
+
+\`\`\`js
+projectedView(front, 'right').crop({ from: [-10, 0], to: [10, 30] });
+auxiliaryView(front, [58, 12], [40, 30]).crop({ center: [0, 20], radius: 25 }, { boundary: true });
+\`\`\`
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| \`on\` | \`boolean\` | \`true\` (the default) keeps the view lined up with its parent *(optional)* |
+| \`shape\` | \`{ center, radius }\` \\| \`{ from, to }\` | A circle, by its centre \`[x, y]\` and a radius greater than 0, or a rectangle, by two opposite corners |
+| \`options.boundary\` | \`boolean\` | \`true\` draws the shape round what is kept; \`false\` when left out *(optional)* |
+
+### break()
+
+\`\`\`ts
+break(spec: { from: number; to: number; direction?: 'horizontal' | 'vertical'; gap?: number }): this
+\`\`\`
+
+Leaves a strip of the view out and closes the two sides up: a long part drawn short. A break line is drawn on either side of the blank. A dimension across the break still states the model's length; what lies in the strip is not in the view. Several breaks are several calls; two along one direction may not overlap. See the [guide](/docs/drawings/auxiliary-crop-break#broken-views).
+
+\`\`\`js
+view(shaft, 'front').break({ from: 40, to: 160 });
+view(column, 'front').break({ from: 30, to: 200, direction: 'vertical', gap: 4 });
+\`\`\`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`spec.from\`, \`spec.to\` | \`number\` | The two sides of the strip left out: two different coordinates of the view's plane, in the model's unit, from where the model's origin is seen |
+| \`spec.direction\` | \`'horizontal' \\| 'vertical'\` | The way the view gets shorter: \`'horizontal'\` (the default) leaves out what lies between two coordinates across the paper, \`'vertical'\` between two heights *(optional)* |
+| \`spec.gap\` | \`number\` | The blank left between the two sides, in millimetres of paper, 0 or more; the sheet's own (\`section.breakGap\` of its style, 6) when left out *(optional)* |
 
 ### name()
 
@@ -1166,6 +1193,311 @@ What the part published under \`name\` with [\`expose()\`](/docs/api/features/as
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | \`name\` | \`string\` | The name of one of the part's \`expose()\` statements |
+`,
+
+  SectionView: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "A section of a view, returned by sectionView()."
+---
+
+# ${type.displayName}
+
+A section of a view, returned by [\`sectionView()\`](/docs/api/features/drawing/sectionView): the model its parent draws, cut along a line of the parent by the plane through that line along the parent's line of sight, and seen square to the cut. Every method returns the view, so they chain. See the [guide](/docs/drawings/section-views).
+
+A section view is a [\`DrawingView\`](/docs/api/types/drawing-view): \`at()\`, \`scale()\`, \`hiddenLines()\`, \`tangentEdges()\`, \`centerlines()\`, \`aligned()\`, \`crop()\`, \`break()\`, \`name()\` and the references \`feature()\`, \`edges()\`, \`faces()\` and \`exposed()\` work on it as on any view. It takes its parent's scale, tangent edges and centerlines unless it sets its own, and draws no hidden lines unless \`.hiddenLines(true)\` asks. \`rotate()\` and \`configuration()\` are refused: turn the parent, or set the configuration on it. A section with no name is "Section view 1", "Section view 2", ….
+
+Which kind of section it is follows from the points and from one of \`stepped()\`, \`half()\` and \`unfolded()\`; a view is one of them.
+
+| Kind | Written as |
+|------|------------|
+| Full | \`.through(point)\` with \`.vertical()\` or \`.horizontal()\`, or \`.through(a, b)\` |
+| Offset | \`.through(...)\` with four points or more, the corners of a stepped line, or \`.through(...).stepped()\` with points the cut passes through |
+| Half | \`.through(...)\` with one point or two, and \`.half()\` |
+| Unfolded (the aligned section of drafting practice) | \`.through(...)\` with three points or more, and \`.unfolded()\` |
+| From the part | \`.section(name)\`, with none of the others |
+
+## Methods
+
+### through()
+
+\`\`\`ts
+through(...points: ([number, number] | ViewReference)[]): this
+\`\`\`
+
+Where the section cuts. One point, with \`.vertical()\` (the default) or \`.horizontal()\`, is a line through it; two points are the line itself, and the ends it is drawn between. The cut runs through the whole model whatever the length of the line. Four points or more are the corners of a stepped line: the stretches cut and step in turn, the cutting ones parallel and the steps square to them, ending on one that cuts.
+
+\`\`\`js
+sectionView(front).through([0, 0]).vertical();
+sectionView(front).through([-40, 10], [40, 10]);
+sectionView(front).through(front.feature('Bore').internalFaces()).horizontal();
+sectionView(top).through([-10, 18], [40, 18], [40, -18], [110, -18]);
+\`\`\`
+
+The section is seen to the left of the line as it runs from its first point to its second.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`points\` | \`[number, number]\` \\| [\`ViewReference\`](/docs/api/types/view-reference) | Each \`[x, y]\` in the parent's plane, in the model's unit, from where the model's origin is seen, X to the right and Y up on the paper; or a reference of the parent view, which stands for one point of what it names (a circle's centre, the middle of an edge, a \`.center()\`), so the cut follows the model |
+
+### vertical()
+
+\`\`\`ts
+vertical(): this
+\`\`\`
+
+A line through one point runs up the paper: the section is seen from the right, looking left. The default. With \`.stepped()\`: the stepped line runs up the paper. Not with two points or more otherwise, which already say which way the line runs.
+
+### horizontal()
+
+\`\`\`ts
+horizontal(): this
+\`\`\`
+
+A line through one point runs across the paper: the section is seen from above, looking down. With \`.stepped()\`: the stepped line runs across the paper.
+
+### flip()
+
+\`\`\`ts
+flip(on?: boolean): this
+\`\`\`
+
+Looks the other way: the arrows turn round, the other half of the model is kept, and a section lined up with its parent moves to the other side of it. A half section keeps its cut and is seen from the other side.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`on\` | \`boolean\` | \`true\` (the default) looks the other way *(optional)* |
+
+### stepped()
+
+\`\`\`ts
+stepped(on?: boolean): this
+\`\`\`
+
+An offset section through the points of \`.through()\`: the cutting line runs up the paper (\`.vertical()\`, the default) or across it (\`.horizontal()\`), passes through each point in turn and steps sideways halfway between one and the next. The points are usually references, so the cut follows the holes it is meant to show. The steps are not drawn in the section.
+
+\`\`\`js
+sectionView(top).through(top.feature('Bore').internalFaces(), top.feature('Holes').internalFaces(0)).stepped().horizontal();
+\`\`\`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`on\` | \`boolean\` | \`true\` (the default) works the corners out from the points *(optional)* |
+
+### half()
+
+\`\`\`ts
+half(which?: 'end' | 'start' | boolean): this
+\`\`\`
+
+A half section: the cut runs only from the line's middle (the point of a line through one point, half-way between two) to its end, so a quarter of the model is taken away and the other half of the view shows the outside, with a centerline where the two meet. The line's end is where it runs to: up the paper when \`.vertical()\`, to the left when \`.horizontal()\`, the second of two points. \`.flip()\` looks at the same cut from the other side and does not change which half is cut. Only for a straight line: one point or two.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`which\` | \`'end' \\| 'start' \\| boolean\` | \`'end'\` (the default, also \`true\`) cuts from the middle to the line's end, \`'start'\` the other half, \`false\` is a full section *(optional)* |
+
+### unfolded()
+
+\`\`\`ts
+unfolded(on?: boolean): this
+\`\`\`
+
+Every stretch of a line with a bend cuts, each is seen square to itself, and the pictures are laid side by side along the first stretch, as if the cut were unfolded flat about each corner. The view is as wide as the stretches are long together. Takes three points or more. This is what drafting practice calls an aligned section; it is named \`unfolded\` because \`aligned()\` already says whether a view is lined up with its parent.
+
+\`\`\`js
+sectionView(front).through([0, 40], [0, 0], [28, -28]).unfolded();
+\`\`\`
+
+An unfolded section can leave out or draw twice what lies in the wedge behind a corner of the line.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`on\` | \`boolean\` | \`true\` (the default) unfolds the cut *(optional)* |
+
+### section()
+
+\`\`\`ts
+section(name: string): this
+\`\`\`
+
+Cuts where a [\`section()\`](/docs/api/features/utilities/section) statement of the part cuts: the plane saved under \`name\`, moved by its offset, seen from the side the statement keeps. The statement has to be written at the top level of the part, and its plane has to be square to the parent view: seen edge-on in it, as a line. The cut follows the plane when the part moves it. Not together with \`through()\`, \`vertical()\`, \`horizontal()\`, \`stepped()\`, \`unfolded()\` or \`half()\`.
+
+\`\`\`js
+sectionView(front).section('A-A');
+\`\`\`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`name\` | \`string\` | The name of one of the part's \`section()\` statements |
+
+### label()
+
+\`\`\`ts
+label(text: string): this
+\`\`\`
+
+The letter the section is named with, at the cutting line and under the view: \`A–A\`, or \`SECTION A–A\` on a sheet whose standard is \`'asme'\`; the label also states the view's scale when it is not its parent's. Without it the drawing hands out the next letter no section or detail has: \`A\`, \`B\`, … without \`I\`, \`O\` and \`Q\`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`text\` | \`string\` | The letter, on one line |
+
+### hatch()
+
+\`\`\`ts
+hatch(pattern?: { angle?: number; spacing?: number } | boolean): this
+\`\`\`
+
+How the cut faces are hatched. Left out, the sheet's own: 45° and 3 mm, or \`section.hatchAngle\` and \`section.hatchSpacing\` of its style. Every body is hatched with the one pattern.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`pattern.angle\` | \`number\` | Degrees counter-clockwise from the paper's X axis; the sheet's own when left out *(optional)* |
+| \`pattern.spacing\` | \`number\` | Millimetres of paper between lines, greater than 0; the sheet's own when left out *(optional)* |
+| \`pattern\` | \`boolean\` | \`false\` leaves the cut faces blank; \`true\` is the sheet's own pattern again |
+
+## Placement
+
+The view is lined up with its parent across the cutting line, on the side the sheet's projection puts a view seen that way (first angle: where the arrows point; third angle: behind them), 20 mm from the parent's edge unless \`.at(x, y)\` moves it along that line. \`.aligned(false)\` frees it: \`.at(x, y)\` then places it anywhere.
+
+## What can be referenced
+
+A dimension, a centerline or a note on a section names the part's own features, as on any view: \`a.feature('Bore').internalFaces()\`. The faces the cut itself makes are not features of the part and cannot be named. A reference to something the cut took away leaves its annotation dangling: "… is not visible in this view. The cut took it away, or the view does not draw it: dimension it in a view that shows it."
+
+## Errors
+
+A section that cannot be built is an error on its own row, and the rest of the sheet is drawn. Among them:
+
+| Message | When |
+|---------|------|
+| \`sectionView(): nothing says where it cuts.\` | Neither \`through()\` nor \`section()\` |
+| \`sectionView(): the cutting line does not pass through the model.\` | The cut meets no solid |
+| \`sectionView(): two points already say which way the line runs — .vertical() is for a line through one point.\` | \`vertical()\` or \`horizontal()\` with two points or more and no \`stepped()\` |
+| \`sectionView(): .stepped(), .unfolded() and .half() are three kinds of section — a view is one of them.\` | Two of them on one view |
+| \`sectionView(): the part 'Name' has no section('A-A').\` | \`section(name)\` names no \`section()\` at the top level of the part |
+| \`sectionView(): section('A-A') is not square to this view — its plane has to be seen edge-on, as a line, in the view it cuts.\` | The part's plane is not seen as a line in the parent |
+
+## Limits
+
+- A section of a section cuts the whole model again: the first cut is not kept.
+- One hatch pattern for all the bodies of the part.
+- The letters and the label are placed by rule: they do not move out of each other's way, and hatch lines are not interrupted under text.
+`,
+
+  DetailView: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "A detail of a view, returned by detailView()."
+---
+
+# ${type.displayName}
+
+A detail of a view, returned by [\`detailView()\`](/docs/api/features/drawing/detailView): what the parent draws inside a circle or a rectangle, drawn larger elsewhere on the sheet. Every method returns the view, so they chain. See the [guide](/docs/drawings/detail-views).
+
+A detail view is a [\`DrawingView\`](/docs/api/types/drawing-view): \`scale()\`, \`hiddenLines()\`, \`tangentEdges()\`, \`centerlines()\`, \`crop()\`, \`break()\`, \`name()\` and the references \`feature()\`, \`edges()\`, \`faces()\` and \`exposed()\` work on it as on any view. Its scale is twice its parent's unless \`.scale(paper, model)\` states one; hidden lines, tangent edges and centerlines are the parent's unless set. \`rotate()\`, \`configuration()\` and \`aligned()\` are refused: a detail is lined up with nothing. A detail with no name is "Detail view 1", "Detail view 2", ….
+
+The parent shows the circle or the rectangle with the detail's letter beside it; the detail has its boundary drawn round it and a label under it that states its scale: \`B (2 : 1)\`, or \`DETAIL B  SCALE 2 : 1\` on a sheet whose standard is \`'asme'\`. A detail of a section is hatched as the section is. Nothing is projected for a detail: its curves are the parent's, cut where they cross the boundary.
+
+## Methods
+
+### circle()
+
+\`\`\`ts
+circle(center: [number, number] | ViewReference, radius: number): this
+\`\`\`
+
+The part of the parent the detail shows, as a circle.
+
+\`\`\`js
+detailView(front).circle([30, 12], 8);
+detailView(front).circle(front.feature('Bore').internalFaces(), 10);
+\`\`\`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`center\` | \`[number, number]\` \\| [\`ViewReference\`](/docs/api/types/view-reference) | \`[x, y]\` in the parent's plane, in the model's unit, from where the model's origin is seen; or a reference of the parent view, which stands for one point of what it names |
+| \`radius\` | \`number\` | A model length, greater than 0 |
+
+### rectangle()
+
+\`\`\`ts
+rectangle(from: [number, number] | ViewReference, to: [number, number] | ViewReference): this
+\`\`\`
+
+The part of the parent the detail shows, as a rectangle instead of a circle. The later of \`circle()\` and \`rectangle()\` counts.
+
+\`\`\`js
+detailView(front).rectangle([20, 0], [45, 14]);
+\`\`\`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`from\`, \`to\` | \`[number, number]\` \\| [\`ViewReference\`](/docs/api/types/view-reference) | Two opposite corners, each \`[x, y]\` in the parent's plane or a reference of the parent view; not in one line across or up the paper |
+
+### at()
+
+\`\`\`ts
+at(x: number, y: number): this
+\`\`\`
+
+Where the middle of the circle or the rectangle lands on the sheet, in paper millimetres from the bottom-left corner, Y up. Both numbers count. A detail never placed sits to the right of its parent, 20 mm from its edge, level with the circle on the parent.
+
+### label()
+
+\`\`\`ts
+label(text: string): this
+\`\`\`
+
+The letter the detail is named with, at its circle on the parent and under the view. Without it the drawing hands out the next letter no section or detail has; sections and details share the drawing's letters.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`text\` | \`string\` | The letter, on one line |
+
+## Errors
+
+| Message | When |
+|---------|------|
+| \`detailView(): nothing says what it shows.\` | Neither \`circle()\` nor \`rectangle()\` |
+| \`detailView(): the circle holds nothing of the parent view.\` | The circle (or \`the rectangle\`) lies off the part |
+| \`detailView(): the two corners of the rectangle are in one line.\` | The corners share an X or a Y |
+`,
+
+  AuxiliaryView: (type) => `---
+sidebar_position: ${type.sidebarPosition}
+title: "${type.displayName}"
+description: "An auxiliary view, returned by auxiliaryView()."
+---
+
+# ${type.displayName}
+
+An auxiliary view, returned by [\`auxiliaryView()\`](/docs/api/features/drawing/auxiliaryView): the model seen square to a straight edge of its parent view, so a face the parent sees edge-on and at a slant is seen from the front, at its true size. Every method returns the view, so they chain. See the [guide](/docs/drawings/auxiliary-crop-break#auxiliary-views).
+
+An auxiliary view is a [\`DrawingView\`](/docs/api/types/drawing-view): \`at()\`, \`scale()\`, \`hiddenLines()\`, \`tangentEdges()\`, \`centerlines()\`, \`aligned()\`, \`crop()\`, \`break()\`, \`name()\` and the references \`feature()\`, \`edges()\`, \`faces()\` and \`exposed()\` work on it as on any view. It takes its parent's scale, hidden lines, tangent edges and centerlines unless it sets its own. \`rotate()\` and \`configuration()\` are refused. A view with no name is "Auxiliary view 1", "Auxiliary view 2", ….
+
+The view is the parent's, folded about the edge: it sits lined up with its parent square to the edge, on the side the sheet's projection puts a view seen that way, 20 mm from the parent's edge unless \`.at(x, y)\` moves it along that line; \`.aligned(false)\` frees it. The whole model is drawn: [\`crop()\`](/docs/api/types/drawing-view#crop) keeps the part the view is for. Nothing is drawn on the parent for it: no arrow and no letter.
+
+## Methods
+
+### flip()
+
+\`\`\`ts
+flip(on?: boolean): this
+\`\`\`
+
+Looks the other way. A view folded about a referenced edge looks at the model from outside, from the side of the edge away from the middle of the parent; one folded about two points looks to the left of the line from the first to the second. Flipped, each looks from the other side and sits on the other side of its parent.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| \`on\` | \`boolean\` | \`true\` (the default) looks the other way *(optional)* |
+
+## Errors
+
+| Message | When |
+|---------|------|
+| \`auxiliaryView(): one point is no edge — give a reference to something straight in the parent, or two points.\` | One \`[x, y]\` after the parent |
+| \`auxiliaryView(): … is one point in the parent view — an auxiliary view is folded about something straight there.\` | The reference is seen as a point, or as a cylinder from the side, in the parent |
+| \`auxiliaryView(): the two points of the edge are the same point.\` | Two points in one place |
 `,
 
   ViewReference: (type) => `---

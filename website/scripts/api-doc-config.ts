@@ -98,6 +98,9 @@ export const features: FeatureEntry[] = [
   { name: 'sheet', displayName: 'sheet', category: 'drawing', sourceFile: 'core/drawing/sheet.ts', interfaceName: null, functionName: 'sheet', returnType: 'SheetObject', relatedGuide: '/docs/drawings/sheets', sidebarPosition: 2 },
   { name: 'view', displayName: 'view', category: 'drawing', sourceFile: 'core/drawing/view.ts', interfaceName: null, functionName: 'view', returnType: 'DrawingViewObject', relatedGuide: '/docs/drawings/views', sidebarPosition: 3 },
   { name: 'projectedView', displayName: 'projectedView', category: 'drawing', sourceFile: 'core/drawing/view.ts', interfaceName: null, functionName: 'projectedView', returnType: 'DrawingViewObject', relatedGuide: '/docs/drawings/views#projected-views', sidebarPosition: 4 },
+  { name: 'sectionView', displayName: 'sectionView', category: 'drawing', sourceFile: 'core/drawing/view.ts', interfaceName: null, functionName: 'sectionView', returnType: 'SectionViewObject', relatedGuide: '/docs/drawings/section-views', sidebarPosition: 4.1 },
+  { name: 'detailView', displayName: 'detailView', category: 'drawing', sourceFile: 'core/drawing/view.ts', interfaceName: null, functionName: 'detailView', returnType: 'DetailViewObject', relatedGuide: '/docs/drawings/detail-views', sidebarPosition: 4.2 },
+  { name: 'auxiliaryView', displayName: 'auxiliaryView', category: 'drawing', sourceFile: 'core/drawing/view.ts', interfaceName: null, functionName: 'auxiliaryView', returnType: 'AuxiliaryViewObject', relatedGuide: '/docs/drawings/auxiliary-crop-break#auxiliary-views', sidebarPosition: 4.3 },
   { name: 'dimension', displayName: 'dimension', category: 'drawing', sourceFile: 'core/drawing/dimension.ts', interfaceName: null, functionName: 'dimension', returnType: 'DimensionObject', relatedGuide: '/docs/drawings/dimensions', sidebarPosition: 5 },
   { name: 'diameter', displayName: 'diameter', category: 'drawing', sourceFile: 'core/drawing/radial.ts', interfaceName: null, functionName: 'diameter', returnType: 'RadialDimensionObject', relatedGuide: '/docs/drawings/dimensions', sidebarPosition: 6 },
   { name: 'radius', displayName: 'radius', category: 'drawing', sourceFile: 'core/drawing/radial.ts', interfaceName: null, functionName: 'radius', returnType: 'RadialDimensionObject', relatedGuide: '/docs/drawings/dimensions', sidebarPosition: 7 },
@@ -248,6 +251,9 @@ export const types: TypeEntry[] = [
   // Drawings: classes, written as custom pages (api-doc-templates.ts)
   { name: 'SheetObject', displayName: 'Sheet', sourceFile: 'features/drawing/sheet.ts', sidebarPosition: 12.7997 },
   { name: 'DrawingViewObject', displayName: 'DrawingView', sourceFile: 'features/drawing/view.ts', sidebarPosition: 12.7998 },
+  { name: 'SectionViewObject', displayName: 'SectionView', sourceFile: 'features/drawing/section-view.ts', sidebarPosition: 12.799801 },
+  { name: 'DetailViewObject', displayName: 'DetailView', sourceFile: 'features/drawing/detail-view.ts', sidebarPosition: 12.799802 },
+  { name: 'AuxiliaryViewObject', displayName: 'AuxiliaryView', sourceFile: 'features/drawing/auxiliary-view.ts', sidebarPosition: 12.799803 },
   { name: 'ViewReference', displayName: 'ViewReference', sourceFile: 'features/drawing/view-reference.ts', sidebarPosition: 12.79981 },
   { name: 'ViewFeature', displayName: 'ViewFeature', sourceFile: 'features/drawing/view-reference.ts', sidebarPosition: 12.79982 },
   { name: 'DimensionObject', displayName: 'DrawingDimension', sourceFile: 'features/drawing/dimension.ts', sidebarPosition: 12.79983 },
@@ -392,7 +398,7 @@ export const optionsTypeProperties: Record<string, OptionsProperty[]> = {
   SheetOptions: [
     { name: 'standard', type: "'iso' | 'asme'", description: "The conventions the sheet follows, which fix its projection: `'iso'` is first angle, `'asme'` third angle; `'ansi'` is read as `'asme'`. Left out: `'asme'` for the sizes `'A'` to `'E'`, `'iso'` for every other.", optional: true },
     { name: 'orientation', type: "'landscape' | 'portrait'", description: "The paper lying (`'landscape'`, the default) or standing. Not for a size given as `{ width, height }`.", optional: true },
-    { name: 'style', type: '{ widths?, text?, dimension? }', description: "Values of the sheet's style stated over its standard's, lengths in millimetres of paper: `widths` (`wide`, `narrow`), `text` (`font`, `height`) and `dimension` (`textHeight`, `arrowLength`, `arrowWidth`, `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`, `text`: `'aligned'` or `'horizontal'`, `decimalSeparator`: `'.'` or `','`, `centerlineOvershoot`, `centerMarkSize`, `leaderLanding`). What is left out stays the standard's.", optional: true },
+    { name: 'style', type: '{ widths?, text?, dimension?, section? }', description: "Values of the sheet's style stated over its standard's, lengths in millimetres of paper: `widths` (`wide`, `narrow`), `text` (`font`, `height`), `dimension` (`textHeight`, `arrowLength`, `arrowWidth`, `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`, `text`: `'aligned'` or `'horizontal'`, `decimalSeparator`: `'.'` or `','`, `centerlineOvershoot`, `centerMarkSize`, `leaderLanding`) and `section` (`cuttingLine`: `'chain'`, `'phantom'`, `'dashed'` or `'continuous'`, `cuttingWidth`: `'wide'` or `'narrow'`, `endLength`, `overshoot`, `arrows`: `'toward'` or `'away'`, `arrowShaft`, `arrowLength`, `arrowWidth`, `letterHeight`, `labelGap`, `hatchAngle` in degrees, `hatchSpacing`, `breakGap`, `breakLine`: `'straight'` or `'zigzag'`). What is left out stays the standard's.", optional: true },
   ],
   LinearRepeatOptions: [
     { name: 'count', type: 'number | number[]', description: 'Number of instances per axis (including the original)', optional: false },
@@ -460,6 +466,9 @@ export const typeDisplayNameMap: Record<string, string> = {
   'ILoftedFlange': 'LoftedFlange',
   'SheetObject': 'Sheet',
   'DrawingViewObject': 'DrawingView',
+  'SectionViewObject': 'SectionView',
+  'DetailViewObject': 'DetailView',
+  'AuxiliaryViewObject': 'AuxiliaryView',
   'DimensionObject': 'DrawingDimension',
   'RadialDimensionObject': 'RadialDimension',
   'AngularDimensionObject': 'AngularDimension',

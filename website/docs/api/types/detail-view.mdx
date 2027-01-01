@@ -1,0 +1,77 @@
+---
+sidebar_position: 12.799802
+title: "DetailView"
+description: "A detail of a view, returned by detailView()."
+---
+
+# DetailView
+
+A detail of a view, returned by [`detailView()`](/docs/api/features/drawing/detailView): what the parent draws inside a circle or a rectangle, drawn larger elsewhere on the sheet. Every method returns the view, so they chain. See the [guide](/docs/drawings/detail-views).
+
+A detail view is a [`DrawingView`](/docs/api/types/drawing-view): `scale()`, `hiddenLines()`, `tangentEdges()`, `centerlines()`, `crop()`, `break()`, `name()` and the references `feature()`, `edges()`, `faces()` and `exposed()` work on it as on any view. Its scale is twice its parent's unless `.scale(paper, model)` states one; hidden lines, tangent edges and centerlines are the parent's unless set. `rotate()`, `configuration()` and `aligned()` are refused: a detail is lined up with nothing. A detail with no name is "Detail view 1", "Detail view 2", ….
+
+The parent shows the circle or the rectangle with the detail's letter beside it; the detail has its boundary drawn round it and a label under it that states its scale: `B (2 : 1)`, or `DETAIL B  SCALE 2 : 1` on a sheet whose standard is `'asme'`. A detail of a section is hatched as the section is. Nothing is projected for a detail: its curves are the parent's, cut where they cross the boundary.
+
+## Methods
+
+### circle()
+
+```ts
+circle(center: [number, number] | ViewReference, radius: number): this
+```
+
+The part of the parent the detail shows, as a circle.
+
+```js
+detailView(front).circle([30, 12], 8);
+detailView(front).circle(front.feature('Bore').internalFaces(), 10);
+```
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `center` | `[number, number]` \| [`ViewReference`](/docs/api/types/view-reference) | `[x, y]` in the parent's plane, in the model's unit, from where the model's origin is seen; or a reference of the parent view, which stands for one point of what it names |
+| `radius` | `number` | A model length, greater than 0 |
+
+### rectangle()
+
+```ts
+rectangle(from: [number, number] | ViewReference, to: [number, number] | ViewReference): this
+```
+
+The part of the parent the detail shows, as a rectangle instead of a circle. The later of `circle()` and `rectangle()` counts.
+
+```js
+detailView(front).rectangle([20, 0], [45, 14]);
+```
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `from`, `to` | `[number, number]` \| [`ViewReference`](/docs/api/types/view-reference) | Two opposite corners, each `[x, y]` in the parent's plane or a reference of the parent view; not in one line across or up the paper |
+
+### at()
+
+```ts
+at(x: number, y: number): this
+```
+
+Where the middle of the circle or the rectangle lands on the sheet, in paper millimetres from the bottom-left corner, Y up. Both numbers count. A detail never placed sits to the right of its parent, 20 mm from its edge, level with the circle on the parent.
+
+### label()
+
+```ts
+label(text: string): this
+```
+
+The letter the detail is named with, at its circle on the parent and under the view. Without it the drawing hands out the next letter no section or detail has; sections and details share the drawing's letters.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `text` | `string` | The letter, on one line |
+
+## Errors
+
+| Message | When |
+|---------|------|
+| `detailView(): nothing says what it shows.` | Neither `circle()` nor `rectangle()` |
+| `detailView(): the circle holds nothing of the parent view.` | The circle (or `the rectangle`) lies off the part |
+| `detailView(): the two corners of the rectangle are in one line.` | The corners share an X or a Y |

@@ -1,0 +1,69 @@
+---
+sidebar_position: 4.2
+title: "detailView"
+description: "Places a detail of a view: what the parent draws inside a circle, drawn larger elsewhere on the sheet."
+---
+
+# detailView()
+
+Places a detail of a view: what the parent draws inside a circle, drawn
+larger elsewhere on the sheet.
+
+```js
+const b = detailView(front).circle([30, 12], 8).scale(2, 1).at(220, 60);
+detailView(front).circle(front.feature('Bore').internalFaces(), 10);
+diameter(b.feature('Bore').internalFaces());   // states the model's diameter, whatever the scale
+
+```
+The circle's centre is `[x, y]` in the parent's plane, in the model's
+unit, from where the model's origin is seen, or a reference of the parent
+view; its radius is a model length. `.rectangle(from, to)` takes two
+opposite corners instead and cuts the detail to a rectangle. `.at(x, y)` says where the circle's
+centre lands on the sheet (a detail never placed sits to the right of
+its parent). The scale is twice the parent's unless `.scale(paper, model)`
+states one; hidden lines, tangent edges and centerlines are the parent's
+unless set, and a detail of a section is hatched like it.
+
+The parent shows the circle with the detail's letter beside it, and the
+view has its boundary circle and a label under it: `B (2 : 1)`, or
+`DETAIL B  SCALE 2 : 1` on an American sheet. Sections and details share
+the drawing's letters.
+
+**Returns**: [**`DetailView`**](/docs/api/types/detail-view)
+
+:::tip
+See the [guide](/docs/drawings/detail-views) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+detailView(parent: DrawingView): DetailView
+```
+
+Places a detail of a view: what the parent draws inside a circle, drawn
+larger elsewhere on the sheet.
+
+```js
+const b = detailView(front).circle([30, 12], 8).scale(2, 1).at(220, 60);
+detailView(front).circle(front.feature('Bore').internalFaces(), 10);
+diameter(b.feature('Bore').internalFaces());   // states the model's diameter, whatever the scale
+
+```
+The circle's centre is `[x, y]` in the parent's plane, in the model's
+unit, from where the model's origin is seen, or a reference of the parent
+view; its radius is a model length. `.rectangle(from, to)` takes two
+opposite corners instead and cuts the detail to a rectangle. `.at(x, y)` says where the circle's
+centre lands on the sheet (a detail never placed sits to the right of
+its parent). The scale is twice the parent's unless `.scale(paper, model)`
+states one; hidden lines, tangent edges and centerlines are the parent's
+unless set, and a detail of a section is hatched like it.
+
+The parent shows the circle with the detail's letter beside it, and the
+view has its boundary circle and a label under it: `B (2 : 1)`, or
+`DETAIL B  SCALE 2 : 1` on an American sheet. Sections and details share
+the drawing's letters.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `parent` | [DrawingView](/docs/api/types/drawing-view) | The view the detail enlarges a part of, on the same sheet. |

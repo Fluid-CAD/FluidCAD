@@ -1,0 +1,108 @@
+---
+sidebar_position: 3.5
+title: "Detail views"
+---
+
+import {ExplainedCode} from '@site/src/components/docs/ExplainedCode';
+import circles from '!!raw-loader!./_examples/detail-circle.drawing.js';
+import rectangle from '!!raw-loader!./_examples/detail-rectangle.drawing.js';
+import ofSection from '!!raw-loader!./_examples/detail-of-section.drawing.js';
+
+# Detail views
+
+A detail view shows a small part of another view, larger. `detailView(parent)` takes what the parent draws inside a circle or a rectangle and draws it elsewhere on the sheet at its own scale. The parent shows the boundary with the detail's letter beside it, and the detail has its boundary and a label under it: `A (2 : 1)`.
+
+You write a detail in code or make it with the **Detail view** tool. Either way it is a statement in the drawing file and a row in the timeline.
+
+![An A3 sheet: the front and top views of the block, a detail A of the ramp at 2:1 and a detail B of the bore at 3:1 with its diameter](/img/docs/drawings/detail-circle.png)
+
+<ExplainedCode code={circles} fileName="detail-circle.drawing.js" />
+
+## What it shows
+
+| Method | The boundary |
+|---|---|
+| `.circle(center, radius)` | A circle |
+| `.rectangle(from, to)` | A rectangle, by two opposite corners |
+
+- `center`, `from` and `to` are `[x, y]` in the parent's plane: lengths of the part, in the part's unit, from where the part's origin is seen in the parent. Or a [reference](/docs/drawings/references) made from the parent view, which stands for one point, so the detail follows the part.
+- `radius` is a length of the part too. A radius of 14 at 2:1 is a circle 56 mm across on the paper.
+- When a statement has both, the later one counts.
+
+Nothing is drawn again for a detail: its lines are the parent's, cut at the boundary. Hidden lines, tangent edges and centerlines are the parent's unless the detail sets its own.
+
+![The front view of the block with a rectangle A round the ramp, and the detail A at 2:1 with the ramp's angle, 45 degrees](/img/docs/drawings/detail-rectangle.png)
+
+<ExplainedCode code={rectangle} fileName="detail-rectangle.drawing.js" />
+
+## Scale, place and letter
+
+| Method | Sets | When left out |
+|---|---|---|
+| `.scale(paper, model)` | The detail's scale | Twice the parent's: 2:1 for a parent at 1:1 |
+| `.at(x, y)` | Where the middle of the circle or rectangle lands on the sheet | To the right of the parent, 20 mm from its edge |
+| `.label(letter)` | The detail's letter | The next letter no section or detail has |
+| `.name(label)` | The row's name in the timeline | "Detail view 1", … |
+
+`.at()` places the middle of the boundary. For other views it places the part's origin.
+
+A detail is lined up with nothing, so `.aligned()` is an error on its row.
+
+The label always states the scale: `B (2 : 1)` on an `'iso'` sheet, `DETAIL B  SCALE 2 : 1` on an `'asme'` sheet. Details share their letters with [section views](/docs/drawings/section-views#hatch-and-letters).
+
+## A detail of a section
+
+The parent can be a section view. The detail is hatched as the section is, with the same pattern at the same spacing on the paper.
+
+![The plan view of the flange, its section A–A with a circle B at the corner of the hub, and the detail B at 3:1, hatched, with the disc's thickness, 12](/img/docs/drawings/detail-of-section.png)
+
+<ExplainedCode code={ofSection} fileName="detail-of-section.drawing.js" />
+
+The numbers of `.circle()` are in the section's own plane, which is not the plane of the view the section was cut from. Where the part lies in it depends on which way the section looks. Read the place off the sheet, use a reference, or place the circle with the mouse.
+
+## Dimensions on a detail
+
+A detail is a view: `b.feature('Bore').internalFaces()` names the bore as the detail shows it, and a dimension states the part's size, not the enlarged one. See [Dimensions](/docs/drawings/dimensions).
+
+What lies outside the boundary is not in the detail. A dimension to it is [dangling](/docs/drawings/references#dangling): "… is not visible in this view".
+
+## With the mouse
+
+1. Click **Detail view** on the toolbar.
+2. Click the centre of the detail in a view. A centre or a midpoint snaps, and is written as a reference that follows the part.
+3. Move out to the size of the circle and click.
+4. Click where the detail goes on the sheet.
+
+Press <kbd>Tab</kbd> before the first click for a rectangle: click one corner, then the opposite one. <kbd>Esc</kbd> steps back.
+
+![The Detail view tool: the centre picked on the section of the flange, and the circle growing with the pointer](/img/docs/ui/drawing-detail-radius.png)
+
+![The detail being placed: its circle on the section, and a circle of the detail's size following the pointer on the sheet](/img/docs/ui/drawing-detail-place.png)
+
+![A rectangular detail: the first corner picked on the front view of the block and the rectangle following the pointer](/img/docs/ui/drawing-detail-rectangle.png)
+
+The tool writes the statement with a letter and a name of its own, `.label('C').name('Detail view 1')`.
+
+### Change a detail
+
+- **Drag the detail** to move it anywhere on the sheet.
+- Pick the detail: its boundary on the parent gets handles. A circle has one at its centre, to move it, and one on its rim, to resize it. A rectangle has one at each corner. A filled handle is a point that follows the part; dragging it writes numbers instead.
+- Its properties have **Letter**, the **Centre** or the **Corners**, **Radius of the circle** and **Scale**, with the fields of a [view](/docs/drawings/views#view-properties).
+
+Deleting a detail deletes the dimensions written on it. Deleting its parent deletes the detail: FluidCAD lists what goes and asks first.
+
+## When a detail cannot be drawn
+
+| The row says | Why |
+|---|---|
+| "nothing says what it shows" | The statement has no `.circle()` and no `.rectangle()` |
+| "the circle holds nothing of the parent view" | The boundary lies off the part. The same for a rectangle |
+| "the two corners of the rectangle are in one line" | The rectangle has no width or no height |
+| "the parent view did not build" | Fix the parent's row first |
+| "a reference names geometry of the parent view" | The centre or a corner was made from another view than the parent |
+
+## Limits
+
+- The boundary is a circle or a rectangle. There is no leader from the boundary to the detail.
+- The letter on the parent and the label are placed by rule and can land on other text or on the part.
+- In a small detail, the middle or the end of a line may be where the boundary cut it, not a point of the part. The Dimension tool does not take such a point: pick the line itself.

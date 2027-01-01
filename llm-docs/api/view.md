@@ -1,10 +1,10 @@
 ---
 id: api/view
 title: view(part, orientation?) and projectedView(parent, side)
-summary: "Places views of a part on the current sheet of a drawing. view() draws a part() definition from 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso' or { direction, up }; projectedView() draws the same part from one side of a parent view, lined up beside it by the sheet's first or third angle. Chain .at(x, y) (where the part's origin lands, paper mm from the bottom-left), .scale(paper, model), .hiddenLines(bool), .tangentEdges(mode), .centerlines(bool), .rotate(deg), .configuration(name), .name(label). A view draws the centerlines and center marks of its part's cylinders by itself, and is how a dimension names the part's geometry: .feature(name), .exposed(name), .edges(filter), .faces(filter). Parts only, solids only. Imported from fluidcad/drawing."
-tags: [api, drawing, view, projection, projected view, scale, hidden lines, tangent edges, first angle, third angle]
+summary: "Places views of a part on the current sheet of a drawing. view() draws a part() definition from 'front', 'back', 'top', 'bottom', 'left', 'right', 'iso' or { direction, up }; projectedView() draws the same part from one side of a parent view, lined up beside it by the sheet's first or third angle. Chain .at(x, y) (where the part's origin lands, paper mm from the bottom-left), .scale(paper, model), .hiddenLines(bool), .tangentEdges(mode), .centerlines(bool), .rotate(deg), .configuration(name), .name(label), and on any view .crop({ center, radius } | { from, to }) to show part of it and .break({ from, to }) to draw a long part short. A view draws the centerlines and center marks of its part's cylinders by itself, and is how a dimension names the part's geometry: .feature(name), .exposed(name), .edges(filter), .faces(filter). Parts only, solids only. Imported from fluidcad/drawing."
+tags: [api, drawing, view, projection, projected view, scale, hidden lines, tangent edges, first angle, third angle, crop, partial view, break, broken view]
 symbols: [view, projectedView]
-seeAlso: [api/drawing, api/sheet, api/view-reference, api/drawing-dimension, api/centerline, concepts/drawings, api/part, api/configurations]
+seeAlso: [api/drawing, api/sheet, api/section-view, api/detail-view, api/auxiliary-view, api/view-reference, api/drawing-dimension, api/centerline, concepts/drawings, api/part, api/configurations]
 ---
 
 # view, projectedView
@@ -22,7 +22,9 @@ projectedView(parent, side): DrawingView     // side: 'above' | 'below' | 'left'
   .centerlines(show = true)    // the view's own centerlines and center marks; default on
   .rotate(degrees)             // view() only: counter-clockwise on the paper
   .configuration(name)         // view() only: a row of the part's configurations()
-  .aligned(on = true)          // projectedView() only: false frees it from its parent's line
+  .aligned(on = true)          // projected, section and auxiliary views: false frees it from its parent's line
+  .crop(shape, { boundary })   // any view: show only a circle { center, radius } or a rectangle { from, to }
+  .break({ from, to, direction, gap })   // any view: leave a strip out and close the sides up
   .name(label)                 // the row's name; default "View 1", "Projected view 1"
 
 // references for dimensions, centerlines and notes — these return a reference, not the view:
@@ -146,6 +148,57 @@ Which face it shows follows from the sheet's standard ([[api/sheet]]):
 - `.rotate()` and `.configuration()` are refused on it: turn the parent, or
   set the configuration on the parent.
 
+## Part of a view: .crop(shape, options)
+
+Any view (`view()`, `projectedView()`, and the section, detail and
+auxiliary views of [[api/section-view]], [[api/detail-view]],
+[[api/auxiliary-view]]) can show only what lies inside a circle or a
+rectangle:
+
+```js
+projectedView(front, 'below').crop({ center: [18, 0], radius: 20 }, { boundary: true });
+projectedView(front, 'right').crop({ from: [-10, 0], to: [10, 30] });
+```
+
+- The shape is **in the view's own plane**: model lengths from where the
+  part's origin is seen in that view, X right and Y up on the paper.
+  `{ center: [x, y], radius }` or `{ from: [x, y], to: [x, y] }`, two
+  opposite corners.
+- The curves are cut where they cross it, and a section's hatch with them.
+  The view's own center marks whose middle is outside go too.
+- No boundary is drawn unless `{ boundary: true }`: a narrow unbroken line
+  round what is kept.
+- One crop per view: a second `.crop()` replaces the first.
+- A reference to geometry the crop took away is dangling (`… is not visible
+  in this view.`).
+
+## A long part drawn short: .break(spec)
+
+```js
+// A shaft 300 long along X: the plain middle is left out, the length still reads 300.
+const front = view(shaft, 'front').at(60, 230).break({ from: 60, to: 240 });
+dimension(front.feature('Journal').startFaces(), front.feature('Journal').endFaces());   // 300
+view(column, 'front').break({ from: 30, to: 200, direction: 'vertical', gap: 4 });
+```
+
+- `from`, `to`: the two sides of the strip left out, coordinates of the
+  view's plane (model lengths from where the origin is seen).
+  `direction: 'horizontal'` (default) leaves out what lies between two X
+  coordinates, so the view gets shorter across the paper; `'vertical'`
+  between two Y coordinates.
+- `gap`: the blank between the two sides, millimetres of paper; the sheet's
+  own (6, `section.breakGap` of its style) without it.
+- A break line (narrow, with a jog; `section.breakLine: 'straight'` for a
+  plain one) is drawn on either side of the blank.
+- **A dimension across the break states the part's length**, not the
+  shortened one. What lies in the strip is not in the view: a reference to
+  it is dangling.
+- Several breaks are several `.break()` calls; two along one direction may
+  not overlap. A projected view does not take its parent's breaks: write
+  them on each view.
+- A centerline along the broken part (the view's own, or `centerline()`)
+  runs across the blank.
+
 ## A configuration: .configuration(name)
 
 Draws a row of the part's `configurations()` table ([[api/configurations]]).
@@ -174,6 +227,10 @@ views and sheets still render.
 - `projectedView(): the parent view did not build` (fix the parent's row first)
 - `projectedView(): the parent view is on another sheet`
 - `projectedView(): the first argument is the parent view` (thrown: the file's error)
+- `view(): .crop() takes a circle — { center: [x, y], radius } — or a rectangle — { from: [x, y], to: [x, y] } — in the view's plane, and optionally { boundary: true }.`
+- `view(): the crop holds nothing of the view.` (hint: move it to where the part is drawn)
+- `view(): .break() takes { from, to, direction, gap } — two different coordinates of the view's plane, 'horizontal' or 'vertical', and millimetres of paper — e.g. .break({ from: 40, to: 160 }).`
+- `view(): two breaks along one direction overlap — the strip from 40 to 160 reaches into another.`
 
 Warnings (the row is still `ok`): `The view reaches beyond the edge of its
 sheet.` and `1 surface left out: a view draws solids.`

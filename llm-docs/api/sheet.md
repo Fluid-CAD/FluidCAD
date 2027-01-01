@@ -1,10 +1,10 @@
 ---
 id: api/sheet
 title: sheet(size, options?)
-summary: "Starts a sheet of a drawing — a paper size ('A0' to 'A4', 'A' to 'E', or { width, height } in mm), a standard ('iso' first angle, 'asme' third angle), an orientation and style overrides (line widths, text height, how dimensions are drawn). The views, dimensions, centerlines and notes written after it, up to the next sheet(), are on it; it comes with a border and a title block FluidCAD fills in. Only inside a drawing() body in a *.drawing.js file. Imported from fluidcad/drawing."
+summary: "Starts a sheet of a drawing — a paper size ('A0' to 'A4', 'A' to 'E', or { width, height } in mm), a standard ('iso' first angle, 'asme' third angle), an orientation and style overrides (line widths, text height, how dimensions, cutting lines, hatch and break lines are drawn). The views, dimensions, centerlines and notes written after it, up to the next sheet(), are on it; it comes with a border and a title block FluidCAD fills in. Only inside a drawing() body in a *.drawing.js file. Imported from fluidcad/drawing."
 tags: [api, drawing, sheet, paper, first angle, third angle, title block, iso, asme, style, dimension style]
 symbols: [sheet]
-seeAlso: [api/drawing, api/view, api/drawing-dimension, api/centerline, api/note, concepts/drawings]
+seeAlso: [api/drawing, api/view, api/section-view, api/drawing-dimension, api/centerline, api/note, concepts/drawings]
 ---
 
 # sheet
@@ -14,7 +14,7 @@ Imported from `fluidcad/drawing`. Written inside a `drawing()` body.
 ```ts
 sheet(size, options?): Sheet
   // size:    'A0' | 'A1' | 'A2' | 'A3' | 'A4' | 'A' | 'B' | 'C' | 'D' | 'E' | { width, height }
-  // options: { standard?: 'iso' | 'asme' | 'ansi', orientation?: 'landscape' | 'portrait', style?: { widths?, text?, dimension? } }
+  // options: { standard?: 'iso' | 'asme' | 'ansi', orientation?: 'landscape' | 'portrait', style?: { widths?, text?, dimension?, section? } }
   .name(label)       // the sheet's name: the Sheets list, and export's `sheet`
 ```
 
@@ -98,6 +98,18 @@ sheet('B', { standard: 'asme', style: {
 | `dimension.centerlineOvershoot` | 3 | 3 | a centerline's run past what it is the axis of, and a center mark's arms past their circle |
 | `dimension.centerMarkSize` | 1.5 | 1.5 | half of each stroke of a center mark's cross |
 | `dimension.leaderLanding` | 4 | 4 | the level stretch a leader ends in beside its text |
+| `section.cuttingLine` | `'chain'` | `'phantom'` | a cutting line between its ends: `'chain'`, `'phantom'`, `'dashed'` or `'continuous'` |
+| `section.cuttingWidth` | `'narrow'` | `'wide'` | which of the two widths it has |
+| `section.endLength` | 6 | 0 | the wide unbroken stroke the cutting line starts and ends with; 0 for one width all along |
+| `section.overshoot` | 8 | 8 | a cutting line's run past the outline of the view it cuts, when its statement gives no ends |
+| `section.arrows` | `'toward'` | `'away'` | each arrow points at its end of the line, or starts there and points off it |
+| `section.arrowShaft` | 9 | 10 | an arrow from tip to tail |
+| `section.arrowLength` / `arrowWidth` | 4.5 / 1.5 | 5 / 1.7 | its head, tip to base and across its base |
+| `section.letterHeight` | 5 | 5 | the letters at a cutting line and a detail's boundary, and the label under the view |
+| `section.labelGap` | 5 | 5 | the blank between a view and the label under it, and between a detail's circle and its letter |
+| `section.hatchAngle` / `hatchSpacing` | 45 / 3 | 45 / 3 | a cut face's hatch when `.hatch()` states none: degrees counter-clockwise, and millimetres between lines |
+| `section.breakGap` | 6 | 6 | the blank a broken view leaves when `.break()` states no `gap` |
+| `section.breakLine` | `'zigzag'` | `'zigzag'` | a break line with a jog in its middle, or `'straight'` |
 
 These too are FluidCAD's presets, not checked against the standards' texts.
 A key the style does not have, or a value it cannot use, is a `build-error`

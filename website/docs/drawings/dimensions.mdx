@@ -42,6 +42,7 @@ The tool stays on for the next dimension. Press <kbd>Esc</kbd> to take the last 
 | One straight edge | Its length |
 | One circle | Its diameter. An arc of less than half a turn: its radius |
 | One cylinder seen from the side (an outline line of a hole or a boss) | Its diameter, across its two outline lines |
+| The two outline lines of one cylinder | Its diameter, the same. In a [section](/docs/drawings/section-views) this is how a hole cut along its axis is dimensioned |
 | Two parallel edges | The distance between them |
 | Two edges that cross | The angle between them |
 | A point and an edge | The distance from the point, square to the edge |
@@ -62,9 +63,13 @@ Two edges that cross make two angles, one beside the other. Move the pointer int
   {title: 'The pointer beside them', image: '/img/docs/ui/drawing-dimension-angle-45.png', description: 'The sector beside it, what is left of a half turn: 45°. The statement gets .supplement().'},
 ]} />
 
-The tool writes the statement for you, with a [reference](/docs/drawings/references) to what you picked and a `.labelAt()` for where you clicked. A feature of the part that has no name yet is given one in the part's file the first time you pick its geometry, and FluidCAD says so: the name is what the drawing finds it by.
+![The Dimension tool on a section: the two outline lines of the bore picked, and its diameter, 20, following the pointer beside the view](/img/docs/ui/drawing-dimension-outline-pair.png)
 
-When a pick cannot be dimensioned, the reason is shown and nothing is written.
+The tool writes the statement for you, with a [reference](/docs/drawings/references) to what you picked and a `.labelAt()` for where you clicked. Something round, such as a circle, a centre or the outline of a hole, is written with its shape: `feature('Bore').internalFaces(face().cylinder())`. The dimension then keeps to the cylinder when the feature comes to hold other faces, such as the floor of a bore that stops short. A feature of the part that has no name yet is given one in the part's file the first time you pick its geometry, and FluidCAD says so: the name is what the drawing finds it by.
+
+When a pick cannot be dimensioned, the reason is shown and nothing is written. In a section or a detail, a point that the cut or the boundary made is such a pick: it belongs to no edge of the part. Pick the line itself instead.
+
+Dimensions work the same on [section](/docs/drawings/section-views#dimensions-on-a-section), [detail](/docs/drawings/detail-views#dimensions-on-a-detail) and auxiliary views. Across a [break](/docs/drawings/auxiliary-crop-break#broken-views) a dimension states the part's length, not the shortened one on the paper.
 
 ### Move a value
 

@@ -23,6 +23,12 @@ model's origin lands, paper millimetres), `.scale(paper, model)`,
 `.centerlines(bool)`, `.rotate(degrees)`, `.configuration(name)` and
 `.name(label)`.
 
+Any view can show less than the whole model: `.crop({ center, radius })`
+or `.crop({ from, to })` keeps what lies inside a circle or a rectangle
+of the view's plane, and `.break({ from, to, direction, gap })` leaves a
+strip out and closes the two sides up, for a long part drawn short — a
+dimension across the break still states the model's length.
+
 The view draws the center mark of every whole cylinder it sees along its
 axis — a hole, a boss — and a centerline along every one it sees from
 the side; `.centerlines(false)` leaves them out.
@@ -61,6 +67,12 @@ model's origin lands, paper millimetres), `.scale(paper, model)`,
 `.hiddenLines(bool)`, `.tangentEdges('solid' | 'phantom' | 'hidden')`,
 `.centerlines(bool)`, `.rotate(degrees)`, `.configuration(name)` and
 `.name(label)`.
+
+Any view can show less than the whole model: `.crop({ center, radius })`
+or `.crop({ from, to })` keeps what lies inside a circle or a rectangle
+of the view's plane, and `.break({ from, to, direction, gap })` leaves a
+strip out and closes the two sides up, for a long part drawn short — a
+dimension across the break still states the model's length.
 
 The view draws the center mark of every whole cylinder it sees along its
 axis — a hole, a boss — and a centerline along every one it sees from

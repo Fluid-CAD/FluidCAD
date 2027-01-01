@@ -1,0 +1,187 @@
+---
+sidebar_position: 12.799801
+title: "SectionView"
+description: "A section of a view, returned by sectionView()."
+---
+
+# SectionView
+
+A section of a view, returned by [`sectionView()`](/docs/api/features/drawing/sectionView): the model its parent draws, cut along a line of the parent by the plane through that line along the parent's line of sight, and seen square to the cut. Every method returns the view, so they chain. See the [guide](/docs/drawings/section-views).
+
+A section view is a [`DrawingView`](/docs/api/types/drawing-view): `at()`, `scale()`, `hiddenLines()`, `tangentEdges()`, `centerlines()`, `aligned()`, `crop()`, `break()`, `name()` and the references `feature()`, `edges()`, `faces()` and `exposed()` work on it as on any view. It takes its parent's scale, tangent edges and centerlines unless it sets its own, and draws no hidden lines unless `.hiddenLines(true)` asks. `rotate()` and `configuration()` are refused: turn the parent, or set the configuration on it. A section with no name is "Section view 1", "Section view 2", ….
+
+Which kind of section it is follows from the points and from one of `stepped()`, `half()` and `unfolded()`; a view is one of them.
+
+| Kind | Written as |
+|------|------------|
+| Full | `.through(point)` with `.vertical()` or `.horizontal()`, or `.through(a, b)` |
+| Offset | `.through(...)` with four points or more, the corners of a stepped line, or `.through(...).stepped()` with points the cut passes through |
+| Half | `.through(...)` with one point or two, and `.half()` |
+| Unfolded (the aligned section of drafting practice) | `.through(...)` with three points or more, and `.unfolded()` |
+| From the part | `.section(name)`, with none of the others |
+
+## Methods
+
+### through()
+
+```ts
+through(...points: ([number, number] | ViewReference)[]): this
+```
+
+Where the section cuts. One point, with `.vertical()` (the default) or `.horizontal()`, is a line through it; two points are the line itself, and the ends it is drawn between. The cut runs through the whole model whatever the length of the line. Four points or more are the corners of a stepped line: the stretches cut and step in turn, the cutting ones parallel and the steps square to them, ending on one that cuts.
+
+```js
+sectionView(front).through([0, 0]).vertical();
+sectionView(front).through([-40, 10], [40, 10]);
+sectionView(front).through(front.feature('Bore').internalFaces()).horizontal();
+sectionView(top).through([-10, 18], [40, 18], [40, -18], [110, -18]);
+```
+
+The section is seen to the left of the line as it runs from its first point to its second.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `points` | `[number, number]` \| [`ViewReference`](/docs/api/types/view-reference) | Each `[x, y]` in the parent's plane, in the model's unit, from where the model's origin is seen, X to the right and Y up on the paper; or a reference of the parent view, which stands for one point of what it names (a circle's centre, the middle of an edge, a `.center()`), so the cut follows the model |
+
+### vertical()
+
+```ts
+vertical(): this
+```
+
+A line through one point runs up the paper: the section is seen from the right, looking left. The default. With `.stepped()`: the stepped line runs up the paper. Not with two points or more otherwise, which already say which way the line runs.
+
+### horizontal()
+
+```ts
+horizontal(): this
+```
+
+A line through one point runs across the paper: the section is seen from above, looking down. With `.stepped()`: the stepped line runs across the paper.
+
+### flip()
+
+```ts
+flip(on?: boolean): this
+```
+
+Looks the other way: the arrows turn round, the other half of the model is kept, and a section lined up with its parent moves to the other side of it. A half section keeps its cut and is seen from the other side.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `on` | `boolean` | `true` (the default) looks the other way *(optional)* |
+
+### stepped()
+
+```ts
+stepped(on?: boolean): this
+```
+
+An offset section through the points of `.through()`: the cutting line runs up the paper (`.vertical()`, the default) or across it (`.horizontal()`), passes through each point in turn and steps sideways halfway between one and the next. The points are usually references, so the cut follows the holes it is meant to show. The steps are not drawn in the section.
+
+```js
+sectionView(top).through(top.feature('Bore').internalFaces(), top.feature('Holes').internalFaces(0)).stepped().horizontal();
+```
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `on` | `boolean` | `true` (the default) works the corners out from the points *(optional)* |
+
+### half()
+
+```ts
+half(which?: 'end' | 'start' | boolean): this
+```
+
+A half section: the cut runs only from the line's middle (the point of a line through one point, half-way between two) to its end, so a quarter of the model is taken away and the other half of the view shows the outside, with a centerline where the two meet. The line's end is where it runs to: up the paper when `.vertical()`, to the left when `.horizontal()`, the second of two points. `.flip()` looks at the same cut from the other side and does not change which half is cut. Only for a straight line: one point or two.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `which` | `'end' \| 'start' \| boolean` | `'end'` (the default, also `true`) cuts from the middle to the line's end, `'start'` the other half, `false` is a full section *(optional)* |
+
+### unfolded()
+
+```ts
+unfolded(on?: boolean): this
+```
+
+Every stretch of a line with a bend cuts, each is seen square to itself, and the pictures are laid side by side along the first stretch, as if the cut were unfolded flat about each corner. The view is as wide as the stretches are long together. Takes three points or more. This is what drafting practice calls an aligned section; it is named `unfolded` because `aligned()` already says whether a view is lined up with its parent.
+
+```js
+sectionView(front).through([0, 40], [0, 0], [28, -28]).unfolded();
+```
+
+An unfolded section can leave out or draw twice what lies in the wedge behind a corner of the line.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `on` | `boolean` | `true` (the default) unfolds the cut *(optional)* |
+
+### section()
+
+```ts
+section(name: string): this
+```
+
+Cuts where a [`section()`](/docs/api/features/utilities/section) statement of the part cuts: the plane saved under `name`, moved by its offset, seen from the side the statement keeps. The statement has to be written at the top level of the part, and its plane has to be square to the parent view: seen edge-on in it, as a line. The cut follows the plane when the part moves it. Not together with `through()`, `vertical()`, `horizontal()`, `stepped()`, `unfolded()` or `half()`.
+
+```js
+sectionView(front).section('A-A');
+```
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `name` | `string` | The name of one of the part's `section()` statements |
+
+### label()
+
+```ts
+label(text: string): this
+```
+
+The letter the section is named with, at the cutting line and under the view: `A–A`, or `SECTION A–A` on a sheet whose standard is `'asme'`; the label also states the view's scale when it is not its parent's. Without it the drawing hands out the next letter no section or detail has: `A`, `B`, … without `I`, `O` and `Q`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `text` | `string` | The letter, on one line |
+
+### hatch()
+
+```ts
+hatch(pattern?: { angle?: number; spacing?: number } | boolean): this
+```
+
+How the cut faces are hatched. Left out, the sheet's own: 45° and 3 mm, or `section.hatchAngle` and `section.hatchSpacing` of its style. Every body is hatched with the one pattern.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `pattern.angle` | `number` | Degrees counter-clockwise from the paper's X axis; the sheet's own when left out *(optional)* |
+| `pattern.spacing` | `number` | Millimetres of paper between lines, greater than 0; the sheet's own when left out *(optional)* |
+| `pattern` | `boolean` | `false` leaves the cut faces blank; `true` is the sheet's own pattern again |
+
+## Placement
+
+The view is lined up with its parent across the cutting line, on the side the sheet's projection puts a view seen that way (first angle: where the arrows point; third angle: behind them), 20 mm from the parent's edge unless `.at(x, y)` moves it along that line. `.aligned(false)` frees it: `.at(x, y)` then places it anywhere.
+
+## What can be referenced
+
+A dimension, a centerline or a note on a section names the part's own features, as on any view: `a.feature('Bore').internalFaces()`. The faces the cut itself makes are not features of the part and cannot be named. A reference to something the cut took away leaves its annotation dangling: "… is not visible in this view. The cut took it away, or the view does not draw it: dimension it in a view that shows it."
+
+## Errors
+
+A section that cannot be built is an error on its own row, and the rest of the sheet is drawn. Among them:
+
+| Message | When |
+|---------|------|
+| `sectionView(): nothing says where it cuts.` | Neither `through()` nor `section()` |
+| `sectionView(): the cutting line does not pass through the model.` | The cut meets no solid |
+| `sectionView(): two points already say which way the line runs — .vertical() is for a line through one point.` | `vertical()` or `horizontal()` with two points or more and no `stepped()` |
+| `sectionView(): .stepped(), .unfolded() and .half() are three kinds of section — a view is one of them.` | Two of them on one view |
+| `sectionView(): the part 'Name' has no section('A-A').` | `section(name)` names no `section()` at the top level of the part |
+| `sectionView(): section('A-A') is not square to this view — its plane has to be seen edge-on, as a line, in the view it cuts.` | The part's plane is not seen as a line in the parent |
+
+## Limits
+
+- A section of a section cuts the whole model again: the first cut is not kept.
+- One hatch pattern for all the bodies of the part.
+- The letters and the label are placed by rule: they do not move out of each other's way, and hatch lines are not interrupted under text.

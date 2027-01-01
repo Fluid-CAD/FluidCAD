@@ -33,7 +33,11 @@ those values itself: `widths` (`wide`, `narrow`), `text` (`font`,
 `height`) and `dimension` (`textHeight`, `arrowLength`, `arrowWidth`,
 `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`,
 `text`, `decimalSeparator`, `centerlineOvershoot`, `centerMarkSize`,
-`leaderLanding`), lengths in millimetres of paper. The standards' values
+`leaderLanding`) and `section` — how section and detail views are named
+and a cut is hatched (`cuttingLine`, `cuttingWidth`, `endLength`,
+`overshoot`, `arrows`, `arrowShaft`, `arrowLength`, `arrowWidth`,
+`letterHeight`, `labelGap`, `hatchAngle`, `hatchSpacing`) —, lengths in
+millimetres of paper. The standards' values
 are placeholders, not checked against the standards' texts: no sheet is
 claimed to conform to one.
 
@@ -76,7 +80,11 @@ those values itself: `widths` (`wide`, `narrow`), `text` (`font`,
 `height`) and `dimension` (`textHeight`, `arrowLength`, `arrowWidth`,
 `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`,
 `text`, `decimalSeparator`, `centerlineOvershoot`, `centerMarkSize`,
-`leaderLanding`), lengths in millimetres of paper. The standards' values
+`leaderLanding`) and `section` — how section and detail views are named
+and a cut is hatched (`cuttingLine`, `cuttingWidth`, `endLength`,
+`overshoot`, `arrows`, `arrowShaft`, `arrowLength`, `arrowWidth`,
+`letterHeight`, `labelGap`, `hatchAngle`, `hatchSpacing`) —, lengths in
+millimetres of paper. The standards' values
 are placeholders, not checked against the standards' texts: no sheet is
 claimed to conform to one.
 
@@ -91,4 +99,4 @@ claimed to conform to one.
 |----------|------|-------------|
 | `standard` | 'iso' \| 'asme' | The conventions the sheet follows, which fix its projection: `'iso'` is first angle, `'asme'` third angle; `'ansi'` is read as `'asme'`. Left out: `'asme'` for the sizes `'A'` to `'E'`, `'iso'` for every other. *(optional)* |
 | `orientation` | 'landscape' \| 'portrait' | The paper lying (`'landscape'`, the default) or standing. Not for a size given as `{ width, height }`. *(optional)* |
-| `style` | `{ widths?, text?, dimension? }` | Values of the sheet's style stated over its standard's, lengths in millimetres of paper: `widths` (`wide`, `narrow`), `text` (`font`, `height`) and `dimension` (`textHeight`, `arrowLength`, `arrowWidth`, `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`, `text`: `'aligned'` or `'horizontal'`, `decimalSeparator`: `'.'` or `','`, `centerlineOvershoot`, `centerMarkSize`, `leaderLanding`). What is left out stays the standard's. *(optional)* |
+| `style` | `{ widths?, text?, dimension?, section? }` | Values of the sheet's style stated over its standard's, lengths in millimetres of paper: `widths` (`wide`, `narrow`), `text` (`font`, `height`), `dimension` (`textHeight`, `arrowLength`, `arrowWidth`, `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`, `text`: `'aligned'` or `'horizontal'`, `decimalSeparator`: `'.'` or `','`, `centerlineOvershoot`, `centerMarkSize`, `leaderLanding`) and `section` (`cuttingLine`: `'chain'`, `'phantom'`, `'dashed'` or `'continuous'`, `cuttingWidth`: `'wide'` or `'narrow'`, `endLength`, `overshoot`, `arrows`: `'toward'` or `'away'`, `arrowShaft`, `arrowLength`, `arrowWidth`, `letterHeight`, `labelGap`, `hatchAngle` in degrees, `hatchSpacing`, `breakGap`, `breakLine`: `'straight'` or `'zigzag'`). What is left out stays the standard's. *(optional)* |

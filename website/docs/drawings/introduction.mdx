@@ -24,6 +24,9 @@ The part is an ordinary part file. Its material is what the title block states, 
 
 - [Sheets](/docs/drawings/sheets): the paper sizes, first and third angle, several sheets, and the border and title block.
 - [Views](/docs/drawings/views): which side a view shows, where it sits, its scale, hidden lines, and views projected from another.
+- [Section views](/docs/drawings/section-views): a part cut along a line of a view, with hatch, arrows and letters; half, offset and unfolded sections.
+- [Detail views](/docs/drawings/detail-views): a piece of a view, enlarged.
+- [Auxiliary, cropped and broken views](/docs/drawings/auxiliary-crop-break): a view square to a slanted face, a view cut down to a shape, and a long part drawn short.
 - [Dimensions](/docs/drawings/dimensions): lengths, diameters, radii and angles, with the Dimension tool or in code.
 - [References](/docs/drawings/references): how a dimension points at the part, why it survives an edit, and what happens when it cannot.
 - [Centerlines](/docs/drawings/centerlines): the centerlines and center marks a view draws, and the ones you add.
@@ -40,6 +43,9 @@ A drawing file imports its statements from `fluidcad/drawing`, and the part from
 | `sheet(size, options)` | Starts a sheet. The views after it, up to the next `sheet()`, are on it |
 | `view(part, orientation)` | Places a view of a part on the current sheet |
 | `projectedView(parent, side)` | Places a view projected from another, lined up beside it |
+| `sectionView(parent)` | Places a section of a view, cut along a line drawn on it: see [Section views](/docs/drawings/section-views) |
+| `detailView(parent)` | Places an enlarged piece of a view: see [Detail views](/docs/drawings/detail-views) |
+| `auxiliaryView(parent, edge)` | Places a view that looks square at a slanted edge of another: see [Auxiliary, cropped and broken views](/docs/drawings/auxiliary-crop-break) |
 | `dimension(a, b)`, `diameter(ref)`, `radius(ref)`, `angle(a, b)` | Dimension the part through a view: see [Dimensions](/docs/drawings/dimensions) |
 | `centerline(a, b)`, `centerMark(ref)` | Draw a centerline or a center mark on a view: see [Centerlines](/docs/drawings/centerlines) |
 | `note(text)` | Writes a note on the current sheet: see [Notes](/docs/drawings/notes) |
@@ -81,14 +87,14 @@ Every edit draws the sheet again.
 
 ## The drawing tab
 
-While a drawing's tab is active, the sheet takes the place of the model, and the modeling tools are replaced by the drawing's own: **Undo**, **Redo**, **Insert view**, **Projected view**, **Dimension**, **Centerline**, **Note**, **Fit** and **Export**.
+While a drawing's tab is active, the sheet takes the place of the model, and the modeling tools are replaced by the drawing's own: **Undo**, **Redo**, **Insert view**, **Projected view**, **Section view**, **Detail view**, **Auxiliary view**, **Dimension**, **Centerline**, **Note**, **Fit** and **Export**.
 
 <UiFigure
   src="/img/docs/ui/drawing-tab.png"
   alt="A drawing tab: the Sheets list and the timeline on the left, the A3 sheet in the middle with its dimensioned views and the top view picked, and the view's properties on the right"
   markers={[
     {n: 1, x: 27.5, y: 2.6, label: 'Drawing tab', description: 'A drawing file opens as a tab like a part or an assembly, marked Drawing.'},
-    {n: 2, x: 18.2, y: 8.6, label: 'Toolbar', description: 'Undo and Redo step back and forth through your edits. Insert view and Projected view place views. Dimension, Centerline and Note write on them. Fit shows the whole sheet again. Export writes the sheets as SVG, PNG or DXF.'},
+    {n: 2, x: 18.2, y: 8.6, label: 'Toolbar', description: 'Undo and Redo step back and forth through your edits. Insert view and Projected view place views. Section view, Detail view and Auxiliary view make a view from another. Dimension, Centerline and Note write on them. Fit shows the whole sheet again. Export writes the sheets as SVG, PNG or DXF.'},
     {n: 3, x: 11.8, y: 15.2, label: 'Sheets', description: 'One row per sheet, with its paper, its standard and how many views it holds. Click a row to show that sheet. The + adds a sheet, and a row\'s menu renames it, changes its paper or deletes it.'},
     {n: 4, x: 11.8, y: 26.3, label: 'Timeline', description: 'The statements of the file: each sheet with its views under it. Click a row to pick what it made. A row\'s menu renames or removes it.'},
     {n: 5, x: 12, y: 60, label: 'Dimensions and annotations', description: 'Each dimension, centerline, center mark and note is a row under the view it is written about, with its value. See Dimensions.'},
@@ -132,8 +138,9 @@ From the command line, `fluidcad export svg` and `fluidcad export dxf` on a draw
 - **A DXF has no dimension objects.** Dimensions are exported as lines, arrowheads and text.
 - **Parts only.** A view draws a `part()`. An assembly as a view's model is an error on that view's row.
 - **Solids only.** A view draws the part's solids. Surfaces are left out, with a warning on the view's row; a part made of surfaces alone is an error.
-- **No section or detail views.**
-- **Nothing keeps views apart.** Two views can overlap, and a view can lie over the title block: move one of them.
+- **Sections are of one part, by one cutting line.** There are no removed, revolved or broken-out sections. Every body is hatched with the same pattern, and a section of a section cuts the whole part again. See [Section views](/docs/drawings/section-views#limits).
+- **A DXF has no hatch objects.** A hatch is exported as lines.
+- **Nothing keeps views apart.** Two views can overlap, and a view can lie over the title block: move one of them. The letters and labels of sections and details can land on other text too.
 - **One drawing per file.**
 - **No PDF.** A sheet is exported as SVG, PNG or DXF.
 - **The title block is filled in for you.** Its fields cannot be edited, and the sheet has one layout of border and title block per standard.

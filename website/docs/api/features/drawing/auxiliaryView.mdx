@@ -1,0 +1,74 @@
+---
+sidebar_position: 4.3
+title: "auxiliaryView"
+description: "Places an auxiliary view: the model seen square to a straight edge of the parent view, so a face the parent sees edge-on and at a slant is seen here from the front, at its true size."
+---
+
+# auxiliaryView()
+
+Places an auxiliary view: the model seen square to a straight edge of
+the parent view, so a face the parent sees edge-on and at a slant is
+seen here from the front, at its true size.
+
+```js
+const front = view(block, 'front').at(120, 170);
+const ramp = auxiliaryView(front, front.feature('Body').sideFaces(3));   // a flat face the parent sees edge-on
+auxiliaryView(front, [58, 12], [40, 30]);                                // or two points of the parent's plane
+dimension(ramp.feature('Body').startFaces(), ramp.feature('Body').endFaces());
+
+```
+The edge is one reference of the parent view to something straight in it
+— a straight edge, a flat face seen edge-on — or two points, each
+`[x, y]` in the parent's plane (the model's unit, from where the model's
+origin is seen) or a reference. The view is the parent's folded about
+that edge, as a projected view is folded about a side of the paper: it
+looks at the model from outside (for two points: to the left of the line
+from the first to the second), `.flip()` looks the other way, and it
+sits lined up with its parent square to the edge, on the side the
+sheet's projection puts a view seen that way, 20 mm from the parent's
+edge unless `.at(x, y)` moves it along that line; `.aligned(false)`
+frees it. It takes its parent's scale, hidden lines, tangent edges and
+centerlines unless it sets its own. The whole model is drawn: `.crop()`
+keeps the part the view is for.
+
+**Returns**: [**`AuxiliaryView`**](/docs/api/types/auxiliary-view)
+
+:::tip
+See the [guide](/docs/drawings/auxiliary-crop-break#auxiliary-views) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+auxiliaryView(parent: DrawingView, ...edge: unknown[]): AuxiliaryView
+```
+
+Places an auxiliary view: the model seen square to a straight edge of
+the parent view, so a face the parent sees edge-on and at a slant is
+seen here from the front, at its true size.
+
+```js
+const front = view(block, 'front').at(120, 170);
+const ramp = auxiliaryView(front, front.feature('Body').sideFaces(3));   // a flat face the parent sees edge-on
+auxiliaryView(front, [58, 12], [40, 30]);                                // or two points of the parent's plane
+dimension(ramp.feature('Body').startFaces(), ramp.feature('Body').endFaces());
+
+```
+The edge is one reference of the parent view to something straight in it
+— a straight edge, a flat face seen edge-on — or two points, each
+`[x, y]` in the parent's plane (the model's unit, from where the model's
+origin is seen) or a reference. The view is the parent's folded about
+that edge, as a projected view is folded about a side of the paper: it
+looks at the model from outside (for two points: to the left of the line
+from the first to the second), `.flip()` looks the other way, and it
+sits lined up with its parent square to the edge, on the side the
+sheet's projection puts a view seen that way, 20 mm from the parent's
+edge unless `.at(x, y)` moves it along that line; `.aligned(false)`
+frees it. It takes its parent's scale, hidden lines, tangent edges and
+centerlines unless it sets its own. The whole model is drawn: `.crop()`
+keeps the part the view is for.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `parent` | [DrawingView](/docs/api/types/drawing-view) | The view the edge is an edge of, on the same sheet. |
+| `...edge` | unknown[] | One reference to something straight in the parent, or two points. *(optional)* |

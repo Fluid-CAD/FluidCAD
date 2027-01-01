@@ -36,7 +36,7 @@ You choose the standard when you [add or change a sheet](/docs/drawings/sheets#w
 
 ## Stating a value yourself
 
-`style` takes three groups, `widths`, `text` and `dimension`. What you leave out stays the standard's. Lengths are millimetres of paper, whatever the scale of a view.
+`style` takes four groups, `widths`, `text`, `dimension` and `section`. What you leave out stays the standard's. Lengths are millimetres of paper, whatever the scale of a view.
 
 ![The front view with larger dimension text and arrowheads, upright values and a point before the decimals, on an iso sheet](/img/docs/drawings/styles-override.png)
 
@@ -58,6 +58,29 @@ You choose the standard when you [add or change a sheet](/docs/drawings/sheets#w
 | `dimension.centerMarkSize` | 1.5 | 1.5 | Half the length of each stroke of a center mark's cross |
 | `dimension.leaderLanding` | 4 | 4 | The level stretch a leader ends in beside its text |
 
+The `section` group says how [section](/docs/drawings/section-views), [detail](/docs/drawings/detail-views) and [broken](/docs/drawings/auxiliary-crop-break#broken-views) views are drawn:
+
+```js
+sheet('A3', { style: { section: { hatchAngle: 30, hatchSpacing: 2, breakLine: 'straight' } } });
+```
+
+| `style.section.` | `'iso'` | `'asme'` | What it is |
+|---|---|---|---|
+| `cuttingLine` | `'chain'` | `'phantom'` | The line type of a cutting line between its ends |
+| `cuttingWidth` | `'narrow'` | `'wide'` | Which of the sheet's two widths the cutting line has |
+| `endLength` | 6 | 0 | The wide unbroken stroke a cutting line starts and ends with. 0: one width all along |
+| `overshoot` | 8 | 8 | How far a cutting line through one point runs past the outline of the view it cuts |
+| `arrows` | `'toward'` | `'away'` | `'toward'`: each arrow points at its end of the cutting line. `'away'`: each starts at its end of the line and points off it |
+| `arrowShaft` | 9 | 10 | An arrow, from its tip to its tail |
+| `arrowLength`, `arrowWidth` | 4.5, 1.5 | 5, 1.7 | An arrow's head, from its tip to its base and across its base |
+| `letterHeight` | 5 | 5 | The height of the letters at a cutting line and of the label under a view |
+| `labelGap` | 5 | 5 | The blank between a view and the label under it, and between a detail's boundary and its letter |
+| `hatchAngle`, `hatchSpacing` | 45, 3 | 45, 3 | The hatch of a cut face that states none: degrees counter-clockwise, and millimetres between lines |
+| `breakGap` | 6 | 6 | The blank a broken view leaves between the two sides of a break that states none |
+| `breakLine` | `'zigzag'` | `'zigzag'` | A break line: `'zigzag'`, a narrow line with a jog in its middle, or `'straight'` |
+
+The label's wording follows the standard and is not a style value: `A–A` and `B (2 : 1)` on an `'iso'` sheet, `SECTION A–A` and `DETAIL B  SCALE 2 : 1` on an `'asme'` sheet.
+
 A style belongs to its sheet: each `sheet()` of a drawing has its own.
 
 A key the style does not have, or a value it cannot use, is an error on the sheet's row that lists the keys. The sheet keeps its size and its standard, and is drawn with the standard's own style.
@@ -65,3 +88,5 @@ A key the style does not have, or a value it cannot use, is an error on the shee
 ## In an exported file
 
 An SVG draws the dimensions, centerlines and notes as the page shows them. A DXF writes them as lines, arrowheads and text: the lines on three layers, `DIMENSIONS`, `CENTERLINES` and `NOTES`, and the text on the sheet's `TEXT` layer. They are not DXF dimension objects: a CAD program shows them, and does not measure with them.
+
+A hatch is written the same way, as the lines the page shows, on the layer `HATCH`. Cutting lines, their arrows and a detail's boundary are on `SECTION-LINES`, and break lines and a crop's boundary on `BREAK-LINES`. See [Export](/docs/import-export/export#a-sheet-as-a-dxf).

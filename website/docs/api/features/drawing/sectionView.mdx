@@ -1,0 +1,129 @@
+---
+sidebar_position: 4.1
+title: "sectionView"
+description: "Places a section of a view: the model cut along a line drawn on the parent, by the plane through that line along the parent's line of sight, and seen square to the cut."
+---
+
+# sectionView()
+
+Places a section of a view: the model cut along a line drawn on the
+parent, by the plane through that line along the parent's line of sight,
+and seen square to the cut.
+
+```js
+const front = view(block, 'front').at(120, 170);
+const a = sectionView(front).through([0, 0]).vertical();
+sectionView(front).through([-40, 10], [40, 10]);           // the line itself: two points
+sectionView(front).through(front.feature('Bore').internalFaces()).horizontal();
+diameter(a.feature('Bore').internalFaces());
+
+```
+A point is `[x, y]` in the parent's plane, in the model's unit, from
+where the model's origin is seen — so the cut stays put when the parent
+moves or changes scale — or a reference of the parent view, and the cut
+follows the model. The section is seen to the left of the line as it
+runs from its first point to its second; a line through one point is
+seen from the right when `.vertical()` (the default) and from above when
+`.horizontal()`. `.flip()` looks the other way.
+
+The cut faces are hatched (`.hatch({ angle, spacing })`, `.hatch(false)`),
+the parent shows the cutting line with an arrow and the section's letter
+at each end, and the view is labelled under it: `A–A`, or `SECTION A–A`
+on an American sheet. `.label('A')` states the letter; without it the
+drawing hands out the next one no section or detail has.
+
+The view is lined up with its parent across the cutting line, on the side
+the sheet's projection puts a view seen that way (first angle: where the
+arrows point; third angle: behind them), 20 mm from the parent's edge
+unless `.at(x, y)` moves it along that line; `.aligned(false)` frees it.
+It takes its parent's scale, tangent edges and centerlines unless it sets
+its own, and draws no hidden lines unless `.hiddenLines(true)` asks.
+
+Other kinds of section come from the same statement:
+
+```js
+sectionView(top).through([-10, 18], [40, 18], [40, -18], [110, -18]);       // offset: a stepped line, its corners given
+sectionView(top).through(top.feature('Bore').internalFaces(), top.feature('Holes').internalFaces(0)).stepped().horizontal();
+sectionView(top).through([0, 0]).horizontal().half();                       // half: cut from the point on, the rest whole
+sectionView(front).through([0, 40], [0, 0], [28, -28]).unfolded();          // aligned: each stretch seen square, laid side by side
+sectionView(front).section('A-A');                                          // where a section() of the part cuts
+
+```
+An offset section's stretches cut and step in turn; the steps are not
+drawn in it. `.stepped()` works the corners out from points the cut is to
+pass through — references, usually — along a line that runs up
+(`.vertical()`) or across (`.horizontal()`) the paper. `.half()` cuts
+from the line's middle to its end (`.half('start')`: the other half) and
+draws a centerline where the cut ends. `.unfolded()` is the aligned
+section of drafting practice — named so because `.aligned()` says
+whether a view is lined up with its parent. `.section(name)` needs the
+plane to be square to the parent view.
+
+**Returns**: [**`SectionView`**](/docs/api/types/section-view)
+
+:::tip
+See the [guide](/docs/drawings/section-views) for detailed usage examples.
+:::
+
+## Signatures
+
+```ts
+sectionView(parent: DrawingView): SectionView
+```
+
+Places a section of a view: the model cut along a line drawn on the
+parent, by the plane through that line along the parent's line of sight,
+and seen square to the cut.
+
+```js
+const front = view(block, 'front').at(120, 170);
+const a = sectionView(front).through([0, 0]).vertical();
+sectionView(front).through([-40, 10], [40, 10]);           // the line itself: two points
+sectionView(front).through(front.feature('Bore').internalFaces()).horizontal();
+diameter(a.feature('Bore').internalFaces());
+
+```
+A point is `[x, y]` in the parent's plane, in the model's unit, from
+where the model's origin is seen — so the cut stays put when the parent
+moves or changes scale — or a reference of the parent view, and the cut
+follows the model. The section is seen to the left of the line as it
+runs from its first point to its second; a line through one point is
+seen from the right when `.vertical()` (the default) and from above when
+`.horizontal()`. `.flip()` looks the other way.
+
+The cut faces are hatched (`.hatch({ angle, spacing })`, `.hatch(false)`),
+the parent shows the cutting line with an arrow and the section's letter
+at each end, and the view is labelled under it: `A–A`, or `SECTION A–A`
+on an American sheet. `.label('A')` states the letter; without it the
+drawing hands out the next one no section or detail has.
+
+The view is lined up with its parent across the cutting line, on the side
+the sheet's projection puts a view seen that way (first angle: where the
+arrows point; third angle: behind them), 20 mm from the parent's edge
+unless `.at(x, y)` moves it along that line; `.aligned(false)` frees it.
+It takes its parent's scale, tangent edges and centerlines unless it sets
+its own, and draws no hidden lines unless `.hiddenLines(true)` asks.
+
+Other kinds of section come from the same statement:
+
+```js
+sectionView(top).through([-10, 18], [40, 18], [40, -18], [110, -18]);       // offset: a stepped line, its corners given
+sectionView(top).through(top.feature('Bore').internalFaces(), top.feature('Holes').internalFaces(0)).stepped().horizontal();
+sectionView(top).through([0, 0]).horizontal().half();                       // half: cut from the point on, the rest whole
+sectionView(front).through([0, 40], [0, 0], [28, -28]).unfolded();          // aligned: each stretch seen square, laid side by side
+sectionView(front).section('A-A');                                          // where a section() of the part cuts
+
+```
+An offset section's stretches cut and step in turn; the steps are not
+drawn in it. `.stepped()` works the corners out from points the cut is to
+pass through — references, usually — along a line that runs up
+(`.vertical()`) or across (`.horizontal()`) the paper. `.half()` cuts
+from the line's middle to its end (`.half('start')`: the other half) and
+draws a centerline where the cut ends. `.unfolded()` is the aligned
+section of drafting practice — named so because `.aligned()` says
+whether a view is lined up with its parent. `.section(name)` needs the
+plane to be square to the parent view.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `parent` | [DrawingView](/docs/api/types/drawing-view) | The view the cutting line is drawn on, on the same sheet. |

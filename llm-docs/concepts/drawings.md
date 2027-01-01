@@ -1,16 +1,18 @@
 ---
 id: concepts/drawings
 title: "Drawings — a *.drawing.js file, dimensioning it, checking it, exporting its sheets, and what it cannot do yet"
-summary: "A *.drawing.js file is a technical drawing of a part: it imports drawing, sheet, view, projectedView and the annotation statements (dimension, diameter, radius, angle, centerline, centerMark, note) from fluidcad/drawing and the part from its own file, and renders as sheets with a border and a title block instead of a model. Views are placed with .at(x, y); dimensions measure the part through references such as front.feature('Body').startFaces() and follow it when it changes. Writing the file renders it; each sheet, view, dimension and annotation is a row that reports its own error, and a dimension whose reference names nothing is a dangling row. export with format svg or dxf writes the sheets (sheet, strict). No tolerances, symbols, section or detail views; parts only, solids only; no PDF. Unrelated to the view export of a part (export svg|dxf with plane) and to the <part>.drawing.json inventory of the fluidcad-from-drawing skill."
-tags: [concept, drawing, technical drawing, sheet, view, dimension, annotation, centerline, note, dangling, title block, svg, dxf, export, first angle, third angle]
-seeAlso: [api/drawing, api/sheet, api/view, api/view-reference, api/drawing-dimension, api/centerline, api/note, api/part, concepts/assemblies]
+summary: "A *.drawing.js file is a technical drawing of a part: it imports drawing, sheet, view, projectedView, sectionView, detailView, auxiliaryView and the annotation statements (dimension, diameter, radius, angle, centerline, centerMark, note) from fluidcad/drawing and the part from its own file, and renders as sheets with a border and a title block instead of a model. Views are placed with .at(x, y); a section cuts a view along a line and is hatched, a detail enlarges a circle of one, an auxiliary view looks square at a slanted face, and any view can be cropped or broken; dimensions measure the part through references such as front.feature('Body').startFaces() and follow it when it changes. Writing the file renders it; each sheet, view, dimension and annotation is a row that reports its own error, and a dimension whose reference names nothing is a dangling row. export with format svg or dxf writes the sheets (sheet, strict). No tolerances or symbols; parts only, solids only; no PDF. Unrelated to the view export of a part (export svg|dxf with plane) and to the <part>.drawing.json inventory of the fluidcad-from-drawing skill."
+tags: [concept, drawing, technical drawing, sheet, view, section view, detail view, auxiliary view, crop, break, hatch, dimension, annotation, centerline, note, dangling, title block, svg, dxf, export, first angle, third angle]
+seeAlso: [api/drawing, api/sheet, api/view, api/section-view, api/detail-view, api/auxiliary-view, api/view-reference, api/drawing-dimension, api/centerline, api/note, api/part, concepts/assemblies]
 ---
 
 # Drawings
 
 A drawing is a file of its own, `<name>.drawing.js`, beside the part it
 draws. It holds one exported `drawing()` ([[api/drawing]]) whose body starts
-sheets ([[api/sheet]]), places views of a part on them ([[api/view]]), and
+sheets ([[api/sheet]]), places views of a part on them ([[api/view]];
+sections, details and auxiliary views: [[api/section-view]],
+[[api/detail-view]], [[api/auxiliary-view]]), and
 dimensions and annotates those views ([[api/drawing-dimension]],
 [[api/centerline]], [[api/note]]).
 
@@ -168,11 +170,108 @@ the app's timeline **Rename** of a feature rewrites the `feature('…')`
 strings of the drawings; a name changed by `write_file` is yours to carry
 into every drawing.
 
+## Sections, details, auxiliary views, crops and breaks
+
+Four more ways to show the part, each made **from a view already on the
+sheet** and each a view itself, dimensioned like any other:
+
+| Statement | Shows | Page |
+|---|---|---|
+| `sectionView(parent).through(…)` | the part cut along a line drawn on `parent`, seen square to the cut, the cut faces hatched | [[api/section-view]] |
+| `detailView(parent).circle(center, radius)` / `.rectangle(from, to)` | what `parent` draws inside the boundary, at twice its scale unless `.scale()` | [[api/detail-view]] |
+| `auxiliaryView(parent, edge)` | the part seen square to a straight edge of `parent`: a slanted face at its true size | [[api/auxiliary-view]] |
+| `anyView.crop({ center, radius } \| { from, to })` | only what lies inside a circle or a rectangle of that view | [[api/view]] |
+| `anyView.break({ from, to })` | the view with a strip left out and the sides closed up: a long part drawn short | [[api/view]] |
+
+The `mount` part above, sectioned (rendered: it states Ø10, 24, Ø6, Ø10
+and 50, under the labels A–A, B–B and C (2 : 1)):
+
+```js
+// mount-sections.drawing.js
+import { drawing, sheet, view, sectionView, detailView, auxiliaryView, dimension, diameter } from 'fluidcad/drawing';
+import { face } from 'fluidcad/filters';
+import { mount } from './mount.part.js';
+
+export const mountSections = drawing('Mount sections', () => {
+  sheet('A3', { standard: 'iso' });
+  const top = view(mount, 'top').at(110, 160).name('Top');
+
+  // A full section across the part, through the bore: one point, the line runs up the paper.
+  const a = sectionView(top).through(top.feature('Bore').internalFaces());
+  diameter(a.feature('Bore').internalFaces()).name('Bore');
+  dimension(a.feature('Body').sideFaces(face().onPlane('xy')), a.feature('Body').sideFaces(face().onPlane('xy', 24))).name('Pad height');
+
+  // An offset section: through the bore and one hole, the step worked out between them.
+  const b = sectionView(top).through(top.feature('Bore').internalFaces(), top.feature('Holes').internalFaces(0)).stepped().horizontal().flip();
+  diameter(b.feature('Holes').internalFaces(0)).name('Hole');
+
+  // A detail of section A round the bore, at 2:1.
+  const c = detailView(a).circle(a.feature('Bore').internalFaces(), 14).at(70, 245);
+  diameter(c.feature('Bore').internalFaces()).name('Bore in detail');
+
+  // The ramp at its true size, cropped to it.
+  const front = view(mount, 'front').at(290, 170).name('Front');
+  const ramp = auxiliaryView(front, front.exposed('ramp')).crop({ center: [16.5, -16.5], radius: 30 }, { boundary: true });
+  dimension(ramp.feature('Body').startFaces(), ramp.feature('Body').endFaces()).name('Ramp width');
+});
+```
+
+- **Points are in the parent's plane, in the part's unit**, from where the
+  part's origin is seen in the parent: X right, Y up. Not paper
+  millimetres. So `.through([18, 0])` on a top view is the part's X = 18,
+  Y = 0 wherever the view is and whatever its scale.
+- **Prefer a reference to a number** for a cut or a detail that is about a
+  feature: `.through(top.feature('Bore').internalFaces())` follows the bore
+  when the part moves it. The reference is made from the **parent** view
+  and stands for one point (a circle's centre, a cylinder's axis, the
+  middle of an edge).
+- **Kinds of section**: one point with `.vertical()` / `.horizontal()`, or
+  two points, is a full section; four or more points are the corners of a
+  stepped line (offset); `.stepped()` works the corners out from points the
+  cut passes through; `.half()` cuts half; `.unfolded()` is the aligned
+  section (every stretch of a bent line cuts, laid side by side);
+  `.section('Name')` cuts where the part's own top-level
+  `section('Name', plane)` cuts, when that plane is seen edge-on in the
+  parent.
+- **Which way it looks**: to the left of the line from its first point to
+  its second; a vertical line through one point is seen from the right, a
+  horizontal one from above. `.flip()` turns it round. Read the result: the
+  view's `sight` in `get_scene_summary` is the direction on the paper.
+- **Where it lands**: lined up with its parent across the cutting line, on
+  the side the sheet's projection gives (first angle: where the arrows
+  point; third angle: behind them), 20 mm off. `.at(x, y)` slides it along
+  that line; `.aligned(false)` frees it. Two sections of one parent that
+  look the same way land on the same spot: move one. A detail is free:
+  `.at(x, y)` is where the middle of its boundary lands, and unplaced it
+  sits to the right of its parent.
+- **Letters and labels**: each section and detail takes the next letter of
+  the drawing in file order (A, B, C, … without I, O, Q) unless
+  `.label('A')`. Under a section: `A–A`, `SECTION A–A` on an `'asme'`
+  sheet; under a detail: `B (2 : 1)`, `DETAIL B  SCALE 2 : 1`. The parent
+  shows the cutting line with arrows and letters, or the detail's boundary
+  with its letter. An auxiliary view draws nothing on its parent.
+- **Hatch**: 45°, 3 mm of paper; `.hatch({ angle, spacing })` or
+  `.hatch(false)` on the section, or `style.section` on the sheet. One
+  pattern for every body. A detail of a section is hatched like it.
+- **Dimension a section through the part's features**, as in any view. A
+  through hole cut along its axis is two outline lines and
+  `diameter(a.feature('Bore').internalFaces())` states its diameter. The
+  faces the cut makes are not features: nothing can name them. Geometry
+  the cut, a detail's boundary, a crop or a break took away is not in the
+  view, and a reference to it is dangling.
+- **A dimension across a `.break()` states the part's true length**, and a
+  dimension in a detail the part's true size.
+- **Coordinates inside a section or an auxiliary view are that view's
+  own**: for a `.crop()`, a `[x, y]` detail centre or a `.labelAt()` there,
+  read the view's extents from the exported SVG instead of guessing which
+  way the part's axes run, or use a reference.
+
 ## What renders
 
 A drawing file renders as a drawing scene (`sceneKind: 'drawing'`), not a
-model: it has rows — one per sheet, and under it one per view, dimension,
-centerline, center mark and note — and no shapes. A row that cannot be built is a `build-error` on that row with the
+model: it has rows — one per sheet, and under it one per view (sections,
+details and auxiliary views included), dimension, centerline, center mark
+and note — and no shapes. A row that cannot be built is a `build-error` on that row with the
 reason; the rest of the drawing still renders. The drawing follows its part:
 a change to the part's file draws its views again.
 
@@ -182,8 +281,16 @@ Through the MCP server:
   any feature's.
 - `get_scene_summary` adds a `drawing` block: `name`, and per sheet its
   `number` (from 1), `name`, `size`, `format`, `standard`, `projection` and
-  `views` — each with `id`, `name`, `kind`, `at`, `scale`, `status`,
-  `message` and `warnings` — its `dimensions` — each with `id`, `name`,
+  `views` — each with `id`, `name`, `kind` (`view`, `projected-view`,
+  `section-view`, `detail-view`, `auxiliary-view`), `at`, `scale`, `status`,
+  `message` and `warnings`; a section, detail or auxiliary view also has
+  `parent` (its parent's `id`), a section or detail its `label`, a section
+  or auxiliary view its `line` (the cutting line's or the edge's ends in
+  the parent's plane) and `sight` (the direction it is seen in, on the
+  paper), a section that is not a plain full one `section` (`offset`,
+  `half`, `unfolded`) and, for a line with corners, `path`, a detail its
+  `circle` or `rectangle`, a cropped view its `crop` and a broken one its
+  `breaks` — its `dimensions` — each with `id`, `name`,
   `kind` (`linear`, `diameter`, `radius`, `angle`), `view` (the view's
   `id`), `text` (the value as the sheet states it, such as `"Ø10 H7"`;
   absent when it did not build), `dangling`, `status`, `message` and
@@ -237,7 +344,11 @@ MCP `export`:
   `tangent`, `hidden-sharp`, `hidden-outline`, `hidden-tangent`) and
   `data-sources` (the edge or face of the part it came from). Dimensions,
   centerlines and notes are in the groups `sheet-dimensions`,
-  `sheet-centerlines` and `sheet-notes`; each of their elements has
+  `sheet-centerlines` and `sheet-notes`, hatches in `sheet-hatch` (one
+  `<path data-hatch="angle spacing">` of strokes per cut face), cutting
+  lines, arrows, detail boundaries, letters and view labels in
+  `sheet-section-lines`, break lines and crop boundaries in
+  `sheet-break-lines`; each of their elements has
   `data-source`, its row's `id`, and a text its `data-text` (`"90"`,
   `"Ø10 H7"`), the letters themselves being outlines.
 - The DXF is in millimetres of paper, origin at the sheet's bottom-left
@@ -254,8 +365,13 @@ MCP `export`:
   value a `TEXT` on the layer `TEXT` — with no `DIMENSION` entity, so a
   program that opens the file cannot re-measure them; centerlines and
   center marks are on `CENTERLINES`, a note's leader on `NOTES` and its
-  text on `TEXT`. No hatches, blocks or
-  source data.
+  text on `TEXT`. A section's hatch is written exploded too: each hatch
+  line a `LINE` on the layer `HATCH`, cut to the face, with no `HATCH`
+  entity, so a program that opens the file cannot change the pattern.
+  Cutting lines, their arrows, a detail's boundary and its circle on the
+  parent are on `SECTION-LINES` (their letters and the view labels on
+  `TEXT`), break lines and a crop's boundary on `BREAK-LINES`. No blocks
+  or source data.
 
 Command line:
 
@@ -280,12 +396,16 @@ In the app, a drawing's tab shows the sheet with a Sheets list and a
 timeline, and its Export dialog writes SVG, PNG or DXF. The user can also
 edit the drawing there with the mouse: insert and project views, drag them,
 change a view's properties, delete views, add and change sheets, make a
-laid out drawing of a part from the part tab's **Create drawing…**, and
-dimension it with the **Dimension**, **Centerline** and **Note** tools,
+laid out drawing of a part from the part tab's **Create drawing…**, cut
+sections, take details and fold auxiliary views with the **Section view**,
+**Detail view** and **Auxiliary view** tools, crop and break a view from
+its properties, and dimension it with the **Dimension**, **Centerline** and **Note** tools,
 drag a value, and re-attach a dangling annotation. Each of these rewrites
 the file's statements (`.at()`, `.scale()`, `.aligned(false)`,
-`.labelAt()`, new `view()` / `projectedView()` / `sheet()` / `dimension()`
-lines), and a pick on a feature with no name writes a `.name()` on it in
+`.labelAt()`, new `view()` / `projectedView()` / `sectionView()` /
+`detailView()` / `auxiliaryView()` / `sheet()` / `dimension()` lines,
+`.crop()`, `.break()`; a section or detail made there gets an explicit
+`.label('A')` and a `.name()`), and a pick on a feature with no name writes a `.name()` on it in
 the part file, so read both files again before editing them after the user
 worked on the sheet.
 
@@ -296,7 +416,7 @@ State these to the user up front when the request needs them:
 - **Dimensions are linear, diameter, radius and angle only**: no ordinate,
   baseline or chain dimensions, no tolerance or fit statements (write one
   as a `.suffix()`), no geometric tolerances, datums, surface finish or
-  weld symbols, no hatching, no tables or balloons.
+  weld symbols, no tables or balloons.
 - **A dimension reads, it never drives**: it cannot change the part, and
   its value cannot be typed over.
 - **No overlap is reported**: an unplaced dimension is put clear of its
@@ -305,7 +425,21 @@ State these to the user up front when the request needs them:
 - **Parts only**: an assembly as a view's model is a row error.
 - **Solids only**: surfaces are left out with a warning; a part of surfaces
   alone is a row error.
-- **No section, detail, auxiliary or broken views.**
+- **Sections**: full, offset, half, unfolded (aligned) and from the
+  part's `section()`. No removed, revolved or broken-out sections. A
+  section of a section cuts the whole model again. One hatch pattern for
+  every body. An unfolded section can leave out, or draw twice, what lies
+  in the wedge behind a corner of its line. The faces a cut makes cannot
+  be referenced: dimensions go through the part's features.
+- **A part's `section()` as a cut** must be written at the top level of
+  the part and be square to the parent view.
+- **Letters and labels are placed by rule**: section letters, detail
+  letters and view labels can land on each other, on a dimension or on the
+  part, and hatch lines are not interrupted under text. Read the SVG and
+  move a view or a cut.
+- **An auxiliary view** draws the whole part (crop it) and puts no arrow
+  or letter on its parent.
+- **A broken view**: a centerline along the part runs across the blank.
 - **Nothing lays views out in code**: a view written by hand is placed with
   `.at(x, y)`, and nothing keeps views from overlapping (the app's Create
   drawing… lays out a new drawing's views).
@@ -314,10 +448,11 @@ State these to the user up front when the request needs them:
   cannot be edited, added to or moved.
 - **SVG and DXF** from the engine (PNG from the app's dialog): no PDF of
   a sheet; a DXF's dimensions are lines and text, not `DIMENSION`
-  entities.
+  entities, and its hatch is lines, not `HATCH` entities.
 - **No claim of conformance**: line widths, text heights, margins, the
-  title block and the way dimensions are drawn (arrowheads, gaps, where a
-  value sits, the decimal mark) are FluidCAD's presets, not checked against
+  title block, the way dimensions are drawn (arrowheads, gaps, where a
+  value sits, the decimal mark) and the way sections are shown (cutting
+  lines, arrows, labels, hatch) are FluidCAD's presets, not checked against
   ISO or ASME.
 
 Not to be confused with `<part>.drawing.json`, the dimension inventory the

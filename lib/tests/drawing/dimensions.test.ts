@@ -166,18 +166,22 @@ describe("a dimensioned drawing — the plate, from its fixture files", () => {
     expect(drawing.dangling).toBe(0);
     // Each row names its statement, the view it measures and the text on the sheet.
     const length = named(drawing, "Length");
-    // Five lines under the front view's statement in the file.
-    expect(length.sourceLocation).toMatchObject({ filePath: session.project.path(ENTRY), line: drawing.rows[1].sourceLocation!.line + 5 });
+    // Seven lines under the front view's statement in the file.
+    expect(length.sourceLocation).toMatchObject({ filePath: session.project.path(ENTRY), line: drawing.rows[1].sourceLocation!.line + 7 });
     expect(length.parentId).toBe(drawing.rows[0].id);
     expect(length.dimension).toMatchObject({
-      view: drawing.rows[1].id, orientation: "aligned", text: "80", modelUnit: "mm", dangling: false, own: { orientation: false, labelAt: false },
+      view: drawing.rows[1].id, orientation: "aligned", text: "80", modelUnit: "mm", dangling: false,
+      own: { orientation: false, labelAt: false, precision: false, prefix: false, suffix: false },
     });
     expect(named(drawing, "Centres").dimension!.view).toBe(drawing.rows[2].id);
     expect(named(drawing, "Bore position").dimension).toMatchObject({ orientation: "horizontal", own: { orientation: true, labelAt: false } });
     expect(named(drawing, "Thickness").dimension).toMatchObject({ labelAt: [0, -8], own: { orientation: false, labelAt: true } });
     // The scene lists them like any row, under their names.
     const listed = (outcome.result as { id: string; name: string; type: string }[]).filter((row) => row.type === "dimension");
-    expect(listed.map((row) => row.name)).toEqual(["Bore position", "Length", "Height", "Thickness", "Boss diameter", "Centres", "Depth"]);
+    expect(listed.map((row) => row.name)).toEqual(["Bore position", "Boss diameter", "Length", "Height", "Thickness", "Centres", "Depth"]);
+    // One cylinder seen from the side is a diameter, and says so.
+    expect(named(drawing, "Boss diameter").dimension).toMatchObject({ kind: "diameter", text: "Ø30", value: 30 });
+    expect(length.dimension!.kind).toBe("linear");
   });
 
   it("draws each dimension where the geometry is on the paper: extension lines, a dimension line, two arrowheads, the value", async () => {
@@ -186,20 +190,21 @@ describe("a dimensioned drawing — the plate, from its fixture files", () => {
     const [front] = sheet.views;
     const style = SheetStyles.dimension(sheet.style!);
 
-    // The length: under the view, a step beyond the bore's position written before it, its line as long as the
-    // plate, an extension line from each bottom corner.
+    // The length: under the view there is room for the bore's position alone before the view below, so it stands
+    // over the view, a step beyond the boss's diameter written before it, its line as long as the plate, an
+    // extension line from each bottom corner.
     const length = drawnBy(drawing, named(drawing, "Length"));
     expect(length.entities.every((entity) => entity.layer === DIMENSION_LAYER)).toBe(true);
     expect(length.lines).toHaveLength(3);
     expect(length.arrows).toHaveLength(2);
     expect(length.texts.map((text) => text.text)).toEqual(["80"]);
     const [left, right] = [onPaper(front, [0, 0, 0]), onPaper(front, [80, 0, 0])];
-    const y = left.y - style.offset - style.spacing;
+    const y = onPaper(front, [0, 0, 30]).y + style.offset + style.spacing;
     expect(hasLine(length.lines, { x: left.x, y }, { x: right.x, y })).toBe(true);
     const position = drawnBy(drawing, named(drawing, "Bore position"));
     expect(hasLine(position.lines, { x: left.x, y: left.y - style.offset }, { x: onPaper(front, [60, 0, 0]).x, y: left.y - style.offset })).toBe(true);
     for (const corner of [left, right]) {
-      expect(hasLine(length.lines, { x: corner.x, y: corner.y - style.extensionGap }, { x: corner.x, y: y - style.extensionOvershoot })).toBe(true);
+      expect(hasLine(length.lines, { x: corner.x, y: corner.y + style.extensionGap }, { x: corner.x, y: y + style.extensionOvershoot })).toBe(true);
     }
     // The arrowheads point outwards, their tips on the ends of the dimension line.
     const tips = length.arrows.map((arrow) => arrow.outline[0]).sort((a, b) => a.x - b.x);
@@ -255,8 +260,8 @@ describe("a dimensioned drawing — the plate, from its fixture files", () => {
     const dxf = DxfWriter.writeSheet(sheet);
     expect(dxf).toContain("DIMENSIONS");
     for (const row of dimensionRows(drawing)) {
-      // Group 1 of a TEXT is what it says.
-      expect(dxf).toMatch(new RegExp(`\\n1\\r?\\n${row.dimension!.text}\\r?\\n`));
+      // Group 1 of a TEXT is what it says, a letter outside ASCII by its code.
+      expect(dxf).toMatch(new RegExp(`\\n1\\r?\\n${row.dimension!.text!.replace("Ø", "\\\\U\\+00D8")}\\r?\\n`));
     }
     const written = (kind: string) => dxf.split(/\r?\n/).filter((line, index, lines) => line === kind && lines[index - 1] === "0").length;
     const before = DxfWriter.writeSheet({ ...sheet, entities: sheet.entities!.filter((entity) => entity.layer !== DIMENSION_LAYER) });
@@ -528,9 +533,10 @@ describe("what a dimension measures — orientation, units, the label's place", 
     ].join("\n"));
     const drawing = await session.render();
     expect(dimensionRows(drawing).map((row) => row.message ?? row.status)).toEqual(["ok", "ok"]);
-    // The value is the model's, in its unit; the sheet states it in the drawing file's, millimetres.
+    // The value is the model's, in its unit; the sheet states it in the drawing file's, millimetres — on an ISO
+    // sheet with a comma before its decimals.
     expect(dimensionRows(drawing).map((row) => [row.dimension!.value, row.dimension!.modelUnit, row.dimension!.text])).toEqual([
-      [2, "in", "50.8"], [1.25, "in", "31.75"],
+      [2, "in", "50,8"], [1.25, "in", "31,75"],
     ]);
     // And it is drawn at the view's scale: 2 in at 1:1 is 50.8 mm of paper.
     const width = drawnBy(drawing, named(drawing, "Width"));

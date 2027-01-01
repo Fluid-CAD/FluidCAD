@@ -34,13 +34,21 @@ import { drawingSceneFor } from "./scope.js";
  * - **A point and a line, or two parallel lines**: the distance square to
  *   the line.
  * - **One straight edge**: its length. **One cylindrical face seen from the
- *   side**: its diameter, across its two outline lines.
+ *   side**: its diameter, across its two outline lines, stated with its ⌀
+ *   as `diameter()` states it.
  *
  * The value is measured on the model, in the model's unit, and stated in
  * the drawing's unit; it follows the part when the part changes.
  * `.labelAt(u, v)` places the value as it does in a sketch — `u` along the
  * dimension line from its middle, `v` how far the line stands off what it
- * measures — in millimetres of paper. `.name(label)` names the row.
+ * measures — in millimetres of paper. `.precision(decimals)`,
+ * `.prefix(text)` and `.suffix(text)` say how the value is stated; the mark
+ * before its decimals is the sheet's style's. `.name(label)` names the row.
+ *
+ * A dimension nobody placed stands outside its view's outline, each
+ * further one a step beyond the one before, and keeps the style's offset
+ * clear of every other view: what does not fit between two views goes to
+ * the free side.
  *
  * A reference that names nothing any more — the feature was renamed or
  * removed, the edge is gone, the view no longer shows it — leaves the
@@ -61,7 +69,7 @@ function dimension(a: ViewReference, b?: ViewReference): DimensionObject {
   if (location) {
     object.setSourceLocation(location);
   }
-  scene.addDimension(object);
+  scene.addAnnotation(object);
   return object;
 }
 

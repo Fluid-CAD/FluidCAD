@@ -5,13 +5,18 @@ import { PartDefinition } from "../features/part-definition.js";
 import { Part } from "../features/part.js";
 import { DEFAULT_CONFIGURATION } from "../param-registry.js";
 import { getUnitRegistry, withUnit } from "../units/registry.js";
-import type { Sheet, SheetDrawing, SheetFormat, SheetSize, SheetView } from "../io/drawing/index.js";
+import type { Sheet, SheetDrawing, SheetEntity, SheetFormat, SheetSize, SheetView } from "../io/drawing/index.js";
 import { SheetObject } from "../features/drawing/sheet.js";
 import type { SheetOrientation, SheetProjection, SheetStandard } from "../features/drawing/sheet.js";
 import { DrawingViewObject } from "../features/drawing/view.js";
 import type { ViewProperties } from "../features/drawing/view.js";
-import { DimensionObject } from "../features/drawing/dimension.js";
-import type { DimensionProperties } from "../features/drawing/dimension.js";
+import { AnnotationObject } from "../features/drawing/annotation.js";
+import { DimensionBase } from "../features/drawing/dimension-base.js";
+import type { DimensionProperties } from "../features/drawing/dimension-base.js";
+import { CenterlineObject } from "../features/drawing/centerline.js";
+import type { CenterlineProperties } from "../features/drawing/centerline.js";
+import { NoteObject } from "../features/drawing/note.js";
+import type { NoteProperties } from "../features/drawing/note.js";
 import { SheetFurniture } from "../features/drawing/sheet-furniture.js";
 import { TitleBlockMass, type MassMaterial } from "../features/drawing/title-block-mass.js";
 
@@ -27,19 +32,21 @@ export type DrawingSheetInfo = {
 };
 
 /**
- * One row of a drawing: a sheet, a view on it, or a dimension of a view.
+ * One row of a drawing: a sheet, a view on it, or an annotation — a
+ * dimension of a view (linear, diameter, radius or angle: `dimension.kind`
+ * says which), a centerline, a center mark, a note.
  * `id` is the row's id in the render's `result` (its
- * `SceneObjectRender.id`), for a view also the `id` of its `SheetView`, and
- * for a dimension the `source` of every sheet entity it draws — the one key
- * between the timeline, the code (`sourceLocation`) and what is drawn on
- * the page.
+ * `SceneObjectRender.id`), for a view also the `id` of its `SheetView` and
+ * the `source` of the centerlines it draws by itself, and for an annotation
+ * the `source` of every sheet entity it draws — the one key between the
+ * timeline, the code (`sourceLocation`) and what is drawn on the page.
  */
 export type DrawingRow = {
   id: string;
-  kind: 'sheet' | 'view' | 'projected-view' | 'dimension';
-  /** The name the timeline lists the row under: its `.name()`, else "Sheet 1", "View 2", "Dimension 3". */
+  kind: 'sheet' | 'view' | 'projected-view' | 'dimension' | 'centerline' | 'center-mark' | 'note';
+  /** The name the timeline lists the row under: its `.name()`, else "Sheet 1", "View 2", "Dimension 3", "Diameter 1", "Note 2". */
   name: string;
-  /** The sheet's row for a view or a dimension; null for a sheet. */
+  /** The sheet's row for a view or an annotation; null for a sheet. */
   parentId: string | null;
   /** The row's sheet, as its place in `DrawingRender.drawing.sheets`. */
   sheet: number;
@@ -50,9 +57,9 @@ export type DrawingRow = {
   view?: number | null;
   /**
    * `'error'` when the row did not build; `message` then says why. A view
-   * that reaches beyond its sheet is `'ok'`, with a warning. A dimension
-   * whose references name nothing to measure is an `'error'` with
-   * `dimension.dangling` set.
+   * that reaches beyond its sheet is `'ok'`, with a warning. An annotation
+   * whose references name nothing any more is an `'error'` with `dangling`
+   * set in its properties.
    */
   status: 'ok' | 'error';
   message?: string;
@@ -71,11 +78,25 @@ export type DrawingRow = {
    */
   properties?: ViewProperties;
   /**
-   * A dimension's row: the view it measures, its orientation and label
-   * placement, its value and the text the sheet states — and whether it is
-   * dangling. On every dimension's row, built or not.
+   * A dimension's row: what kind it is, the view it measures, its
+   * orientation and label placement with the frame that is read in, its
+   * value and the text the sheet states, how that is stated (precision,
+   * prefix, suffix) — and whether it is dangling. On every dimension's row,
+   * built or not.
    */
   dimension?: DimensionProperties;
+  /** A centerline's or a center mark's row: the view it is drawn on, and whether it is dangling. */
+  centerline?: CenterlineProperties;
+  /** A note's row: its text, where it is, whether it has a leader and into which view, and whether it is dangling. */
+  note?: NoteProperties;
+  /**
+   * A dangling annotation's row: what it drew the last time it built in
+   * this session, in paper millimetres, moved along with its view — where
+   * it was, for a page to show until the reference is written again. Not
+   * part of the sheet: no export draws it. Absent when the annotation never
+   * built in this session.
+   */
+  ghost?: SheetEntity[];
 };
 
 /**
@@ -93,7 +114,7 @@ export type DrawingRender = {
   drawing: SheetDrawing;
   /** Each sheet's row, then the rows of its views and dimensions, in the order they are written. */
   rows: DrawingRow[];
-  /** How many dimensions are dangling: their references name nothing to measure any more. */
+  /** How many annotations are dangling: their references name nothing to measure or point at any more. */
   dangling: number;
   /** What the render's views cost: how many were projected, and how many the view cache answered. */
   cache: { projections: number; hits: number };
@@ -134,7 +155,9 @@ export class DrawingScene extends Scene {
   private bodyRunning = false;
   private readonly sheets: SheetObject[] = [];
   private readonly views: DrawingViewObject[] = [];
-  private readonly dimensions: DimensionObject[] = [];
+  private readonly annotations: AnnotationObject[] = [];
+  /** How many annotations of each reading this render has had so far: the place of the next among those that read alike. */
+  private readonly alike = new Map<string, number>();
   private readonly definitions: TrackedDrawing[] = [];
   /** How many `runTopLevel` calls are running, one inside another. */
   private templateDepth = 0;
@@ -204,10 +227,21 @@ export class DrawingScene extends Scene {
     this.views.push(view);
   }
 
-  /** A `dimension()` statement: a row under the current sheet, after the view it measures. */
-  addDimension(dimension: DimensionObject): void {
-    this.addSceneObject(dimension);
-    this.dimensions.push(dimension);
+  /**
+   * A `dimension()`, `diameter()`, `radius()`, `angle()`, `centerline()`,
+   * `centerMark()` or `note()` statement: a row under the current sheet,
+   * after the view it is written about. It is given the key its drawing is
+   * remembered under from one render to the next (`AnnotationGhosts`): the
+   * drawing's file, its sheet, what the statement reads, and its place
+   * among the statements that read the same.
+   */
+  addAnnotation(annotation: AnnotationObject): void {
+    this.addSceneObject(annotation);
+    this.annotations.push(annotation);
+    const reading = `${annotation.getSourceLocation()?.filePath ?? ''}\n${this.sheets.indexOf(annotation.getSheet())}\n${annotation.signature()}`;
+    const place = this.alike.get(reading) ?? 0;
+    this.alike.set(reading, place + 1);
+    annotation.setGhostKey(`${reading}\n${place}`);
   }
 
   private closeSheet(): void {
@@ -309,13 +343,19 @@ export class DrawingScene extends Scene {
     return this.views;
   }
 
-  getDimensionObjects(): readonly DimensionObject[] {
-    return this.dimensions;
+  /** The drawing's dimensions of every kind, in the order written. */
+  getDimensionObjects(): readonly DimensionBase[] {
+    return this.annotations.filter((annotation): annotation is DimensionBase => annotation instanceof DimensionBase);
+  }
+
+  /** Everything written about the drawing's views — dimensions, centerlines, center marks, notes — in the order written. */
+  getAnnotationObjects(): readonly AnnotationObject[] {
+    return this.annotations;
   }
 
   /**
    * The drawing as the last render left it: its sheets with the views and
-   * the dimensions that built, and every row with its status. Read after the scene rendered
+   * the annotations that built, and every row with its status. Read after the scene rendered
    * (`SceneManager.getDrawingData`); before that no view is placed, and
    * every sheet is empty. Each sheet comes with its style, border and title
    * block (`SheetFurniture`).
@@ -341,15 +381,28 @@ export class DrawingScene extends Scene {
       });
 
       const parts = new Map<Part, { name: string; material: string | null; mass?: string }>();
-      const drawn: DimensionObject[] = [];
-      // The sheet's statements in the order they are written: its views and its dimensions.
+      const drawn: AnnotationObject[] = [];
+      const shown: DrawingViewObject[] = [];
+      // The sheet's statements in the order they are written: its views and what is written about them.
       for (const statement of sheetObject.getChildren()) {
-        if (statement instanceof DimensionObject) {
-          const properties = statement.getProperties();
-          rows.push({ ...this.rowBase(statement, 'dimension', this.rowName(statement, statement.getDisplayType()), index), dimension: properties });
-          if (properties.dangling) {
-            dangling++;
+        if (statement instanceof AnnotationObject) {
+          const kind = statement instanceof DimensionBase ? 'dimension' : statement instanceof NoteObject ? 'note' : statement.getType() as 'centerline' | 'center-mark';
+          const row: DrawingRow = this.rowBase(statement, kind, this.rowName(statement, statement.getDisplayType()), index);
+          if (statement instanceof DimensionBase) {
+            row.dimension = statement.getProperties();
+          } else if (statement instanceof NoteObject) {
+            row.note = statement.getProperties();
+          } else if (statement instanceof CenterlineObject) {
+            row.centerline = statement.getProperties();
           }
+          if (statement.isDangling()) {
+            dangling++;
+            const ghost = statement.getGhost();
+            if (ghost) {
+              row.ghost = ghost;
+            }
+          }
+          rows.push(row);
           drawn.push(statement);
           continue;
         }
@@ -388,6 +441,7 @@ export class DrawingScene extends Scene {
             tangentEdges: placed.tangentEdges,
           };
           sheet.views.push(sheetView);
+          shown.push(view);
         }
         rows.push(row);
       }
@@ -400,12 +454,16 @@ export class DrawingScene extends Scene {
         orientation: sheetObject.getOrientation(),
         standard: sheetObject.getStandard(),
         projection: sheetObject.getProjection(),
+        style: sheetObject.getStyle(),
         parts: [...parts.values()],
       });
-      // After the border and the title block, so a page draws them over both.
-      for (const dimension of drawn) {
-        if (dimension.getError() === null) {
-          sheet.entities!.push(...dimension.getEntities());
+      // After the border and the title block, so a page draws them over both: each view's own centerlines, then what is written about the views.
+      for (const view of shown) {
+        sheet.entities!.push(...view.getCenterlines());
+      }
+      for (const annotation of drawn) {
+        if (annotation.getError() === null) {
+          sheet.entities!.push(...annotation.getEntities());
         }
       }
       sheets.push(sheet);

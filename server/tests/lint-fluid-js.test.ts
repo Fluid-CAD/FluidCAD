@@ -700,6 +700,34 @@ describe('lintFluidJs — the drawing module', () => {
     expect(imported.diagnostics).toEqual([]);
   });
 
+  it('reads diameter, radius and angle as the drawing statements in a drawing file, and as a sketch\'s dimensions anywhere else', async () => {
+    const body = [
+      `export const d = drawing('D', () => {`,
+      `  sheet('A3');`,
+      `  const top = view(p, 'top');`,
+      `  diameter(top.feature('Bore').internalFaces());`,
+      `  radius(top.feature('Round').faces());`,
+      `  angle(top.feature('A').faces(), top.feature('B').faces());`,
+      `  centerMark(top.feature('Round').faces());`,
+      `  centerline(top.feature('Bore').internalFaces());`,
+      `  note('A');`,
+      `});`,
+      ``,
+    ].join('\n');
+    const inDrawing = await lintFluidJs(`import { p } from './p.part.js';\n${body}`, { filePath: '/ws/d.drawing.js' });
+    expect(new Set(inDrawing.missing.map((m) => m.module))).toEqual(new Set(['fluidcad/drawing']));
+    expect(inDrawing.missing.map((m) => m.symbol).sort()).toEqual(['angle', 'centerMark', 'centerline', 'diameter', 'drawing', 'note', 'radius', 'sheet', 'view']);
+    expect(inDrawing.suggestion).toBe('import { angle, centerline, centerMark, diameter, drawing, note, radius, sheet, view } from "fluidcad/drawing";');
+
+    const inPart = await lintFluidJs(`sketch('top', () => { const c = circle([0, 0], 5); diameter(c, 10); radius(c, 5); });\n`, { filePath: '/ws/p.part.js' });
+    expect(inPart.missing.filter((m) => m.symbol === 'diameter' || m.symbol === 'radius').map((m) => m.module)).toEqual(['fluidcad/constraints', 'fluidcad/constraints']);
+    // Both modules list the names they share: an editor offers either.
+    const listed = listEngineSymbols().filter((symbol) => symbol.name === 'diameter').map((symbol) => symbol.module).sort();
+    expect(listed).toEqual(['fluidcad/constraints', 'fluidcad/drawing']);
+    // `note` is a word a model uses for its own things: a drawing statement only where it is called.
+    expect((await lintFluidJs(`import { part } from 'fluidcad/core';\nexport const q = part('q', () => { const note = 1; return { note, angle: 2 }; });\n`, { filePath: '/ws/q.part.js' })).missing).toEqual([]);
+  });
+
   it('reads sheet and view as the drawing statements only where they are called: they are words a model uses for its own things', async () => {
     const code = [
       `import { part, extrude } from 'fluidcad/core';`,

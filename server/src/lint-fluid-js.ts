@@ -101,7 +101,16 @@ const SDK_SYMBOLS = new Set<string>(['definePart', 'defineAssembly', 'Generator'
  * `lib/core/drawing/index.ts`. They start no geometry: `unit()` has its own
  * rule in a drawing file (it is refused there).
  */
-const DRAWING_SYMBOLS = new Set<string>(['drawing', 'sheet', 'view', 'projectedView', 'dimension']);
+const DRAWING_SYMBOLS = new Set<string>([
+  'drawing', 'sheet', 'view', 'projectedView',
+  'dimension', 'diameter', 'radius', 'angle', 'centerline', 'centerMark', 'note',
+]);
+
+/** The module the drawing statements are imported from. */
+const DRAWING_MODULE = 'fluidcad/drawing';
+
+/** The suffix of a drawing file, which reads a name both modules export (`diameter`, `radius`, `angle`) as the drawing's. */
+const DRAWING_FILE = /\.drawing\.[cm]?js$/;
 
 const MODULE_FOR_SYMBOL = new Map<string, string>();
 for (const s of CORE_SYMBOLS) {
@@ -125,8 +134,26 @@ for (const s of UNIT_HELPER_SYMBOLS) {
 for (const s of SDK_SYMBOLS) {
   MODULE_FOR_SYMBOL.set(s, 'fluidcad/sdk');
 }
+/**
+ * The drawing statements whose names another module exports too: a sketch's
+ * `diameter()`, `radius()` and `angle()` are fluidcad/constraints'. Outside
+ * a drawing file the name is the other module's.
+ */
+const SHARED_DRAWING_SYMBOLS = new Set<string>();
 for (const s of DRAWING_SYMBOLS) {
-  MODULE_FOR_SYMBOL.set(s, 'fluidcad/drawing');
+  if (MODULE_FOR_SYMBOL.has(s)) {
+    SHARED_DRAWING_SYMBOLS.add(s);
+  } else {
+    MODULE_FOR_SYMBOL.set(s, DRAWING_MODULE);
+  }
+}
+
+/** The module `symbol` is imported from in the file at `filePath`. */
+function moduleFor(symbol: string, filePath: string | undefined): string {
+  if (SHARED_DRAWING_SYMBOLS.has(symbol) && filePath !== undefined && DRAWING_FILE.test(filePath)) {
+    return DRAWING_MODULE;
+  }
+  return MODULE_FOR_SYMBOL.get(symbol)!;
 }
 
 /**
@@ -232,7 +259,11 @@ export type EngineSymbol = { name: string; module: string };
  * so what Monaco offers and what the write guard accepts cannot drift.
  */
 export function listEngineSymbols(): EngineSymbol[] {
-  return Array.from(MODULE_FOR_SYMBOL, ([name, module]) => ({ name, module }));
+  return [
+    ...Array.from(MODULE_FOR_SYMBOL, ([name, module]) => ({ name, module })),
+    // A name two modules export is listed under each.
+    ...Array.from(SHARED_DRAWING_SYMBOLS, (name) => ({ name, module: DRAWING_MODULE })),
+  ];
 }
 
 export type MissingImport = {
@@ -656,7 +687,7 @@ export async function lintFluidJs(code: string, options: LintFluidJsOptions = {}
     if (!isReferenceUse(n)) {
       return;
     }
-    if ((UNIT_HELPER_SYMBOLS.has(n.text) || DRAWING_SYMBOLS.has(n.text)) && !isCalleeUse(n)) {
+    if ((UNIT_HELPER_SYMBOLS.has(n.text) || (DRAWING_SYMBOLS.has(n.text) && !SHARED_DRAWING_SYMBOLS.has(n.text))) && !isCalleeUse(n)) {
       return;
     }
     if (missingByName.has(n.text)) {
@@ -664,7 +695,7 @@ export async function lintFluidJs(code: string, options: LintFluidJsOptions = {}
     }
     missingByName.set(n.text, {
       symbol: n.text,
-      module: MODULE_FOR_SYMBOL.get(n.text)!,
+      module: moduleFor(n.text, options.filePath),
       line: n.startPosition.row,
       column: n.startPosition.column,
     });

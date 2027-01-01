@@ -24,7 +24,9 @@ export class DrawingCompare {
    * same view keeps its id, so a selection on the page survives the render:
    * sheets pair by their place, views by what they show
    * (`DrawingViewObject.signature`: model, orientation or side,
-   * configuration), in order among those that show the same.
+   * configuration), in order among those that show the same, and what is
+   * written about the views — dimensions, centerlines, notes — by what
+   * each reads (`AnnotationObject.signature`), likewise in order.
    *
    * The old scene is freed as `AssemblyCompare` frees one: a host drops it
    * once this returns.
@@ -67,6 +69,19 @@ export class DrawingCompare {
       const match = waiting.get(`${view.getType()}|${view.signature()}`)?.shift();
       if (match) {
         pairs.push([match, view]);
+      }
+    }
+
+    const written = new Map<string, SceneObject[]>();
+    for (const annotation of oldScene.getAnnotationObjects()) {
+      const key = `${oldSheets.indexOf(annotation.getSheet())}|${annotation.signature()}`;
+      written.set(key, [...(written.get(key) ?? []), annotation]);
+    }
+    const newSheets = newScene.getSheetObjects();
+    for (const annotation of newScene.getAnnotationObjects()) {
+      const match = written.get(`${newSheets.indexOf(annotation.getSheet())}|${annotation.signature()}`)?.shift();
+      if (match) {
+        pairs.push([match, annotation]);
       }
     }
     return pairs;

@@ -41,10 +41,10 @@ export { SvgWriter, SVG_DEFAULT_MARGIN_MM, SVG_DEFAULT_STROKE_WIDTH_MM } from ".
 export type { SvgSheetOptions, SvgWriterOptions } from "./svg-writer.js";
 import type { DxfSheetOptions } from "./dxf-writer.js";
 import type { SvgSheetOptions } from "./svg-writer.js";
-export { BORDER_SOURCE, DIMENSION_LAYER, Sheets, TITLE_BLOCK_SOURCE } from "./sheet.js";
+export { BORDER_SOURCE, CENTERLINE_LAYER, DIMENSION_LAYER, NOTE_LAYER, Sheets, TITLE_BLOCK_SOURCE } from "./sheet.js";
 export type { Sheet, SheetCurve, SheetDrawing, SheetEntity, SheetFill, SheetFont, SheetFormat, SheetSize, SheetText, SheetView, Vec3, ViewFrame, ViewScale } from "./sheet.js";
 export { SHEET_FONT, SheetStyles } from "./sheet-style.js";
-export type { DimensionStyle, DrawingStandard, ProjectionAngle, SheetLine, SheetLineType, SheetMargins, SheetStyle, TangentEdgeMode, WidthClass } from "./sheet-style.js";
+export type { DimensionStyle, DrawingStandard, ProjectionAngle, SheetLine, SheetLineType, SheetMargins, SheetStyle, SheetStyleOverrides, TangentEdgeMode, WidthClass } from "./sheet-style.js";
 export { SheetTexts } from "./sheet-text.js";
 export type { FittedText, TextExtent, TextPathCommand } from "./sheet-text.js";
 export { BORDER_LAYER, SheetFrames, TITLE_BLOCK_LAYER } from "./sheet-frame.js";

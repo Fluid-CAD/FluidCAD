@@ -11,6 +11,7 @@ import { drawingSceneFor } from "./scope.js";
  *     sheet('A4', { orientation: 'portrait' });
  *     sheet('B', { standard: 'asme' });               // 11 × 17 in, third angle
  *     sheet({ width: 600, height: 300 });             // any paper, in millimetres
+ *     sheet('A3', { style: { dimension: { textHeight: 5, decimalSeparator: '.' } } });
  *
  * Sheet coordinates are paper millimetres from the bottom-left corner, Y
  * up. The standard fixes how projected views are laid out: `'iso'` is first
@@ -19,8 +20,21 @@ import { drawingSceneFor } from "./scope.js";
  * a border and a title block in that standard's style, the title block in
  * the bottom-right corner.
  *
+ * The standard also gives the sheet its style — line widths, text height,
+ * and how dimensions are drawn: arrowheads, the blank before an extension
+ * line and its run past the dimension line, whether a value lies along its
+ * line (`'iso'`) or stays upright (`'asme'`), the mark before its decimals
+ * (a comma, a point), how far centerlines run on. `style` states any of
+ * those values itself: `widths` (`wide`, `narrow`), `text` (`font`,
+ * `height`) and `dimension` (`textHeight`, `arrowLength`, `arrowWidth`,
+ * `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`,
+ * `text`, `decimalSeparator`, `centerlineOvershoot`, `centerMarkSize`,
+ * `leaderLanding`), lengths in millimetres of paper. The standards' values
+ * are placeholders, not checked against the standards' texts: no sheet is
+ * claimed to conform to one.
+ *
  * @param size - `'A0'` to `'A4'`, `'A'` to `'E'`, or `{ width, height }` in millimetres.
- * @param options - `standard` (`'iso'` | `'asme'`) and `orientation` (`'landscape'` | `'portrait'`).
+ * @param options - `standard` (`'iso'` | `'asme'`), `orientation` (`'landscape'` | `'portrait'`) and `style` (values stated over the standard's).
  */
 function sheet(size: SheetPaper, options?: SheetOptions): SheetObject {
   const scene = drawingSceneFor("sheet()");

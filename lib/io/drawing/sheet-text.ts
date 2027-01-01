@@ -106,6 +106,14 @@ export class SheetTexts {
       + 'it may be wider or narrower than where the font is installed.';
   }
 
+  /**
+   * The sign a diameter is stated with: ⌀ where the sheet's font has it,
+   * else Ø, which every Latin font has.
+   */
+  static diameterSign(style?: TextStyle): string {
+    return SheetTexts.face(undefined, style).hasGlyphForCodePoint(0x2300) ? '\u2300' : '\u00d8';
+  }
+
   /** How a text measures in its font at its height. */
   static measure(text: Measured, style?: TextStyle): TextExtent {
     const font = SheetTexts.face(text.font, style);

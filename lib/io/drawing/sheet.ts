@@ -15,9 +15,12 @@ import type { SheetLineType, SheetStyle, TangentEdgeMode, WidthClass } from "./s
 // (`sheet-style.ts`). The border and the title block are made of them
 // (`sheet-frame.ts`); text is measured by `sheet-text.ts`.
 //
-// A dimension is made of the same entities — its lines as curves, its
-// arrowheads as fills, its value as a text — on the layer
-// {@link DIMENSION_LAYER}, each with its row as `source`.
+// A dimension is made of the same entities — its lines and arcs as curves,
+// its arrowheads as fills, its value as a text — on the layer
+// {@link DIMENSION_LAYER}, each with its row as `source`. So are
+// centerlines and center marks ({@link CENTERLINE_LAYER}; a view's own have
+// the view's row as `source`) and notes with their leaders
+// ({@link NOTE_LAYER}).
 //
 // What later phases add has its place here without moving what is here:
 // hatch as one more kind of `SheetEntity`, and the same kinds on a view in
@@ -169,6 +172,10 @@ export const BORDER_SOURCE = 'border';
 export const TITLE_BLOCK_SOURCE = 'title-block';
 /** The layer a dimension's lines, arrowheads and value are on. */
 export const DIMENSION_LAYER = 'dimensions';
+/** The layer of centerlines and center marks: a view's own, and the ones a statement draws. */
+export const CENTERLINE_LAYER = 'centerlines';
+/** The layer a note's text and its leader are on. */
+export const NOTE_LAYER = 'notes';
 
 /** One sheet: its paper and the views on it. Paper coordinates are millimetres, origin bottom-left, Y up. */
 export interface Sheet {

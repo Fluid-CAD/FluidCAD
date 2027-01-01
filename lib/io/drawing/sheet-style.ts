@@ -3,8 +3,9 @@ import type { SheetSize } from "./sheet.js";
 
 // What a sheet is drawn with: two line widths, the dashes of each broken
 // line, one colour, the font and height of its text, and the sizes of a
-// dimension's arrowheads, blanks and value. Plain data, kept on the sheet,
-// so every writer draws the same page.
+// dimension's arrowheads, blanks and value, of a center mark and of a
+// leader. Plain data, kept on the sheet, so every writer draws the same
+// page.
 //
 // THE NUMBERS BELOW WERE NOT CHECKED AGAINST THE STANDARDS' TEXTS. They are
 // the values the plan starts from (docs/tech-drawings-plan.md, section 7),
@@ -62,7 +63,26 @@ export interface DimensionStyle {
    * the line.
    */
   text: 'aligned' | 'horizontal';
+  /** The mark between a value's whole part and its decimals. */
+  decimalSeparator: '.' | ',';
+  /** How far a centerline runs past what it is the axis of, and a center mark's arms past their circle. */
+  centerlineOvershoot: number;
+  /** Half the length of each stroke of the small cross at the middle of a center mark. */
+  centerMarkSize: number;
+  /** The level stretch a leader ends in beside its text: a note's, and a radius or diameter whose value stays upright. */
+  leaderLanding: number;
 }
+
+/**
+ * The values of a sheet's style a drawing file may state itself:
+ * `sheet('A3', { style: { dimension: { textHeight: 5 } } })`. What is left
+ * out stays the standard's.
+ */
+export type SheetStyleOverrides = {
+  widths?: Partial<Record<WidthClass, number>>;
+  text?: Partial<SheetStyle['text']>;
+  dimension?: Partial<DimensionStyle>;
+};
 
 /** Everything a sheet is drawn with. Lengths are millimetres of paper. */
 export interface SheetStyle {
@@ -129,7 +149,8 @@ const STANDARDS: Record<DrawingStandard, {
     margins: { left: 20, right: 10, top: 10, bottom: 10 },
     // Read from summaries of ISO 129-1: a narrow closed arrowhead, the
     // value above its line and lying along it, the first line 10 mm off the
-    // outline and 7 mm between lines — unverified, like the rest.
+    // outline and 7 mm between lines, a comma before the decimals —
+    // unverified, like the rest.
     dimension: {
       textHeight: 3.5,
       arrowLength: 3,
@@ -140,6 +161,10 @@ const STANDARDS: Record<DrawingStandard, {
       offset: 10,
       spacing: 8,
       text: 'aligned',
+      decimalSeparator: ',',
+      centerlineOvershoot: 3,
+      centerMarkSize: 1.5,
+      leaderLanding: 4,
     },
   },
   asme: {
@@ -152,7 +177,8 @@ const STANDARDS: Record<DrawingStandard, {
     margins: { left: 12.7, right: 12.7, top: 12.7, bottom: 12.7 },
     // As summaries of ASME Y14.5 have it: an arrowhead three times as long
     // as wide, a visible gap before an extension line, the value upright in
-    // a break of its line — placeholders, like the rest.
+    // a break of its line, a point before the decimals — placeholders,
+    // like the rest.
     dimension: {
       textHeight: 3,
       arrowLength: 3.2,
@@ -163,6 +189,10 @@ const STANDARDS: Record<DrawingStandard, {
       offset: 10,
       spacing: 8,
       text: 'horizontal',
+      decimalSeparator: '.',
+      centerlineOvershoot: 3,
+      centerMarkSize: 1.5,
+      leaderLanding: 4,
     },
   },
 };
@@ -220,6 +250,39 @@ export class SheetStyles {
     return { ...(style.dimension ?? SheetStyles.values(style.standard).dimension) };
   }
 
+  /**
+   * `style` with the values a drawing file states put over its own. Throws,
+   * naming what to write instead, for a value that is none: a key the style
+   * does not have, a length that is no number.
+   */
+  static withOverrides(style: SheetStyle, overrides: SheetStyleOverrides): SheetStyle {
+    const given = overrides as Record<string, unknown>;
+    const groups = { widths: ['wide', 'narrow'], text: ['font', 'height'], dimension: Object.keys(SheetStyles.dimension(style)) };
+    const result: SheetStyle = { ...style, widths: { ...style.widths }, text: { ...style.text }, dimension: SheetStyles.dimension(style) };
+    for (const [group, values] of Object.entries(given)) {
+      if (!Object.hasOwn(groups, group)) {
+        throw new Error(`a style has ${Object.keys(groups).join(', ')} — not ${JSON.stringify(group)}.`);
+      }
+      if (values === null || typeof values !== 'object' || Array.isArray(values)) {
+        throw new Error(`a style's ${group} is an object of its values, e.g. { ${groups[group as keyof typeof groups][0]}: … }.`);
+      }
+      const known = groups[group as keyof typeof groups];
+      for (const [name, value] of Object.entries(values)) {
+        if (!known.includes(name)) {
+          throw new Error(`a style's ${group} has ${known.join(', ')} — not ${JSON.stringify(name)}.`);
+        }
+        (result[group as keyof typeof groups] as Record<string, unknown>)[name] = value;
+      }
+    }
+    try {
+      SheetStyles.check(result);
+    } catch (error) {
+      const message = (error as Error).message;
+      throw new Error(`${message.charAt(0).toLowerCase()}${message.slice(1)}.`);
+    }
+    return result;
+  }
+
   /** The blank band a standard's border leaves at each edge of the paper. */
   static margins(standard: DrawingStandard = 'iso'): SheetMargins {
     return { ...SheetStyles.values(standard).margins };
@@ -274,16 +337,22 @@ export class SheetStyles {
     if (!Number.isFinite(style.text.height) || style.text.height <= 0) {
       throw new Error(`A sheet's text height must be a positive number of millimetres, got ${style.text.height}`);
     }
+    if (typeof style.text.font !== 'string' || style.text.font.length === 0) {
+      throw new Error(`A sheet's text font must be the name of a family, got ${JSON.stringify(style.text.font)}`);
+    }
     if (style.dimension) {
-      const { text, ...lengths } = style.dimension;
+      const { text, decimalSeparator, ...lengths } = style.dimension;
       for (const [name, length] of Object.entries(lengths)) {
-        const positive = name === 'textHeight' || name === 'arrowLength' || name === 'arrowWidth';
+        const positive = name === 'textHeight' || name === 'arrowLength' || name === 'arrowWidth' || name === 'centerMarkSize';
         if (!Number.isFinite(length) || length < 0 || (positive && length === 0)) {
           throw new Error(`A sheet's dimension ${name} must be ${positive ? 'a positive number' : 'zero or more'} of millimetres, got ${length}`);
         }
       }
       if (text !== 'aligned' && text !== 'horizontal') {
         throw new Error(`A sheet's dimension text is "aligned" or "horizontal", got ${JSON.stringify(text)}`);
+      }
+      if (decimalSeparator !== '.' && decimalSeparator !== ',') {
+        throw new Error(`A sheet's dimension decimalSeparator is "." or ",", got ${JSON.stringify(decimalSeparator)}`);
       }
     }
   }

@@ -185,12 +185,14 @@ describe("the sample drawing's sheet as a DXF", () => {
       '0': ['7', 'Continuous', '-3'],
       BORDER: ['7', 'Continuous', '50'],
       'TITLE-BLOCK': ['7', 'Continuous', '50'],
+      // The first of the views' own centerlines is the hole's axis seen from the side: a chain line.
+      CENTERLINES: ['7', 'CENTER', '25'],
       TEXT: ['7', 'Continuous', '25'],
       VISIBLE: ['7', 'Continuous', '50'],
       TANGENT: ['9', 'Continuous', '25'],
       HIDDEN: ['8', 'HIDDEN', '25'],
     });
-    expect(read.layers.map((layer) => layer.name).sort()).toEqual(['BORDER', 'HIDDEN', 'TANGENT', 'TEXT', 'TITLE-BLOCK', 'VISIBLE']);
+    expect(read.layers.map((layer) => layer.name).sort()).toEqual(['BORDER', 'CENTERLINES', 'HIDDEN', 'TANGENT', 'TEXT', 'TITLE-BLOCK', 'VISIBLE']);
   });
 
   it("defines its line types with the sheet's dashes, in millimetres of paper", () => {
@@ -220,9 +222,10 @@ describe("the sample drawing's sheet as a DXF", () => {
   it("states an entity's own line type and lineweight only where it is not drawn as its layer is", () => {
     const entities = DxfOracle.section(file, 'ENTITIES').objects;
     const own = entities.filter((entity) => DxfOracle.first(entity, 6) !== undefined || DxfOracle.first(entity, 370) !== undefined);
-    // The title block's narrow lines between cells, and the projection symbol's three centre lines.
-    expect(new Set(own.map((entity) => DxfOracle.first(entity, 8)))).toEqual(new Set(['TITLE-BLOCK']));
-    expect(own.every((entity) => DxfOracle.first(entity, 370) === '25')).toBe(true);
+    // The title block's narrow lines between cells, the projection symbol's three centre lines, and the unbroken
+    // strokes of a center mark on a layer of chain lines.
+    expect(new Set(own.map((entity) => DxfOracle.first(entity, 8)))).toEqual(new Set(['TITLE-BLOCK', 'CENTERLINES']));
+    expect(own.every((entity) => (DxfOracle.first(entity, 370) ?? '25') === '25')).toBe(true);
     expect(own.filter((entity) => DxfOracle.first(entity, 6) === 'CENTER')).toHaveLength(3);
     expect(own.filter((entity) => DxfOracle.first(entity, 6) === undefined).length).toBeGreaterThanOrEqual(6);
     // No colour is stated on any entity: all are by layer.

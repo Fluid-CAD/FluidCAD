@@ -216,7 +216,7 @@ describe('POST /api/export of a drawing file', () => {
     expect(engine.writeDrawingSheet(0, asDxf)).toBe(res.text);
     const read = DxfReader.read(res.text);
     expect(read.unit).toEqual({ name: 'mm', mm: 1 });
-    expect(read.layers.map((layer) => layer.name).sort()).toEqual(['BORDER', 'HIDDEN', 'TANGENT', 'TEXT', 'TITLE-BLOCK', 'VISIBLE']);
+    expect(read.layers.map((layer) => layer.name).sort()).toEqual(['BORDER', 'CENTERLINES', 'HIDDEN', 'TANGENT', 'TEXT', 'TITLE-BLOCK', 'VISIBLE']);
     expect(read.texts.map((text) => text.lines[0])).toEqual(expect.arrayContaining(['TITLE', 'Bracket', '1:1']));
     expect(res.text).toContain('$EXTMAX\r\n10\r\n420.0\r\n20\r\n297.0\r\n');
 

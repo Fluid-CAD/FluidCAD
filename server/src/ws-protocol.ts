@@ -314,13 +314,16 @@ export type SerializedAssembly = {
  *   frame, its curves in view coordinates as a `Drawing2D` whose entities
  *   name the model edges and faces they came from, `at`, `scale`,
  *   `tangentEdges`), and the sheet's own `style` and `entities` (border,
- *   title block, text, and each dimension's lines, arrowheads and value on
- *   the layer `dimensions`, with the dimension's row id as their `source`).
+ *   title block, text; each dimension's lines, arcs, arrowheads and value
+ *   on the layer `dimensions`, centerlines and center marks on
+ *   `centerlines`, notes and their leaders on `notes`, each with its row's
+ *   id as `source` — a view's own centerlines with the view's).
  *   The engine's `SvgWriter.writeSheet` writes one.
  * - `rows`: each sheet's row, then its views' and dimensions', in the
  *   order written (`DrawingRow`). `id` is the row's id in `result` and, for
- *   a view, its `SheetView.id`; `kind` is `sheet`, `view`, `projected-view`
- *   or `dimension`; `parentId` the sheet's row for a view or a dimension;
+ *   a view, its `SheetView.id`; `kind` is `sheet`, `view`, `projected-view`,
+ *   `dimension`, `centerline`, `center-mark` or `note`; `parentId` the
+ *   sheet's row for a view or an annotation;
  *   `sheet` the index into
  *   `drawing.sheets`; `view` the index into that sheet's `views` (null for
  *   a view that did not build, which is on no sheet); `status` with
@@ -334,13 +337,22 @@ export type SerializedAssembly = {
  *   `configurations`), and `own`, which of them the statement sets itself
  *   (false: the default, or what a projected view has from its parent).
  *   The drawing edits (`POST /api/drawing/…`) read them.
- *   A dimension's row has `dimension` instead: the row id of the `view`
- *   it measures, its `orientation`, `labelAt` (`[u, v]` in the dimension's
- *   frame, paper millimetres), its `value` in the model's unit
- *   (`modelUnit`), the `text` the sheet states, `own` (what its statement
- *   sets itself) and `dangling` — its references name nothing to measure
- *   any more, with `status: 'error'` and the reason in `message`.
- * - `dangling`: how many dimensions are dangling.
+ *   A dimension's row has `dimension` instead: its `kind` (`linear`,
+ *   `diameter`, `radius`, `angle`), the row id of the `view` it measures,
+ *   its `orientation` (null for a radius, an angle and a diameter on its
+ *   circle), `labelAt` (`[u, v]` in the dimension's frame, paper
+ *   millimetres) and the `frame` that is read in (span, radial or angular,
+ *   as `lib/drafting/dimension-label.ts` has them), its `value` — a length
+ *   in the model's unit (`modelUnit`) or an angle in degrees — the `text`
+ *   the sheet states, its `precision`, `prefix` and `suffix`, `own` (what
+ *   its statement sets itself) and `dangling` — its references name
+ *   nothing to measure any more, with `status: 'error'` and the reason in
+ *   `message`. A `centerline` or `center-mark` row has `centerline`
+ *   (`view`, `dangling`); a `note` row has `note` (`view`, `text`, `at`,
+ *   `leader`, `own`, `dangling`). A dangling row that built earlier in the
+ *   session has `ghost`: the sheet entities it last drew, moved along with
+ *   its view, which are on no sheet.
+ * - `dangling`: how many annotations are dangling.
  * - `cache`: how many views this render projected, and how many the view
  *   cache answered.
  * - `warnings`: notices about the whole drawing (the font its text is set

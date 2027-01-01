@@ -32,7 +32,12 @@ function place(scene: DrawingScene, statement: string, make: (sheet: NonNullable
  * left out, with a warning on the view's row. Chain `.at(x, y)` (where the
  * model's origin lands, paper millimetres), `.scale(paper, model)`,
  * `.hiddenLines(bool)`, `.tangentEdges('solid' | 'phantom' | 'hidden')`,
- * `.rotate(degrees)`, `.configuration(name)` and `.name(label)`.
+ * `.centerlines(bool)`, `.rotate(degrees)`, `.configuration(name)` and
+ * `.name(label)`.
+ *
+ * The view draws the center mark of every whole cylinder it sees along its
+ * axis — a hole, a boss — and a centerline along every one it sees from
+ * the side; `.centerlines(false)` leaves them out.
  *
  * The view is also how a dimension names the part's geometry:
  * `.feature('Name')` answers the feature's buckets
@@ -60,8 +65,8 @@ export function view(model: PartDefinition, orientation: ViewOrientation = 'fron
  * Which face of the model the view shows follows from the sheet's
  * projection: on a first angle sheet (`standard: 'iso'`) the view below the
  * front view is the top view; on a third angle sheet (`'asme'`) it is the
- * bottom view. The view takes its parent's scale, hidden lines and tangent
- * edges unless it sets its own, and sits 20 mm from the parent's edge
+ * bottom view. The view takes its parent's scale, hidden lines, tangent
+ * edges and centerlines unless it sets its own, and sits 20 mm from the parent's edge
  * unless `.at(x, y)` moves it — along the line between the two only: `x`
  * counts for a view on the left or the right, `y` for one above or below,
  * and the other coordinate is ignored. `.aligned(false)` frees it from its

@@ -299,7 +299,7 @@ export type SceneSummary = {
   mates?: SceneSummaryMate[];
   /** Assembly files with a `relation()` (their own or a generator's) only. */
   relations?: SceneSummaryRelation[];
-  /** Drawing files only: the drawing's sheets, views and dimensions, without their curves. */
+  /** Drawing files only: the drawing's sheets, views, dimensions and other annotations, without their curves. */
   drawing?: SceneSummaryDrawing;
 };
 
@@ -334,11 +334,29 @@ export type SceneSummaryDrawing = {
     dimensions: {
       id: string;
       name: string;
+      /** `linear`, `diameter`, `radius` or `angle`. */
+      kind: string;
       /** The `id` of the view whose model it measures; absent for a statement that names none. */
       view?: string;
       /** The value as the sheet states it; absent for a dimension that did not build. */
       text?: string;
       /** Its references name nothing to measure any more: `message` says which. */
+      dangling: boolean;
+      status: 'ok' | 'error';
+      message?: string;
+      warnings: string[];
+    }[];
+    /** The sheet's centerlines, center marks and notes, in the order written. */
+    annotations: {
+      id: string;
+      name: string;
+      /** `centerline`, `center-mark` or `note`. */
+      kind: string;
+      /** The `id` of the view it is drawn on or points into; absent for a note without a leader. */
+      view?: string;
+      /** A note's text. */
+      text?: string;
+      /** Its reference names nothing any more: `message` says which. */
       dangling: boolean;
       status: 'ok' | 'error';
       message?: string;
@@ -364,6 +382,7 @@ export class DrawingSummary {
           projection: row.info?.projection ?? '',
           views: [],
           dimensions: [],
+          annotations: [],
         };
         continue;
       }
@@ -371,9 +390,25 @@ export class DrawingSummary {
         sheets[row.sheet]?.dimensions.push({
           id: row.id,
           name: row.name,
+          kind: row.dimension?.kind ?? 'linear',
           ...(row.dimension?.view ? { view: row.dimension.view } : {}),
           ...(row.dimension?.text ? { text: row.dimension.text } : {}),
           dangling: row.dimension?.dangling ?? false,
+          status: row.status,
+          ...(row.message !== undefined ? { message: row.message } : {}),
+          warnings: [...row.warnings],
+        });
+        continue;
+      }
+      if (row.kind === 'centerline' || row.kind === 'center-mark' || row.kind === 'note') {
+        const view = row.note?.view ?? row.centerline?.view;
+        sheets[row.sheet]?.annotations.push({
+          id: row.id,
+          name: row.name,
+          kind: row.kind,
+          ...(view ? { view } : {}),
+          ...(row.note ? { text: row.note.text } : {}),
+          dangling: row.note?.dangling ?? row.centerline?.dangling ?? false,
           status: row.status,
           ...(row.message !== undefined ? { message: row.message } : {}),
           warnings: [...row.warnings],

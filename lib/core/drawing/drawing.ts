@@ -5,7 +5,7 @@ import { Drawing } from "../../features/drawing/drawing-definition.js";
 
 /**
  * Declares a technical drawing: a named body of `sheet()`, `view()`,
- * `projectedView()` and `dimension()` statements. Written in a `*.drawing.js` file and
+ * `projectedView()`, dimension and annotation statements. Written in a `*.drawing.js` file and
  * exported from its top level; rendering the file runs the body and shows
  * its sheets.
  *

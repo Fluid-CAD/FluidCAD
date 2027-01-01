@@ -32,6 +32,25 @@ export type DimensionAnchor =
   | { kind: 'line'; a: Vec2; b: Vec2; trueLength?: number }
   | { kind: 'silhouettes'; lines: [[Vec2, Vec2], [Vec2, Vec2]]; diameter: number };
 
+/**
+ * A reference that is round in its view, for a radius, a diameter or a
+ * center mark: a circular edge or a cylindrical face seen along its axis —
+ * a `circle` with the model's own radius, and the stretch of it that is
+ * there when it is an arc (`a0`, then `sweep` counter-clockwise, radians) —
+ * or a cylindrical face seen from the side, its two outline lines.
+ */
+export type RoundAnchor =
+  | { kind: 'circle'; center: Vec2; radius: number; arc?: { a0: number; sweep: number } }
+  | Extract<DimensionAnchor, { kind: 'silhouettes' }>;
+
+/** One shape as a circle of its view: where its centre is seen, its radius in the model, and the stretches of the circle it covers. */
+export type SeenCircle = { center: Vec2; radius: number; arcs: { a0: number; sweep: number }[] };
+
+/** Above this (cosine of the angle) an axis points at the viewer: what turns about it is seen as a circle. */
+const END_ON = 1 - 1e-9;
+/** A circle covered to within this (radians) is whole. */
+const WHOLE_TURN = 1e-6;
+
 /** How far two numbers of the model may part and still be the same place; unit: mm. */
 const SAME_PLACE_MM = 1e-6;
 /** Where along a curved edge it is looked at to tell what it is in the view, beside its two ends. */
@@ -103,8 +122,133 @@ export class DimensionAnchors {
       throw new DanglingReference(
         `${reference.describe()} is ${what} in this view: a dimension is drawn to a point or a straight line.`,
         "Narrow it with an index or a filter, or take one point of it with .start(), .end() or .center().",
+        true,
       );
     });
+  }
+
+  /**
+   * The round thing `reference` is in the view placed as `placed`: see
+   * {@link RoundAnchor}. Of several edges or faces the round ones count,
+   * when they are stretches of one circle. Throws a
+   * {@link DanglingReference} for anything else.
+   */
+  static round(scene: Scene, reference: ViewReference, placed: PlacedView): RoundAnchor {
+    const shapes = ViewReferences.resolve(scene, reference);
+    return withUnit(placed.drawing.unit, () => {
+      const tolerance = mmTol(SAME_PLACE_MM);
+      const unsuitable = (what: string) => new DanglingReference(
+        `${reference.describe()} is ${what} in this view: it takes a circular edge or a cylindrical face, seen along its axis.`,
+        "Name the circle itself, in a view that looks along its axis; a cylinder seen from the side has a diameter(), and anything straight a dimension().",
+        true,
+      );
+      if (reference.snap) {
+        throw unsuitable('one point');
+      }
+      // What is round among what the reference names: a counterbore's wall, beside its flat floor.
+      const round = shapes.map((shape) => ({ shape, circle: DimensionAnchors.circleOf(shape, placed) }))
+        .filter((found): found is { shape: Face | Edge; circle: SeenCircle } => found.circle !== null);
+      if (round.length > 0) {
+        const [{ circle: first }] = round;
+        const same = (circle: SeenCircle) => Math.hypot(circle.center.x - first.center.x, circle.center.y - first.center.y) <= tolerance
+          && Math.abs(circle.radius - first.radius) <= tolerance;
+        if (!round.every((found) => same(found.circle))) {
+          throw unsuitable(`${round.length} circles`);
+        }
+        DimensionAnchors.requireShown(reference, placed, round.map((found) => found.shape), tolerance);
+        const arc = DimensionAnchors.covered(round.flatMap((found) => found.circle.arcs));
+        return { kind: 'circle', center: first.center, radius: first.radius, ...(arc ? { arc } : {}) };
+      }
+      const only = shapes.length === 1 ? shapes[0] : null;
+      const silhouettes = only instanceof Face ? DimensionAnchors.silhouettes(only, placed, DimensionAnchors.probes(only).map((point) => DimensionAnchors.seen(placed, point))) : null;
+      if (silhouettes) {
+        DimensionAnchors.requireShown(reference, placed, shapes, tolerance, true);
+        return silhouettes;
+      }
+      throw unsuitable(only instanceof Face ? 'a face that is no cylinder seen along its axis or from the side' : only ? 'an edge that is no circle seen along its axis' : `${shapes.length} faces or edges, none of them a circle`);
+    });
+  }
+
+  /**
+   * A circular edge, or a cylindrical face, as the circle the view sees it
+   * as when it looks along its axis; null for any other shape, and for one
+   * seen from any other side. To be called with the view's unit current.
+   */
+  static circleOf(shape: Face | Edge, placed: PlacedView): SeenCircle | null {
+    const [nx, ny, nz] = placed.frame.normal;
+    const endOn = (direction: { x: number; y: number; z: number }) => {
+      const length = Math.hypot(direction.x, direction.y, direction.z);
+      return length > 0 && Math.abs(direction.x * nx + direction.y * ny + direction.z * nz) / length >= END_ON;
+    };
+    if (shape instanceof Edge) {
+      if (EdgeQuery.getEdgeCurveType(shape) !== 'circle') {
+        return null;
+      }
+      const circle = EdgeQuery.getCircleDataFromEdge(shape);
+      if (!endOn(circle.axisDirection)) {
+        return null;
+      }
+      const center = DimensionAnchors.seen(placed, circle.center);
+      if (EdgeQuery.isEdgeClosedCurve(shape)) {
+        return { center, radius: circle.radius, arcs: [{ a0: 0, sweep: 2 * Math.PI }] };
+      }
+      const { first, last } = EdgeQuery.getEdgeCurveParams(shape);
+      const bearing = (point: Point) => {
+        const seen = DimensionAnchors.seen(placed, point);
+        return Math.atan2(seen.y - center.y, seen.x - center.x);
+      };
+      const turn = (from: number, to: number) => (((to - from) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      const [a0, middle, a1] = [shape.getFirstPoint(), EdgeQuery.sampleEdgeCurvePoint(shape, (first + last) / 2), shape.getLastPoint()].map(bearing);
+      // Counter-clockwise from its start when its middle comes before its end that way round, else from its end.
+      const sweep = turn(a0, a1);
+      return { center, radius: circle.radius, arcs: [turn(a0, middle) < sweep ? { a0, sweep } : { a0: a1, sweep: 2 * Math.PI - sweep }] };
+    }
+    const radius = FaceQuery.cylinderRadiusRaw(shape.getShape());
+    const axis = FaceOps.axialSurfaceAxis(shape);
+    if (radius === null || !axis || !endOn(axis.direction)) {
+      return null;
+    }
+    const center = DimensionAnchors.seen(placed, axis.origin);
+    const rims = shape.getEdges().map((edge) => DimensionAnchors.circleOf(edge, placed)).filter((rim): rim is SeenCircle => rim !== null);
+    return { center, radius, arcs: rims.flatMap((rim) => rim.arcs) };
+  }
+
+  /**
+   * What stretches of one circle cover together: nothing (undefined) for
+   * the whole of it, else the longest unbroken stretch.
+   */
+  static covered(arcs: { a0: number; sweep: number }[]): { a0: number; sweep: number } | undefined {
+    const turn = 2 * Math.PI;
+    if (arcs.length === 0 || arcs.some((arc) => arc.sweep >= turn - WHOLE_TURN)) {
+      return undefined;
+    }
+    const sorted = arcs.map((arc) => ({ a0: ((arc.a0 % turn) + turn) % turn, sweep: arc.sweep })).sort((a, b) => a.a0 - b.a0);
+    const merged: { a0: number; sweep: number }[] = [];
+    for (const arc of sorted) {
+      const last = merged[merged.length - 1];
+      if (last && arc.a0 <= last.a0 + last.sweep + WHOLE_TURN) {
+        last.sweep = Math.max(last.sweep, arc.a0 + arc.sweep - last.a0);
+      } else {
+        merged.push({ ...arc });
+      }
+    }
+    // The last stretch may run on through the turn's end into the first.
+    if (merged.length > 1) {
+      const [first, last] = [merged[0], merged[merged.length - 1]];
+      if (last.a0 + last.sweep >= first.a0 + turn - WHOLE_TURN) {
+        last.sweep = Math.max(last.sweep, first.a0 + turn + first.sweep - last.a0);
+        merged.shift();
+      }
+    }
+    if (merged.some((arc) => arc.sweep >= turn - WHOLE_TURN)) {
+      return undefined;
+    }
+    return merged.reduce((longest, arc) => (arc.sweep > longest.sweep ? arc : longest));
+  }
+
+  /** Whether the view draws the shape, with its unit current: see {@link shown}. */
+  static isShown(placed: PlacedView, shape: Face | Edge, outlineOnly = false): boolean {
+    return DimensionAnchors.shown(placed, shape, mmTol(SAME_PLACE_MM), outlineOnly);
   }
 
   /** A model point where the view draws it, at model size. */
@@ -115,7 +259,7 @@ export class DimensionAnchors {
   }
 
   /** Points of an edge or of a face's border that tell what it is in a view: the ends of a straight edge, more along a curved one. */
-  private static probes(shape: Face | Edge): Point[] {
+  static probes(shape: Face | Edge): Point[] {
     if (shape instanceof Face) {
       return shape.getEdges().flatMap((edge) => DimensionAnchors.probes(edge));
     }
@@ -140,7 +284,7 @@ export class DimensionAnchors {
    * the stretch of its axis the face covers; null for any other face, and
    * for a cylinder seen at a slant.
    */
-  private static silhouettes(face: Face, placed: PlacedView, border: Vec2[]): DimensionAnchor | null {
+  static silhouettes(face: Face, placed: PlacedView, border: Vec2[]): Extract<DimensionAnchor, { kind: 'silhouettes' }> | null {
     const radius = FaceQuery.cylinderRadiusRaw(face.getShape());
     const axis = FaceOps.axialSurfaceAxis(face);
     if (radius === null || !axis) {

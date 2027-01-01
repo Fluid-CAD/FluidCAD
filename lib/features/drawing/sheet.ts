@@ -1,6 +1,6 @@
 import { SceneObject } from "../../common/scene-object.js";
-import { Sheets } from "../../io/drawing/index.js";
-import type { DrawingBounds, DrawingStandard, SheetFormat, SheetSize } from "../../io/drawing/index.js";
+import { SheetStyles, Sheets } from "../../io/drawing/index.js";
+import type { DrawingBounds, DrawingStandard, SheetFormat, SheetSize, SheetStyle, SheetStyleOverrides, Vec2 } from "../../io/drawing/index.js";
 
 /** The conventions a sheet follows: ISO's, or the American ones (ASME Y14) — `DrawingStandard`, as the sheet's style and frame name them. */
 export type SheetStandard = DrawingStandard;
@@ -26,7 +26,30 @@ export type SheetOptions = {
   standard?: SheetStandard | 'ansi';
   /** The paper lying (`'landscape'`, the default) or standing. Not for a size given in millimetres, which is already one or the other. */
   orientation?: SheetOrientation;
+  /**
+   * Values of the sheet's style stated here instead of taken from its
+   * standard: `widths` (`wide`, `narrow`), `text` (`font`, `height`) and
+   * `dimension` — `textHeight`, `arrowLength`, `arrowWidth`,
+   * `extensionGap`, `extensionOvershoot`, `textGap`, `offset`, `spacing`,
+   * `text` (`'aligned'` | `'horizontal'`), `decimalSeparator` (`'.'` |
+   * `','`), `centerlineOvershoot`, `centerMarkSize`, `leaderLanding`.
+   * Lengths are millimetres of paper.
+   *
+   *     sheet('A3', { standard: 'iso', style: { dimension: { textHeight: 5, decimalSeparator: '.' } } });
+   */
+  style?: SheetStyleOverrides;
 };
+
+/**
+ * What a box of the paper was taken by: a view's outline, something written
+ * about a view (a dimension line with its value, a note), or an extension
+ * line — which a value or a note keeps off, and another dimension line may
+ * end on.
+ */
+export type TakenBy = 'view' | 'annotation' | 'line';
+
+/** A center mark on a sheet: where it is, and how far each of its arms reaches from there; millimetres of paper. */
+export type PlacedCenterMark = { at: Vec2; reach: number };
 
 /** A sheet's paper as its statement gave it: a named format, or its width and height in millimetres. */
 export type SheetPaper = SheetFormat | SheetSize;
@@ -52,8 +75,13 @@ export class SheetObject extends SceneObject {
   private readonly paper: SheetSize;
   private readonly sheetStandard: SheetStandard;
   private readonly paperOrientation: SheetOrientation;
-  /** The boxes of the paper this render's views and dimensions have taken so far, in the order they built. */
-  private readonly taken: DrawingBounds[] = [];
+  private readonly overrides: SheetStyleOverrides | null;
+  /** The boxes of the paper this render's views and annotations have taken so far, in the order they built. */
+  private readonly taken: (DrawingBounds & { by: TakenBy; owner: unknown })[] = [];
+  /** The center marks drawn so far in this render: a view's own, and the ones a statement drew. */
+  private readonly centerMarks: PlacedCenterMark[] = [];
+  /** The centerlines drawn so far in this render, each from end to end. */
+  private readonly centerlines: [Vec2, Vec2][] = [];
 
   constructor(size: unknown, options: unknown) {
     super();
@@ -62,12 +90,26 @@ export class SheetObject extends SceneObject {
     let paper: SheetSize = Sheets.size(FALLBACK_FORMAT);
     let standard: SheetStandard = 'iso';
     let orientation: SheetOrientation = 'landscape';
+    let overrides: SheetStyleOverrides | null = null;
     try {
       const read = SheetObject.read(size, options);
       ({ format, paper, standard, orientation } = read);
+      const style = (options as { style?: unknown } | undefined)?.style;
+      if (style !== undefined) {
+        if (style === null || typeof style !== 'object' || Array.isArray(style)) {
+          throw new Error("sheet(): style is an object of the values to state, e.g. { dimension: { textHeight: 5 } }.");
+        }
+        try {
+          SheetStyles.withOverrides(SheetStyles.preset(standard, paper), style as SheetStyleOverrides);
+        } catch (error) {
+          throw new Error(`sheet(): ${(error as Error).message}`);
+        }
+        overrides = style as SheetStyleOverrides;
+      }
     } catch (error) {
       problem = (error as Error).message;
     }
+    this.overrides = overrides;
     this.format = format;
     this.paper = paper;
     this.sheetStandard = standard;
@@ -148,16 +190,56 @@ export class SheetObject extends SceneObject {
   }
 
   /**
-   * Note a box of the paper as taken — a view's outline, a dimension's line
-   * and value — so that a dimension placed by no one stands clear of it.
+   * What the sheet is drawn with: its standard's style for its paper, with
+   * the values its statement states put over it. A new object each time.
    */
-  occupy(box: DrawingBounds): void {
-    this.taken.push({ min: { ...box.min }, max: { ...box.max } });
+  getStyle(): SheetStyle {
+    const style = { ...SheetStyles.preset(this.sheetStandard, this.paper), projection: this.getProjection() };
+    return this.overrides ? SheetStyles.withOverrides(style, this.overrides) : style;
+  }
+
+  /**
+   * Note a box of the paper as taken — a view's outline, a dimension's line
+   * and value, a note — so that what is placed by no one stands clear of
+   * it. `owner` is the view whose outline it is, or the view the annotation
+   * is written about.
+   */
+  occupy(box: DrawingBounds, by: TakenBy = 'annotation', owner: unknown = null): void {
+    this.taken.push({ min: { ...box.min }, max: { ...box.max }, by, owner });
   }
 
   /** What {@link occupy} was told so far in this render. */
-  getOccupied(): readonly DrawingBounds[] {
+  getOccupied(): readonly (DrawingBounds & { by: TakenBy; owner: unknown })[] {
     return this.taken;
+  }
+
+  /** Note a center mark as drawn, so that a dimension to its middle starts its extension line where the mark's arm ends. */
+  addCenterMark(mark: PlacedCenterMark): void {
+    this.centerMarks.push({ at: { ...mark.at }, reach: mark.reach });
+  }
+
+  /** Note a centerline as drawn, from end to end, so that a dimension to the axis it is drawn along starts where the centerline ends. */
+  addCenterline(from: Vec2, to: Vec2): void {
+    this.centerlines.push([{ ...from }, { ...to }]);
+  }
+
+  /** The centerline drawn so far in this render that runs through both `a` and `b`, or null. */
+  centerlineAlong(a: Vec2, b: Vec2): [Vec2, Vec2] | null {
+    const on = (point: Vec2, [from, to]: [Vec2, Vec2]) => {
+      const length = Math.hypot(to.x - from.x, to.y - from.y);
+      if (length === 0) {
+        return false;
+      }
+      const t = ((point.x - from.x) * (to.x - from.x) + (point.y - from.y) * (to.y - from.y)) / (length * length);
+      const off = Math.abs((point.x - from.x) * (to.y - from.y) - (point.y - from.y) * (to.x - from.x)) / length;
+      return off < 1e-6 && t > -1e-9 && t < 1 + 1e-9;
+    };
+    return this.centerlines.find((line) => on(a, line) && on(b, line)) ?? null;
+  }
+
+  /** The center mark drawn at `point` so far in this render, or null. */
+  centerMarkAt(point: Vec2): PlacedCenterMark | null {
+    return this.centerMarks.find((mark) => Math.hypot(mark.at.x - point.x, mark.at.y - point.y) < 1e-6) ?? null;
   }
 
   override isContainer(): boolean {
@@ -187,6 +269,7 @@ export class SheetObject extends SceneObject {
       standard: this.sheetStandard,
       orientation: this.paperOrientation,
       projection: this.getProjection(),
+      ...(this.overrides ? { style: this.overrides } : {}),
     };
   }
 }

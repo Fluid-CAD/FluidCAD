@@ -46,6 +46,14 @@ export type LinearDimensionInput = {
    */
   fromEdge?: [Vec2, Vec2];
   toEdge?: [Vec2, Vec2];
+  /**
+   * How far from an end of the span its extension line starts, in place of
+   * the style's blank: the reach of the center mark or the centerline drawn
+   * there, which the extension line carries on from. Nothing is drawn for
+   * an end whose dimension line is nearer than that.
+   */
+  fromClear?: number;
+  toClear?: number;
   /** How wide the value's text is at the style's height. */
   textWidth: number;
   style: LinearDimensionStyle;
@@ -82,9 +90,9 @@ export type LinearDimensionLayout = {
 /** Below this a length is nothing to draw. */
 const EPS = 1e-9;
 /** A span shorter than this many arrow lengths has its arrowheads outside, pointing in. */
-const ARROWS_INSIDE_FROM = 3;
+export const ARROWS_INSIDE_FROM = 3;
 /** How long the line behind an outside arrowhead is, in arrow lengths. */
-const OUTSIDE_TAIL = 2;
+export const OUTSIDE_TAIL = 2;
 
 function dot(a: Vec2, b: Vec2): number {
   return a[0] * b[0] + a[1] * b[1];
@@ -173,18 +181,18 @@ export class LinearDimensions {
     }
 
     const extensions: [Vec2, Vec2][] = [];
-    const extension = (origin: Vec2, edge: [Vec2, Vec2] | undefined, end: Vec2): void => {
+    const extension = (origin: Vec2, edge: [Vec2, Vec2] | undefined, end: Vec2, clear: number | undefined): void => {
       const start = edge ? LinearDimensions.nearestOn(edge, end) : origin;
       const run = sub(end, start);
       const reach = norm(run);
-      if (reach < EPS) {
+      if (reach < EPS || (clear !== undefined && reach <= clear + EPS)) {
         return;
       }
       const along = normalize(run);
-      extensions.push([add(start, scale(along, Math.min(style.extensionGap, reach))), add(end, scale(along, style.extensionOvershoot))]);
+      extensions.push([add(start, scale(along, clear ?? Math.min(style.extensionGap, reach))), add(end, scale(along, style.extensionOvershoot))]);
     };
-    extension(frame.from, input.fromEdge, line.from);
-    extension(frame.toAnchor, input.toEdge, line.to);
+    extension(frame.from, input.fromEdge, line.from, input.fromClear);
+    extension(frame.toAnchor, input.toEdge, line.to, input.toClear);
 
     return {
       lines,
@@ -210,14 +218,29 @@ export class LinearDimensions {
     if (style.text === 'horizontal') {
       return { at: attach, rotation: 0, valign: 'middle' };
     }
-    // Read from below, or from the right of the sheet: the line's own angle, turned to lie within a quarter turn of level.
+    return { at: add(attach, scale(push, style.textGap)), rotation: LinearDimensions.readable(dir), valign: 'baseline' };
+  }
+
+  /**
+   * The angle a text lying along `dir` is turned by so that it is read from
+   * below, or from the right of the sheet: the direction's own angle,
+   * turned to lie within a quarter turn of level.
+   */
+  static readable(dir: Vec2): number {
     let rotation = Math.atan2(dir[1], dir[0]);
     if (rotation > Math.PI / 2 + EPS) {
       rotation -= Math.PI;
     } else if (rotation <= -Math.PI / 2 + EPS) {
       rotation += Math.PI;
     }
-    return { at: add(attach, scale(push, style.textGap)), rotation, valign: 'baseline' };
+    return rotation;
+  }
+
+  /** An arrowhead as a triangle: its tip, then the two corners of its base, `pointing` being the unit direction it points in. */
+  static arrowhead(tip: Vec2, pointing: Vec2, style: Pick<LinearDimensionStyle, 'arrowLength' | 'arrowWidth'>): [Vec2, Vec2, Vec2] {
+    const base = sub(tip, scale(pointing, style.arrowLength));
+    const halfWidth = scale(perp(pointing), style.arrowWidth / 2);
+    return [tip, add(base, halfWidth), sub(base, halfWidth)];
   }
 
   /** The point of the segment nearest `point`. */

@@ -161,10 +161,11 @@ describe("a view row's properties", () => {
       scale: [1, 2],
       hiddenLines: true,
       tangentEdges: 'phantom',
+      centerlines: true,
       rotate: 90,
       configuration: 'Default',
       configurations: ['Default'],
-      own: { at: true, scale: true, hiddenLines: false, tangentEdges: true, rotate: true, configuration: false, aligned: false },
+      own: { at: true, scale: true, hiddenLines: false, tangentEdges: true, centerlines: false, rotate: true, configuration: false, aligned: false },
     });
 
     // A projected view: its parent's scale and tangent edges, its root's model, orientation and turn; nothing of its own.
@@ -176,7 +177,7 @@ describe("a view row's properties", () => {
     expect(right.properties!.at).toEqual([drawing.drawing.sheets[0].views[1].at.x, 170]);
 
     expect(below.properties).toMatchObject({ side: 'below', aligned: false, at: [60, 60], hiddenLines: false, scale: [1, 2] });
-    expect(below.properties!.own).toEqual({ at: true, scale: false, hiddenLines: true, tangentEdges: false, rotate: false, configuration: false, aligned: true });
+    expect(below.properties!.own).toEqual({ at: true, scale: false, hiddenLines: true, tangentEdges: false, centerlines: false, rotate: false, configuration: false, aligned: true });
 
     // Unset on a view(): the defaults.
     expect(iso.properties).toMatchObject({ orientation: 'iso', scale: [1, 1], hiddenLines: true, tangentEdges: 'solid', rotate: 0, aligned: false });

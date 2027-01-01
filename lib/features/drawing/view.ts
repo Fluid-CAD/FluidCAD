@@ -3,8 +3,9 @@ import { BuildError } from "../../common/build-error.js";
 import type { Solid } from "../../common/solid.js";
 import type { Part } from "../part.js";
 import { DEFAULT_CONFIGURATION } from "../../param-registry.js";
-import { DrawingExport, SheetFrames, Sheets } from "../../io/drawing/index.js";
-import type { Drawing2D, DrawingBounds, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
+import { DrawingExport, SheetFrames, SheetStyles, Sheets } from "../../io/drawing/index.js";
+import type { Drawing2D, DrawingBounds, SheetEntity, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
+import { ViewCenterlines } from "./view-centerlines.js";
 import { ViewCache } from "./view-cache.js";
 import { ViewFrames } from "./view-frames.js";
 import type { ViewOrientation, ViewSide } from "./view-frames.js";
@@ -50,7 +51,7 @@ export type PlacedView = {
  * set; a projected view takes the others from its parent (scale, hidden
  * lines, tangent edges) or shares its root's (model, orientation, turn,
  * configuration), and a `view()` has the defaults for them: 1:1, hidden
- * lines on, `'solid'`, no turn, `'Default'`.
+ * lines on, `'solid'`, centerlines on, no turn, `'Default'`.
  */
 export type ViewProperties = {
   /** The name of the part the view draws; null when its model did not build. */
@@ -69,6 +70,8 @@ export type ViewProperties = {
   scale: [number, number];
   hiddenLines: boolean;
   tangentEdges: ViewTangentEdges;
+  /** Whether the view draws the centerlines and center marks of its model's cylinders by itself. */
+  centerlines: boolean;
   /** The turn on the paper, degrees counter-clockwise: the root view's. */
   rotate: number;
   /** The configuration drawn: the root view's, `'Default'` when none is named. */
@@ -81,6 +84,7 @@ export type ViewProperties = {
     scale: boolean;
     hiddenLines: boolean;
     tangentEdges: boolean;
+    centerlines: boolean;
     rotate: boolean;
     configuration: boolean;
     aligned: boolean;
@@ -113,6 +117,7 @@ export class DrawingViewObject extends SceneObject {
   private ownScale: ViewScale | null = null;
   private ownHiddenLines: boolean | null = null;
   private ownTangentEdges: ViewTangentEdges | null = null;
+  private ownCenterlines: boolean | null = null;
   private turn = 0;
   private configurationName: string | null = null;
   /** What `.aligned()` said; null when the statement never said. Only a projected view has an alignment. */
@@ -121,6 +126,8 @@ export class DrawingViewObject extends SceneObject {
   /** The part variant the view draws: set by the scene once the drawing's body has run (`DrawingScene.resolveModels`). */
   private part: Part | null = null;
   private placed: PlacedView | null = null;
+  /** The centerlines and center marks the last build drew for the view by itself, in paper millimetres. */
+  private centerlineEntities: SheetEntity[] = [];
 
   constructor(private readonly sheet: SheetObject, private readonly source: ViewSource) {
     super();
@@ -190,6 +197,21 @@ export class DrawingViewObject extends SceneObject {
       return this.reject(`${this.statement()}: .tangentEdges() takes 'solid', 'phantom' or 'hidden'.`);
     }
     this.ownTangentEdges = mode;
+    return this;
+  }
+
+  /**
+   * Whether the view draws centerlines and center marks by itself: a
+   * center mark on every whole cylinder it sees along its axis — a hole, a
+   * boss — and a centerline along every one it sees from the side. On when
+   * never set; a projected view takes its parent's. `centerline()` and
+   * `centerMark()` draw the ones this leaves out: a fillet, a slot's end.
+   */
+  centerlines(show: boolean = true): this {
+    if (typeof show !== 'boolean') {
+      return this.reject(`${this.statement()}: .centerlines() takes true or false.`);
+    }
+    this.ownCenterlines = show;
     return this;
   }
 
@@ -366,6 +388,11 @@ export class DrawingViewObject extends SceneObject {
     return this.part;
   }
 
+  /** The centerlines and center marks the view drew by itself in its last build, in paper millimetres, each with the view's row as its source. */
+  getCenterlines(): readonly SheetEntity[] {
+    return this.centerlineEntities;
+  }
+
   /** The view as its last build placed it, or null when it has not built or failed to. */
   getPlaced(): PlacedView | null {
     return this.placed;
@@ -405,6 +432,7 @@ export class DrawingViewObject extends SceneObject {
       scale: [this.resolvedScale().paper, this.resolvedScale().model],
       hiddenLines: this.resolvedHiddenLines(),
       tangentEdges: this.resolvedTangentEdges(),
+      centerlines: this.resolvedCenterlines(),
       rotate: root.turn,
       configuration: root.configurationName ?? DEFAULT_CONFIGURATION,
       configurations: [DEFAULT_CONFIGURATION, ...(part?.configurations ?? []).filter((name) => name !== DEFAULT_CONFIGURATION)],
@@ -413,6 +441,7 @@ export class DrawingViewObject extends SceneObject {
         scale: this.ownScale !== null,
         hiddenLines: this.ownHiddenLines !== null,
         tangentEdges: this.ownTangentEdges !== null,
+        centerlines: this.ownCenterlines !== null,
         rotate: this.turn !== 0,
         configuration: this.configurationName !== null,
         aligned: this.alignment !== null,
@@ -432,6 +461,10 @@ export class DrawingViewObject extends SceneObject {
     return this.ownTangentEdges ?? this.getParentView()?.resolvedTangentEdges() ?? 'solid';
   }
 
+  private resolvedCenterlines(): boolean {
+    return this.ownCenterlines ?? this.getParentView()?.resolvedCenterlines() ?? true;
+  }
+
   /** The frame the view is drawn in: its own orientation, turned; or its parent's, folded to the side this view shows. */
   private resolvedFrame(): ViewFrame {
     if (this.source.kind === 'model') {
@@ -446,6 +479,7 @@ export class DrawingViewObject extends SceneObject {
 
   build(): void {
     this.placed = null;
+    this.centerlineEntities = [];
     const frame = this.resolvedFrame();
     const part = this.getRootView().part;
     if (!part) {
@@ -494,7 +528,13 @@ export class DrawingViewObject extends SceneObject {
     const bounds = Sheets.bounds({ drawing, scale, at });
     this.placed = { frame, drawing, at, scale, hiddenLines, tangentEdges, bounds, projected, solids };
     if (bounds) {
-      this.sheet.occupy(bounds);
+      this.sheet.occupy(bounds, 'view', this);
+    }
+    if (this.resolvedCenterlines()) {
+      const drawn = ViewCenterlines.of(this.placed, SheetStyles.dimension(this.sheet.getStyle()), this.id);
+      this.centerlineEntities = drawn.entities;
+      drawn.marks.forEach((mark) => this.sheet.addCenterMark(mark));
+      drawn.lines.forEach(([from, to]) => this.sheet.addCenterline(from, to));
     }
 
     const warnings: string[] = [...drawing.warnings];
@@ -574,6 +614,7 @@ export class DrawingViewObject extends SceneObject {
       ...(this.ownScale ? { scale: [this.ownScale.paper, this.ownScale.model] } : {}),
       ...(this.ownHiddenLines !== null ? { hiddenLines: this.ownHiddenLines } : {}),
       ...(this.ownTangentEdges !== null ? { tangentEdges: this.ownTangentEdges } : {}),
+      ...(this.ownCenterlines !== null ? { centerlines: this.ownCenterlines } : {}),
     };
     // What the statement set, then what the build resolved: the numbers the sheet shows.
     const resolved = placed ? {

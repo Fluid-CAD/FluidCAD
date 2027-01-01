@@ -204,7 +204,7 @@ export function labelCoordsOf(frame: DimensionFrame, attach: Vec2): LabelCoords 
  * is nearer, by the shorter way round. Null when the arc already covers the
  * angle.
  */
-function arcReach(center: Vec2, radius: number, a0: number, sweep: number, angle: number): ArcStretch | null {
+export function arcReach(center: Vec2, radius: number, a0: number, sweep: number, angle: number): ArcStretch | null {
   if (angleWithinSweep(a0, sweep, angle, 1e-6)) {
     return null;
   }

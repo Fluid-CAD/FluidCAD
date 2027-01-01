@@ -1,5 +1,5 @@
 import { SheetFrames, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
-import type { Sheet, SheetFormat } from "../../io/drawing/index.js";
+import type { Sheet, SheetFormat, SheetStyle } from "../../io/drawing/index.js";
 import type { SheetOrientation, SheetProjection, SheetStandard } from "./sheet.js";
 
 /**
@@ -18,6 +18,8 @@ export type SheetFurnitureContext = {
   orientation: SheetOrientation;
   standard: SheetStandard;
   projection: SheetProjection;
+  /** The sheet's style when its statement states values of its own; without it, its standard's. */
+  style?: SheetStyle;
   /**
    * The parts the sheet's views draw, each once, in the order the views are
    * written; `material` as a title block states it, or null; `mass` with
@@ -60,7 +62,7 @@ export class SheetFurniture {
    */
   static attach(sheet: Sheet, context: SheetFurnitureContext): void {
     const { standard } = context;
-    const style = { ...SheetStyles.preset(standard, sheet.size), projection: context.projection };
+    const style = context.style ?? { ...SheetStyles.preset(standard, sheet.size), projection: context.projection };
     const first = sheet.views[0];
     const material = context.parts[0]?.material ?? null;
     const mass = context.parts[0]?.mass;

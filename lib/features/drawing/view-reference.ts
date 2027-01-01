@@ -115,7 +115,10 @@ const NOT_BUCKETS: ReadonlySet<string> = new Set(['then', 'toJSON', 'constructor
  * statement's own writing.
  */
 export class DanglingReference extends BuildError {
-  constructor(diagnostic: string, hint?: string) {
+  /**
+   * @param unsuitable - The geometry is there and the view shows it, but it is not the kind of thing asked for: a face seen from the front where a line was wanted.
+   */
+  constructor(diagnostic: string, hint?: string, readonly unsuitable = false) {
     super(diagnostic, hint);
     this.name = 'DanglingReference';
   }

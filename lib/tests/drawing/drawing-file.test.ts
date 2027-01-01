@@ -220,7 +220,8 @@ describe("a *.drawing.js file — the sample, from its fixture files", () => {
     const [sheet] = drawing.sheets;
     expect(sheet.style).toMatchObject({ standard: "iso", projection: "first" });
     const layers = new Set((sheet.entities ?? []).map((entity) => entity.layer));
-    expect([...layers].sort()).toEqual(["border", "title-block"]);
+    // And the centerlines its views draw by themselves: the bracket's hole.
+    expect([...layers].sort()).toEqual(["border", "centerlines", "title-block"]);
     // The drawing's name, the first view's scale, the sheet's number and the day.
     expect(texts(sheet)).toEqual(expect.arrayContaining(["Bracket", "1:1", "1 / 1", "2026-12-31"]));
     // The border is the standard's frame.
@@ -235,8 +236,13 @@ describe("a *.drawing.js file — the sample, from its fixture files", () => {
 
   it("writes the sheet as an SVG page", async () => {
     const { drawing } = await new Session().render();
-    // Row ids are minted per render: the page is compared under the views' places instead.
-    const sheet: Sheet = { ...drawing.sheets[0], views: drawing.sheets[0].views.map((view, i) => ({ ...view, id: `view-${i + 1}` })) };
+    // Row ids are minted per render: the page is compared under the views' places instead — a view's own centerlines, which name it as their source, with it.
+    const place = new Map(drawing.sheets[0].views.map((view, i) => [view.id, `view-${i + 1}`]));
+    const sheet: Sheet = {
+      ...drawing.sheets[0],
+      views: drawing.sheets[0].views.map((view) => ({ ...view, id: place.get(view.id)! })),
+      entities: drawing.sheets[0].entities!.map((entity) => (place.has(entity.source ?? "") ? { ...entity, source: place.get(entity.source!)! } : entity)),
+    };
     const svg = SvgWriter.writeSheet(sheet);
     await expect(svg).toMatchFileSnapshot("./golden/bracket-a3.svg");
     expect(svg).toContain('width="420mm" height="297mm" viewBox="0 0 420 297"');

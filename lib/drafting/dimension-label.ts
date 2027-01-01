@@ -22,12 +22,18 @@
 // dimension — a point on the dimension line, the leader or the arc. The
 // drawn text sits one clearance off that point (`push`), like the automatic
 // layout's "one gap clear of the line", so a value never lies on the line it
-// belongs to. That clearance is a pixel amount, so only the sprite layer and
-// the drag know it; everything here takes it as an argument and stays pure:
-// no camera, no Three, testable from plain numbers.
+// belongs to. That clearance is a pixel amount in the sketcher and paper
+// millimetres on a drawing's sheet, so only the caller knows it; everything
+// here takes it as an argument and stays pure: no camera, no Three, no
+// kernel, testable from plain numbers.
+//
+// The sketcher (`ui/src/sketch-solver-client`) and a drawing's dimensions
+// (`lib/features/drawing`) share this one implementation: the sketcher feeds
+// it sketch units, a drawing the millimetres of its sheet.
 
-import { angleWithinSweep } from './tessellate';
-import { Vec2, add, mid, norm, normalize, perp, scale, sub } from './resolve';
+import { angleWithinSweep } from './arc-sweep.js';
+import { add, mid, norm, normalize, perp, scale, sub } from './vec2.js';
+import type { Vec2 } from './vec2.js';
 
 /** A label position in its dimension's own frame — the `.labelAt()` pair. */
 export type LabelCoords = [number, number];

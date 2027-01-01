@@ -13,8 +13,8 @@ import { isEllipseLike, specEntityIds } from './model';
 import { ellipseArcContainsParam } from '../../../lib/sketch-solver/earc-geometry.js';
 import { ellipticalArcSpanOf } from './elliptical-arc';
 import { diameterChord } from './diameter-chord';
-import { labelLiesAlong, placedDimension } from './dimension-label';
-import type { ArcStretch, DimensionFrame } from './dimension-label';
+import { labelLiesAlong, placedDimension } from '../../../lib/drafting/dimension-label.js';
+import type { ArcStretch, DimensionFrame } from '../../../lib/drafting/dimension-label.js';
 import { arcSweep } from './tessellate';
 import {
   Vec2,

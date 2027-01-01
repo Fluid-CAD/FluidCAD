@@ -9,6 +9,12 @@ import { ViewCache } from "./view-cache.js";
 import { ViewFrames } from "./view-frames.js";
 import type { ViewOrientation, ViewSide } from "./view-frames.js";
 import type { SheetObject } from "./sheet.js";
+import type { Shape } from "../../common/shape.js";
+import type { FilterBuilderBase } from "../../filters/filter-builder-base.js";
+import type { FaceFilterBuilder } from "../../filters/face/face-filter.js";
+import type { EdgeFilterBuilder } from "../../filters/edge/edge-filter.js";
+import { ViewReference, ViewReferences } from "./view-reference.js";
+import type { ViewFeature } from "./view-reference.js";
 
 /**
  * How a view draws the smooth joins between faces — a fillet's borders:
@@ -30,6 +36,12 @@ export type PlacedView = {
   bounds: DrawingBounds | null;
   /** Whether this build ran the projection; false when the view cache answered. */
   projected: boolean;
+  /**
+   * The solids the view draws, in the order the projection was given them:
+   * a curve's source names a body by its place here
+   * (`DrawingSource.body`). Read, never changed.
+   */
+  solids: readonly Solid[];
 };
 
 /**
@@ -236,6 +248,65 @@ export class DrawingViewObject extends SceneObject {
     return this;
   }
 
+  /**
+   * A feature of the model the view draws, for naming its geometry in a
+   * dimension: the feature's own buckets, with the indices and filters they
+   * take in the part file.
+   *
+   *     dimension(front.feature('Base').startEdges(), front.feature('Boss').endEdges());
+   *     dimension(front.feature('Bore').sideFaces());
+   *
+   * `name` is the feature's `.name()`, else its numbered label in the
+   * part's timeline (`'Extrude 2'`), which shifts when a feature is added
+   * above it. It is looked up in the configuration this view shows, when
+   * the dimension builds: a name the part does not have, or has twice, is
+   * the dimension's error, not this call's. Nothing is selected in the
+   * part: the reference only reads.
+   */
+  feature(name: string): ViewFeature {
+    if (typeof name !== 'string' || name.length === 0) {
+      throw new Error(`${this.statement()}: .feature() takes the feature's name, e.g. front.feature('Boss').endEdges().`);
+    }
+    return ViewReferences.feature(this, name);
+  }
+
+  /**
+   * Edges of the whole model the view draws, by filter — for geometry no
+   * feature's bucket names, and for a part with no features (a STEP
+   * import). The least durable reference: prefer `.feature()`.
+   *
+   *     dimension(front.edges(edge().circle(12)).center(), front.edges(edge().line().onPlane('yz')));
+   */
+  edges(...filters: EdgeFilterBuilder[]): ViewReference {
+    return new ViewReference(this, { kind: 'model', type: 'edge', filters: this.filtersOf(filters, 'edges') });
+  }
+
+  /** Faces of the whole model the view draws, by filter: as {@link edges}. */
+  faces(...filters: FaceFilterBuilder[]): ViewReference {
+    return new ViewReference(this, { kind: 'model', type: 'face', filters: this.filtersOf(filters, 'faces') });
+  }
+
+  /**
+   * What the part published under `name` with `expose('name', …)`, as a
+   * reference: it reads the exposure and changes nothing in the part.
+   */
+  exposed(name: string): ViewReference {
+    if (typeof name !== 'string' || name.length === 0) {
+      throw new Error(`${this.statement()}: .exposed() takes the name of one of the part's expose() statements.`);
+    }
+    return new ViewReference(this, { kind: 'exposed', name });
+  }
+
+  /** The filters as given, or a throw for anything that is no filter builder — told by its shape, so one from another copy of the engine's modules counts. */
+  private filtersOf(filters: unknown[], accessor: 'edges' | 'faces'): FilterBuilderBase<Shape>[] {
+    const maker = accessor === 'edges' ? 'edge()' : 'face()';
+    const isBuilder = (filter: unknown) => typeof (filter as { getFilters?: unknown } | null)?.getFilters === 'function';
+    if (filters.length === 0 || !filters.every(isBuilder)) {
+      throw new Error(`${this.statement()}: .${accessor}() takes ${maker} filters, e.g. front.${accessor}(${maker}${accessor === 'edges' ? '.line()' : '.cylinder()'}).`);
+    }
+    return filters as FilterBuilderBase<Shape>[];
+  }
+
   /** The statement's name in a message. */
   private statement(): string {
     return this.source.kind === 'model' ? 'view()' : 'projectedView()';
@@ -421,7 +492,10 @@ export class DrawingViewObject extends SceneObject {
     const scale = this.resolvedScale();
     const at = this.resolvedPosition(drawing, scale);
     const bounds = Sheets.bounds({ drawing, scale, at });
-    this.placed = { frame, drawing, at, scale, hiddenLines, tangentEdges, bounds, projected };
+    this.placed = { frame, drawing, at, scale, hiddenLines, tangentEdges, bounds, projected, solids };
+    if (bounds) {
+      this.sheet.occupy(bounds);
+    }
 
     const warnings: string[] = [...drawing.warnings];
     if (surfaces > 0) {

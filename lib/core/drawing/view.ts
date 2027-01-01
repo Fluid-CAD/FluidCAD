@@ -34,6 +34,12 @@ function place(scene: DrawingScene, statement: string, make: (sheet: NonNullable
  * `.hiddenLines(bool)`, `.tangentEdges('solid' | 'phantom' | 'hidden')`,
  * `.rotate(degrees)`, `.configuration(name)` and `.name(label)`.
  *
+ * The view is also how a dimension names the part's geometry:
+ * `.feature('Name')` answers the feature's buckets
+ * (`front.feature('Boss').endEdges()`), `.edges(filter)` and
+ * `.faces(filter)` filter the whole model, and `.exposed('name')` reads an
+ * `expose()` of the part — see `dimension()`.
+ *
  * @param model - A `part()` definition, usually imported from its part file.
  * @param orientation - `'front'` (the default), `'back'`, `'top'`, `'bottom'`, `'left'`, `'right'`, `'iso'`, a plane's axis name (`'xy'` is the top view, `'-xy'` the bottom, `'xz'` the front, `'-xz'` the back, `'yz'` the right, `'-yz'` the left), or `{ direction, up }`: the line of sight into the model and the model direction drawn upright.
  */

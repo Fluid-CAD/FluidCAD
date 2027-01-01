@@ -245,6 +245,12 @@ export class DxfWriter {
    *   the `TEXT` layer — a `SPLINE` of the font's own Bézier pieces, an
    *   `LWPOLYLINE` for a contour of straight sides — the same on every
    *   machine, not filled, and no longer text.
+   * - **Dimensions are exploded**: a dimension is on the sheet as lines,
+   *   arrowheads and a text (`DIMENSION_LAYER`), and is written as that —
+   *   `LINE`s, each arrowhead a closed `LWPOLYLINE` of its outline (not
+   *   filled), the value a `TEXT` — on the layer `DIMENSIONS`. No
+   *   `DIMENSION` entity and no dimension style: the file states what the
+   *   page shows, and a program that opens it cannot re-measure it.
    * - **No block, no group, no source.** A view is not a block reference,
    *   and its entities are not gathered in a `GROUP` either: AutoCAD writes
    *   a group with a reactor on each of its entities, which is more than a
@@ -272,6 +278,11 @@ export class DxfWriter {
     for (const entity of sheet.entities ?? []) {
       if (entity.kind === 'text') {
         page.text(entity, textAs);
+        continue;
+      }
+      if (entity.kind === 'fill') {
+        // An arrowhead is its outline, closed: a dimension is written exploded, and a flat file has no fill worth the entity.
+        page.curve(SheetPage.layerName(entity.layer), 7, { width: 'narrow', lineType: 'continuous' }, { kind: 'polyline', points: entity.outline, closed: true });
         continue;
       }
       DxfWriter.checkSpline(entity.curve);

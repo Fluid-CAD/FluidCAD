@@ -44,32 +44,9 @@ export function arcSweep(e: SolvedEntityView): { a0: number; sweep: number } | n
   return { a0, sweep };
 }
 
-/**
- * Whether `angle` lies on the arc sweeping `sweep` (signed radians —
- * negative clockwise, see {@link arcSweep}) from `a0`, within `tol` of its
- * ends. A hair before the start reads as the start rather than as a full
- * turn away from it; a full-turn arc contains every angle.
- */
-export function angleWithinSweep(a0: number, sweep: number, angle: number, tol = 1e-9): boolean {
-  const tau = 2 * Math.PI;
-  let rel = (angle - a0) % tau;
-  if (sweep >= 0) {
-    if (rel < 0) {
-      rel += tau;
-    }
-    if (rel > tau - tol) {
-      rel -= tau;
-    }
-    return rel <= sweep + tol;
-  }
-  if (rel > 0) {
-    rel -= tau;
-  }
-  if (rel < tol - tau) {
-    rel += tau;
-  }
-  return rel >= sweep - tol;
-}
+// Shared with a drawing's dimensions (lib/drafting); `sweep` is signed as
+// {@link arcSweep} gives it.
+export { angleWithinSweep } from '../../../lib/drafting/arc-sweep.js';
 
 /**
  * Polyline through the entity's current geometry, in sketch-plane 2D.

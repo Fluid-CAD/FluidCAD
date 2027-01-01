@@ -1,6 +1,6 @@
 import { SceneObject } from "../../common/scene-object.js";
 import { Sheets } from "../../io/drawing/index.js";
-import type { DrawingStandard, SheetFormat, SheetSize } from "../../io/drawing/index.js";
+import type { DrawingBounds, DrawingStandard, SheetFormat, SheetSize } from "../../io/drawing/index.js";
 
 /** The conventions a sheet follows: ISO's, or the American ones (ASME Y14) — `DrawingStandard`, as the sheet's style and frame name them. */
 export type SheetStandard = DrawingStandard;
@@ -52,6 +52,8 @@ export class SheetObject extends SceneObject {
   private readonly paper: SheetSize;
   private readonly sheetStandard: SheetStandard;
   private readonly paperOrientation: SheetOrientation;
+  /** The boxes of the paper this render's views and dimensions have taken so far, in the order they built. */
+  private readonly taken: DrawingBounds[] = [];
 
   constructor(size: unknown, options: unknown) {
     super();
@@ -143,6 +145,19 @@ export class SheetObject extends SceneObject {
   /** First angle for an ISO sheet, third angle for an American one. */
   getProjection(): SheetProjection {
     return this.sheetStandard === 'iso' ? 'first' : 'third';
+  }
+
+  /**
+   * Note a box of the paper as taken — a view's outline, a dimension's line
+   * and value — so that a dimension placed by no one stands clear of it.
+   */
+  occupy(box: DrawingBounds): void {
+    this.taken.push({ min: { ...box.min }, max: { ...box.max } });
+  }
+
+  /** What {@link occupy} was told so far in this render. */
+  getOccupied(): readonly DrawingBounds[] {
+    return this.taken;
   }
 
   override isContainer(): boolean {

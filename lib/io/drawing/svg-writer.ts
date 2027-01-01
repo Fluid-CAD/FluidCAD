@@ -2,7 +2,7 @@ import type { LengthUnit } from "../../units/units.js";
 import { MM_PER_UNIT } from "../../units/units.js";
 import type { Curve2D, Drawing2D, DrawingLayer, DrawingSource, Vec2, WrittenLayer } from "./drawing.js";
 import { Curves, DRAWING_TOLERANCE_MM, DrawingLayers } from "./drawing.js";
-import type { Sheet, SheetCurve, SheetEntity, SheetText } from "./sheet.js";
+import type { Sheet, SheetCurve, SheetEntity, SheetFill, SheetText } from "./sheet.js";
 import { Sheets } from "./sheet.js";
 import type { SheetLine, SheetStyle } from "./sheet-style.js";
 import { SheetStyles } from "./sheet-style.js";
@@ -215,7 +215,8 @@ export class SvgWriter {
    *   per layer (`data-sheet-layer`), in the order the layers first appear.
    *   Each element says which entity it is (`data-sheet-entity`, its place
    *   in `sheet.entities`) and, when it has one, its source (`data-source`).
-   *   A curve carries its own width and dashes. A text is its letters'
+   *   A curve carries its own width and dashes. A filled shape (an
+   *   arrowhead) is a closed `<path>`, filled and not stroked. A text is its letters'
    *   outlines in one filled `<path>` with the string in `data-text`, or a
    *   `<text>` (`options.text`).
    * - **Views** are one `<g>` each, in the sheet's order, with the row they
@@ -338,7 +339,9 @@ export class SvgWriter {
         const attributes = ` data-sheet-entity="${place}"${source}`;
         const element = entity.kind === 'text'
           ? SvgWriter.sheetText(entity, style, textAs, attributes, flip, n)
-          : SvgWriter.sheetCurve(entity, style, attributes, flip, n);
+          : entity.kind === 'fill'
+            ? SvgWriter.sheetFill(entity, style, attributes, flip, n)
+            : SvgWriter.sheetCurve(entity, style, attributes, flip, n);
         if (element) {
           lines.push(`    ${element}`);
         }
@@ -363,6 +366,15 @@ export class SvgWriter {
       items: [{ curve: written, reversed: false }],
     };
     return SvgWriter.element(chain, flip, DRAWING_TOLERANCE_MM, n, `${attributes}${SvgWriter.strokeOf(style, line, n)}`);
+  }
+
+  /** One filled shape: a closed path in the style's colour, not stroked. */
+  private static sheetFill(entity: SheetFill, style: SheetStyle, attributes: string, flip: Flip, n: Format): string {
+    const corners = entity.outline.map((corner) => {
+      const p = flip(corner);
+      return `${n(p.x)} ${n(p.y)}`;
+    });
+    return `<path${attributes} fill="${SvgWriter.escape(style.color)}" stroke="none" d="M ${corners.join(' L ')} Z"/>`;
   }
 
   /** One text: its letters' outlines as a filled path, or a `<text>`; null for outlines of nothing (a text of spaces). */

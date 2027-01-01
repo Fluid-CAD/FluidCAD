@@ -15,9 +15,13 @@ import type { SheetLineType, SheetStyle, TangentEdgeMode, WidthClass } from "./s
 // (`sheet-style.ts`). The border and the title block are made of them
 // (`sheet-frame.ts`); text is measured by `sheet-text.ts`.
 //
+// A dimension is made of the same entities — its lines as curves, its
+// arrowheads as fills, its value as a text — on the layer
+// {@link DIMENSION_LAYER}, each with its row as `source`.
+//
 // What later phases add has its place here without moving what is here:
-// hatch and fill as two more kinds of `SheetEntity`, and the same kinds on a
-// view in its model coordinates.
+// hatch as one more kind of `SheetEntity`, and the same kinds on a view in
+// its model coordinates.
 
 /** A point or a direction of the model, as JSON keeps it. */
 export type Vec3 = [number, number, number];
@@ -143,13 +147,28 @@ export type SheetText = {
   source?: string;
 };
 
+/**
+ * A filled shape of the sheet itself — an arrowhead — in paper millimetres:
+ * the corners of its outline in turn, closed from the last to the first,
+ * filled with the style's colour and not stroked.
+ */
+export type SheetFill = {
+  kind: 'fill';
+  layer: string;
+  outline: Vec2[];
+  /** As a curve's. */
+  source?: string;
+};
+
 /** What a sheet holds beside its views. */
-export type SheetEntity = SheetCurve | SheetText;
+export type SheetEntity = SheetCurve | SheetText | SheetFill;
 
 /** The `source` of every entity of a built-in border. */
 export const BORDER_SOURCE = 'border';
 /** The `source` of every entity of a built-in title block. */
 export const TITLE_BLOCK_SOURCE = 'title-block';
+/** The layer a dimension's lines, arrowheads and value are on. */
+export const DIMENSION_LAYER = 'dimensions';
 
 /** One sheet: its paper and the views on it. Paper coordinates are millimetres, origin bottom-left, Y up. */
 export interface Sheet {
@@ -157,7 +176,7 @@ export interface Sheet {
   name?: string;
   size: SheetSize;
   views: SheetView[];
-  /** The sheet's own curves and text: border, title block. Drawn under the views, in this order within a layer. */
+  /** The sheet's own curves, fills and text: border, title block, dimensions. Drawn under the views, in this order within a layer. */
   entities?: SheetEntity[];
   /**
    * The widths, dashes, colour and font everything on the sheet is drawn
@@ -315,6 +334,12 @@ export class Sheets {
       }
     }
     for (const entity of sheet.entities ?? []) {
+      if (entity.kind === 'fill') {
+        if (entity.outline.length < 3 || entity.outline.some((corner) => !Number.isFinite(corner.x) || !Number.isFinite(corner.y))) {
+          throw new Error('A filled shape of a sheet is three or more corners, each two numbers of millimetres');
+        }
+        continue;
+      }
       if (entity.kind !== 'text') {
         continue;
       }

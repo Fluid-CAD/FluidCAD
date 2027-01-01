@@ -95,7 +95,7 @@ function expectedTally(sheet: Sheet): Record<string, number> {
   const out: Record<string, number> = {};
   const count = (key: string) => { out[key] = (out[key] ?? 0) + 1; };
   for (const entity of sheet.entities ?? []) {
-    count(entity.kind === 'text' ? 'TEXT text' : `${entity.layer.toUpperCase()} ${entity.curve.kind}`);
+    count(entity.kind === 'text' ? 'TEXT text' : `${entity.layer.toUpperCase()} ${entity.kind === 'fill' ? 'polyline' : entity.curve.kind}`);
   }
   for (const view of sheet.views) {
     for (const entity of view.drawing.entities) {

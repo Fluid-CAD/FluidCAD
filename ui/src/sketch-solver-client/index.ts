@@ -33,11 +33,11 @@ export {
 export {
   labelAttach, labelCenter, labelCoordsForCenter, labelCoordsOf, labelLiesAlong, placedDimension,
   readingSide,
-} from './dimension-label';
+} from '../../../lib/drafting/dimension-label.js';
 export type {
   AngularFrame, ArcStretch, DimensionFrame, LabelCoords, LabelDragOptions, PlacedDimension,
   RadialFrame, SpanFrame,
-} from './dimension-label';
+} from '../../../lib/drafting/dimension-label.js';
 export type { ArrowEnds, ConstraintGlyph, DistanceLeaderLayout, GlyphColorRole } from './glyphs';
 export { diameterChord } from './diameter-chord';
 export { angleLabelPlacement } from './angle-label';

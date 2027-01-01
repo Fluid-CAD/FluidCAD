@@ -2,13 +2,15 @@ import type { DrawingLayer, LayerStyle, LineType } from "./drawing.js";
 import type { SheetSize } from "./sheet.js";
 
 // What a sheet is drawn with: two line widths, the dashes of each broken
-// line, one colour, the font and height of its text. Plain data, kept on the
-// sheet, so every writer draws the same page.
+// line, one colour, the font and height of its text, and the sizes of a
+// dimension's arrowheads, blanks and value. Plain data, kept on the sheet,
+// so every writer draws the same page.
 //
 // THE NUMBERS BELOW WERE NOT CHECKED AGAINST THE STANDARDS' TEXTS. They are
 // the values the plan starts from (docs/tech-drawings-plan.md, section 7),
 // kept in the one table `STANDARDS` so that a correction is one edit. Nothing
-// here claims a page conforms to ISO 128, ISO 3098, ISO 5457 or ASME Y14.2.
+// here claims a page conforms to ISO 128, ISO 129, ISO 3098, ISO 5457, ASME
+// Y14.2 or ASME Y14.5.
 
 /** The two widths of line a drawing has: `wide` for what is seen and the frame, `narrow` for everything else. */
 export type WidthClass = 'wide' | 'narrow';
@@ -34,6 +36,34 @@ export type TangentEdgeMode = 'solid' | 'phantom' | 'hidden';
 /** The blank band between the paper's edge and the border's frame, in millimetres. */
 export type SheetMargins = { left: number; right: number; top: number; bottom: number };
 
+/**
+ * How a sheet's dimensions are drawn. Lengths are millimetres of paper,
+ * whatever the scale of the view a dimension measures.
+ */
+export interface DimensionStyle {
+  /** The height of a capital of a dimension's value. */
+  textHeight: number;
+  /** An arrowhead from its tip to its base, and across its base. */
+  arrowLength: number;
+  arrowWidth: number;
+  /** The blank between the measured point and the start of its extension line. */
+  extensionGap: number;
+  /** How far an extension line runs past the dimension line. */
+  extensionOvershoot: number;
+  /** The blank between the dimension line and the value beside it; either side of a value set in a break of the line. */
+  textGap: number;
+  /** How far the first dimension line stands off the outline of its view when its statement does not place it, and each further one off the one before. */
+  offset: number;
+  spacing: number;
+  /**
+   * How the value is set: `'aligned'` lies along the dimension line, above
+   * it (to the left of an upright one, read from the right of the sheet);
+   * `'horizontal'` stays upright whichever way the line runs, in a break of
+   * the line.
+   */
+  text: 'aligned' | 'horizontal';
+}
+
 /** Everything a sheet is drawn with. Lengths are millimetres of paper. */
 export interface SheetStyle {
   standard: DrawingStandard;
@@ -49,6 +79,8 @@ export interface SheetStyle {
   /** The family text is set in when it names none, and the height of a capital of ordinary text. */
   text: { font: string; height: number };
   projection: ProjectionAngle;
+  /** How dimensions are drawn. Without it, the standard's own (`SheetStyles.dimension`). */
+  dimension?: DimensionStyle;
 }
 
 /** How one kind of line is drawn: its width class and its line type. */
@@ -85,6 +117,7 @@ const STANDARDS: Record<DrawingStandard, {
   textHeight: number;
   projection: ProjectionAngle;
   margins: SheetMargins;
+  dimension: DimensionStyle;
 }> = {
   iso: {
     widths: { wide: 0.5, narrow: 0.25 },
@@ -94,6 +127,20 @@ const STANDARDS: Record<DrawingStandard, {
     projection: 'first',
     // ISO 5457 as the plan has it: room for filing on the left.
     margins: { left: 20, right: 10, top: 10, bottom: 10 },
+    // Read from summaries of ISO 129-1: a narrow closed arrowhead, the
+    // value above its line and lying along it, the first line 10 mm off the
+    // outline and 7 mm between lines — unverified, like the rest.
+    dimension: {
+      textHeight: 3.5,
+      arrowLength: 3,
+      arrowWidth: 0.8,
+      extensionGap: 1,
+      extensionOvershoot: 2,
+      textGap: 1,
+      offset: 10,
+      spacing: 8,
+      text: 'aligned',
+    },
   },
   asme: {
     widths: { wide: 0.6, narrow: 0.3 },
@@ -103,6 +150,20 @@ const STANDARDS: Record<DrawingStandard, {
     projection: 'third',
     // A plain band of half an inch all round: ASME Y14.1's own margins differ by sheet size and are not followed.
     margins: { left: 12.7, right: 12.7, top: 12.7, bottom: 12.7 },
+    // As summaries of ASME Y14.5 have it: an arrowhead three times as long
+    // as wide, a visible gap before an extension line, the value upright in
+    // a break of its line — placeholders, like the rest.
+    dimension: {
+      textHeight: 3,
+      arrowLength: 3.2,
+      arrowWidth: 1.07,
+      extensionGap: 1.5,
+      extensionOvershoot: 3,
+      textGap: 1.5,
+      offset: 10,
+      spacing: 8,
+      text: 'horizontal',
+    },
   },
 };
 
@@ -150,7 +211,13 @@ export class SheetStyles {
       dashes: { hidden: [...DASHES.hidden], dashed: [...DASHES.dashed], chain: [...DASHES.chain], phantom: [...DASHES.phantom] },
       text: { font: SHEET_FONT, height: values.textHeight },
       projection: values.projection,
+      dimension: { ...values.dimension },
     };
+  }
+
+  /** How a style draws dimensions: its own values, else those of its standard. A new object each time. */
+  static dimension(style: Pick<SheetStyle, 'standard' | 'dimension'>): DimensionStyle {
+    return { ...(style.dimension ?? SheetStyles.values(style.standard).dimension) };
   }
 
   /** The blank band a standard's border leaves at each edge of the paper. */
@@ -206,6 +273,18 @@ export class SheetStyles {
     }
     if (!Number.isFinite(style.text.height) || style.text.height <= 0) {
       throw new Error(`A sheet's text height must be a positive number of millimetres, got ${style.text.height}`);
+    }
+    if (style.dimension) {
+      const { text, ...lengths } = style.dimension;
+      for (const [name, length] of Object.entries(lengths)) {
+        const positive = name === 'textHeight' || name === 'arrowLength' || name === 'arrowWidth';
+        if (!Number.isFinite(length) || length < 0 || (positive && length === 0)) {
+          throw new Error(`A sheet's dimension ${name} must be ${positive ? 'a positive number' : 'zero or more'} of millimetres, got ${length}`);
+        }
+      }
+      if (text !== 'aligned' && text !== 'horizontal') {
+        throw new Error(`A sheet's dimension text is "aligned" or "horizontal", got ${JSON.stringify(text)}`);
+      }
     }
   }
 

@@ -10,6 +10,8 @@ import { SheetObject } from "../features/drawing/sheet.js";
 import type { SheetOrientation, SheetProjection, SheetStandard } from "../features/drawing/sheet.js";
 import { DrawingViewObject } from "../features/drawing/view.js";
 import type { ViewProperties } from "../features/drawing/view.js";
+import { DimensionObject } from "../features/drawing/dimension.js";
+import type { DimensionProperties } from "../features/drawing/dimension.js";
 import { SheetFurniture } from "../features/drawing/sheet-furniture.js";
 import { TitleBlockMass, type MassMaterial } from "../features/drawing/title-block-mass.js";
 
@@ -25,17 +27,19 @@ export type DrawingSheetInfo = {
 };
 
 /**
- * One row of a drawing: a sheet, or a view on it. `id` is the row's id in
- * the render's `result` (its `SceneObjectRender.id`), and for a view also
- * the `id` of its `SheetView` — the one key between the timeline, the code
- * (`sourceLocation`) and what is drawn on the page.
+ * One row of a drawing: a sheet, a view on it, or a dimension of a view.
+ * `id` is the row's id in the render's `result` (its
+ * `SceneObjectRender.id`), for a view also the `id` of its `SheetView`, and
+ * for a dimension the `source` of every sheet entity it draws — the one key
+ * between the timeline, the code (`sourceLocation`) and what is drawn on
+ * the page.
  */
 export type DrawingRow = {
   id: string;
-  kind: 'sheet' | 'view' | 'projected-view';
-  /** The name the timeline lists the row under: its `.name()`, else "Sheet 1", "View 2". */
+  kind: 'sheet' | 'view' | 'projected-view' | 'dimension';
+  /** The name the timeline lists the row under: its `.name()`, else "Sheet 1", "View 2", "Dimension 3". */
   name: string;
-  /** The sheet's row for a view; null for a sheet. */
+  /** The sheet's row for a view or a dimension; null for a sheet. */
   parentId: string | null;
   /** The row's sheet, as its place in `DrawingRender.drawing.sheets`. */
   sheet: number;
@@ -44,7 +48,12 @@ export type DrawingRow = {
    * build, which is not on the sheet. Absent on a sheet's row.
    */
   view?: number | null;
-  /** `'error'` when the row did not build; `message` then says why. A view that reaches beyond its sheet is `'ok'`, with a warning. */
+  /**
+   * `'error'` when the row did not build; `message` then says why. A view
+   * that reaches beyond its sheet is `'ok'`, with a warning. A dimension
+   * whose references name nothing to measure is an `'error'` with
+   * `dimension.dangling` set.
+   */
   status: 'ok' | 'error';
   message?: string;
   /** Notices of a row that built: surfaces left out, curves approximated, a view beyond the sheet's edge. */
@@ -61,6 +70,12 @@ export type DrawingRow = {
    * not.
    */
   properties?: ViewProperties;
+  /**
+   * A dimension's row: the view it measures, its orientation and label
+   * placement, its value and the text the sheet states — and whether it is
+   * dangling. On every dimension's row, built or not.
+   */
+  dimension?: DimensionProperties;
 };
 
 /**
@@ -76,8 +91,10 @@ export type DrawingRender = {
   /** The drawing's name — `drawing('Bracket', …)`; null when the file ran none. */
   name: string | null;
   drawing: SheetDrawing;
-  /** Each sheet's row, then its views' rows, in the order they are written. */
+  /** Each sheet's row, then the rows of its views and dimensions, in the order they are written. */
   rows: DrawingRow[];
+  /** How many dimensions are dangling: their references name nothing to measure any more. */
+  dangling: number;
   /** What the render's views cost: how many were projected, and how many the view cache answered. */
   cache: { projections: number; hits: number };
   /**
@@ -117,6 +134,7 @@ export class DrawingScene extends Scene {
   private bodyRunning = false;
   private readonly sheets: SheetObject[] = [];
   private readonly views: DrawingViewObject[] = [];
+  private readonly dimensions: DimensionObject[] = [];
   private readonly definitions: TrackedDrawing[] = [];
   /** How many `runTopLevel` calls are running, one inside another. */
   private templateDepth = 0;
@@ -184,6 +202,12 @@ export class DrawingScene extends Scene {
   addView(view: DrawingViewObject): void {
     this.addSceneObject(view);
     this.views.push(view);
+  }
+
+  /** A `dimension()` statement: a row under the current sheet, after the view it measures. */
+  addDimension(dimension: DimensionObject): void {
+    this.addSceneObject(dimension);
+    this.dimensions.push(dimension);
   }
 
   private closeSheet(): void {
@@ -285,9 +309,13 @@ export class DrawingScene extends Scene {
     return this.views;
   }
 
+  getDimensionObjects(): readonly DimensionObject[] {
+    return this.dimensions;
+  }
+
   /**
-   * The drawing as the last render left it: its sheets with the views that
-   * built, and every row with its status. Read after the scene rendered
+   * The drawing as the last render left it: its sheets with the views and
+   * the dimensions that built, and every row with its status. Read after the scene rendered
    * (`SceneManager.getDrawingData`); before that no view is placed, and
    * every sheet is empty. Each sheet comes with its style, border and title
    * block (`SheetFurniture`).
@@ -297,6 +325,7 @@ export class DrawingScene extends Scene {
     const sheets: Sheet[] = [];
     let projections = 0;
     let hits = 0;
+    let dangling = 0;
 
     this.sheets.forEach((sheetObject, index) => {
       const sheet: Sheet = { name: this.rowName(sheetObject, `Sheet ${index + 1}`), size: sheetObject.getSize(), views: [] };
@@ -312,10 +341,22 @@ export class DrawingScene extends Scene {
       });
 
       const parts = new Map<Part, { name: string; material: string | null; mass?: string }>();
-      for (const view of this.views) {
-        if (view.getSheet() !== sheetObject) {
+      const drawn: DimensionObject[] = [];
+      // The sheet's statements in the order they are written: its views and its dimensions.
+      for (const statement of sheetObject.getChildren()) {
+        if (statement instanceof DimensionObject) {
+          const properties = statement.getProperties();
+          rows.push({ ...this.rowBase(statement, 'dimension', this.rowName(statement, statement.getDisplayType()), index), dimension: properties });
+          if (properties.dangling) {
+            dangling++;
+          }
+          drawn.push(statement);
           continue;
         }
+        if (!(statement instanceof DrawingViewObject)) {
+          continue;
+        }
+        const view = statement;
         const part = view.getRootView().getPart();
         if (part && !parts.has(part)) {
           const material = part.getMaterial();
@@ -361,6 +402,12 @@ export class DrawingScene extends Scene {
         projection: sheetObject.getProjection(),
         parts: [...parts.values()],
       });
+      // After the border and the title block, so a page draws them over both.
+      for (const dimension of drawn) {
+        if (dimension.getError() === null) {
+          sheet.entities!.push(...dimension.getEntities());
+        }
+      }
       sheets.push(sheet);
     });
 
@@ -372,7 +419,7 @@ export class DrawingScene extends Scene {
         notices.add(notice);
       }
     }
-    return { name: this.drawingName, drawing: { sheets }, rows, cache: { projections, hits }, warnings: [...notices] };
+    return { name: this.drawingName, drawing: { sheets }, rows, dangling, cache: { projections, hits }, warnings: [...notices] };
   }
 
   /** The name the render listed the row under, else what it would be listed under before any render. */

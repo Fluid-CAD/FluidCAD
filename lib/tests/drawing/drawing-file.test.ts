@@ -656,7 +656,7 @@ describe("rows that do not build", () => {
 
   it("renders a drawing with no sheet as an empty drawing", async () => {
     const drawing = await sessionOf("").render();
-    expect(drawing).toEqual({ name: "Bracket", drawing: { sheets: [] }, rows: [], cache: { projections: 0, hits: 0 }, warnings: [] });
+    expect(drawing).toEqual({ name: "Bracket", drawing: { sheets: [] }, rows: [], dangling: 0, cache: { projections: 0, hits: 0 }, warnings: [] });
   });
 
   it("says so when the drawing's font is not there", async () => {

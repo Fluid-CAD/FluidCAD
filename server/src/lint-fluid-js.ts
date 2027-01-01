@@ -101,7 +101,7 @@ const SDK_SYMBOLS = new Set<string>(['definePart', 'defineAssembly', 'Generator'
  * `lib/core/drawing/index.ts`. They start no geometry: `unit()` has its own
  * rule in a drawing file (it is refused there).
  */
-const DRAWING_SYMBOLS = new Set<string>(['drawing', 'sheet', 'view', 'projectedView']);
+const DRAWING_SYMBOLS = new Set<string>(['drawing', 'sheet', 'view', 'projectedView', 'dimension']);
 
 const MODULE_FOR_SYMBOL = new Map<string, string>();
 for (const s of CORE_SYMBOLS) {

@@ -299,7 +299,7 @@ export type SceneSummary = {
   mates?: SceneSummaryMate[];
   /** Assembly files with a `relation()` (their own or a generator's) only. */
   relations?: SceneSummaryRelation[];
-  /** Drawing files only: the drawing's sheets and views, without their curves. */
+  /** Drawing files only: the drawing's sheets, views and dimensions, without their curves. */
   drawing?: SceneSummaryDrawing;
 };
 
@@ -330,6 +330,20 @@ export type SceneSummaryDrawing = {
       message?: string;
       warnings: string[];
     }[];
+    /** The sheet's dimensions, in the order written. */
+    dimensions: {
+      id: string;
+      name: string;
+      /** The `id` of the view whose model it measures; absent for a statement that names none. */
+      view?: string;
+      /** The value as the sheet states it; absent for a dimension that did not build. */
+      text?: string;
+      /** Its references name nothing to measure any more: `message` says which. */
+      dangling: boolean;
+      status: 'ok' | 'error';
+      message?: string;
+      warnings: string[];
+    }[];
   }[];
   /** Notices about the whole drawing: the font its text is set in is not on this machine. */
   warnings: string[];
@@ -349,7 +363,21 @@ export class DrawingSummary {
           standard: row.info?.standard ?? '',
           projection: row.info?.projection ?? '',
           views: [],
+          dimensions: [],
         };
+        continue;
+      }
+      if (row.kind === 'dimension') {
+        sheets[row.sheet]?.dimensions.push({
+          id: row.id,
+          name: row.name,
+          ...(row.dimension?.view ? { view: row.dimension.view } : {}),
+          ...(row.dimension?.text ? { text: row.dimension.text } : {}),
+          dangling: row.dimension?.dangling ?? false,
+          status: row.status,
+          ...(row.message !== undefined ? { message: row.message } : {}),
+          warnings: [...row.warnings],
+        });
         continue;
       }
       const placed = row.view === null || row.view === undefined ? undefined : drawing.drawing.sheets[row.sheet]?.views[row.view];

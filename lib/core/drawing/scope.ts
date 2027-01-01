@@ -2,7 +2,7 @@ import { getCurrentScene } from "../../scene-manager.js";
 import { DrawingScene } from "../../rendering/drawing-scene.js";
 
 /**
- * The drawing scene a `sheet()`, `view()` or `projectedView()` statement is
+ * The drawing scene a `sheet()`, `view()`, `projectedView()` or `dimension()` statement is
  * written into; throws, naming `statement`, anywhere else — outside a
  * `*.drawing.js` render, or outside a `drawing()` body.
  */

@@ -314,11 +314,14 @@ export type SerializedAssembly = {
  *   frame, its curves in view coordinates as a `Drawing2D` whose entities
  *   name the model edges and faces they came from, `at`, `scale`,
  *   `tangentEdges`), and the sheet's own `style` and `entities` (border,
- *   title block, text). The engine's `SvgWriter.writeSheet` writes one.
- * - `rows`: each sheet's row, then its views', in the order written
- *   (`DrawingRow`). `id` is the row's id in `result` and, for a view, its
- *   `SheetView.id`; `kind` is `sheet`, `view` or `projected-view`;
- *   `parentId` the sheet's row for a view; `sheet` the index into
+ *   title block, text, and each dimension's lines, arrowheads and value on
+ *   the layer `dimensions`, with the dimension's row id as their `source`).
+ *   The engine's `SvgWriter.writeSheet` writes one.
+ * - `rows`: each sheet's row, then its views' and dimensions', in the
+ *   order written (`DrawingRow`). `id` is the row's id in `result` and, for
+ *   a view, its `SheetView.id`; `kind` is `sheet`, `view`, `projected-view`
+ *   or `dimension`; `parentId` the sheet's row for a view or a dimension;
+ *   `sheet` the index into
  *   `drawing.sheets`; `view` the index into that sheet's `views` (null for
  *   a view that did not build, which is on no sheet); `status` with
  *   `message` when it is `error`; `warnings`; `sourceLocation` (the file,
@@ -331,6 +334,13 @@ export type SerializedAssembly = {
  *   `configurations`), and `own`, which of them the statement sets itself
  *   (false: the default, or what a projected view has from its parent).
  *   The drawing edits (`POST /api/drawing/…`) read them.
+ *   A dimension's row has `dimension` instead: the row id of the `view`
+ *   it measures, its `orientation`, `labelAt` (`[u, v]` in the dimension's
+ *   frame, paper millimetres), its `value` in the model's unit
+ *   (`modelUnit`), the `text` the sheet states, `own` (what its statement
+ *   sets itself) and `dangling` — its references name nothing to measure
+ *   any more, with `status: 'error'` and the reason in `message`.
+ * - `dangling`: how many dimensions are dangling.
  * - `cache`: how many views this render projected, and how many the view
  *   cache answered.
  * - `warnings`: notices about the whole drawing (the font its text is set

@@ -4,8 +4,8 @@ import { DrawingScene } from "../../rendering/drawing-scene.js";
 import { Drawing } from "../../features/drawing/drawing-definition.js";
 
 /**
- * Declares a technical drawing: a named body of `sheet()`, `view()` and
- * `projectedView()` statements. Written in a `*.drawing.js` file and
+ * Declares a technical drawing: a named body of `sheet()`, `view()`,
+ * `projectedView()` and `dimension()` statements. Written in a `*.drawing.js` file and
  * exported from its top level; rendering the file runs the body and shows
  * its sheets.
  *

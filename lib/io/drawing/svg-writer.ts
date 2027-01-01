@@ -274,7 +274,10 @@ export class SvgWriter {
       lines.push(
         `  <g id="${viewId}" class="view" inkscape:groupmode="layer" inkscape:label="${SvgWriter.escape(view.id)}"`
         + ` data-view="${SvgWriter.escape(view.id)}" data-scale="${SvgWriter.escape(Sheets.scaleText(view.scale))}"`
-        + ` data-at="${n(view.at.x)} ${n(view.at.y)}" data-factor="${SvgWriter.number(Sheets.factor(view))}">`,
+        + ` data-at="${n(view.at.x)} ${n(view.at.y)}" data-factor="${SvgWriter.number(Sheets.factor(view))}"`
+        // A broken view's strips — axis, from, to in the drawing's own coordinates, and the gap on the paper — for whoever maps the page back to the model.
+        + (view.breaks?.length ? ` data-breaks="${view.breaks.map((gone) => `${gone.axis} ${SvgWriter.number(gone.from)} ${SvgWriter.number(gone.to)} ${n(gone.gap)}`).join('; ')}"` : '')
+        + '>',
       );
       // Whether a curve closes, and the cubic a spline is written as, are
       // settled on the drawing at its own tolerance, before the scale: a

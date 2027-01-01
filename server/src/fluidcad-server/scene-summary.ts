@@ -322,18 +322,27 @@ export type SceneSummaryDrawing = {
     views: {
       id: string;
       name: string;
-      kind: 'view' | 'projected-view' | 'section-view' | 'detail-view';
+      kind: 'view' | 'projected-view' | 'section-view' | 'detail-view' | 'auxiliary-view';
       /** Paper millimetres from the sheet's bottom-left corner, where the view's model origin lands; absent for a view that did not build. */
       at?: { x: number; y: number };
       scale?: { paper: number; model: number };
-      /** A section or a detail view: the `id` of the view it is made from, and the letter it is named with. */
+      /** A section, a detail or an auxiliary view: the `id` of the view it is made from, and — a section or a detail — the letter it is named with. */
       parent?: string;
       label?: string;
-      /** A section view: the cutting line's ends in its parent's plane (model lengths from where the origin is seen), and the direction it is seen in; absent for one that did not build. */
+      /** A section view: the cutting line's ends in its parent's plane (model lengths from where the origin is seen), and the direction it is seen in; absent for one that did not build. An auxiliary view: the edge it is folded about, and the direction it is seen in. */
       line?: [number, number][];
       sight?: [number, number];
       /** A detail view: its circle in its parent's plane (model lengths); absent for one that did not build. */
       circle?: { center: [number, number]; radius: number };
+      /** A detail view cut to a rectangle: its lower left and upper right corners in its parent's plane. */
+      rectangle?: { from: [number, number]; to: [number, number] };
+      /** A section view that is no plain full section: `offset`, `half` or `unfolded`; and, for a line with corners, every point of it in its parent's plane. */
+      section?: 'offset' | 'half' | 'unfolded';
+      path?: [number, number][];
+      /** A cropped view: the circle or the rectangle it is cut to, in its own plane (model lengths). */
+      crop?: { center: [number, number]; radius: number } | { from: [number, number]; to: [number, number] };
+      /** A broken view: each strip left out along `direction`, in its own plane (model lengths), and the blank it leaves on the paper (millimetres). */
+      breaks?: { direction: 'horizontal' | 'vertical'; from: number; to: number; gap: number }[];
       status: 'ok' | 'error';
       message?: string;
       warnings: string[];
@@ -427,12 +436,19 @@ export class DrawingSummary {
       sheets[row.sheet]?.views.push({
         id: row.id,
         name: row.name,
-        kind: row.kind as 'view' | 'projected-view' | 'section-view' | 'detail-view',
+        kind: row.kind as 'view' | 'projected-view' | 'section-view' | 'detail-view' | 'auxiliary-view',
         ...(placed ? { at: { ...placed.at }, scale: { ...placed.scale } } : {}),
         ...(row.section ? { parent: row.section.parent, label: row.section.label } : {}),
         ...(row.section?.line && row.section.sight ? { line: row.section.line.model, sight: row.section.sight } : {}),
         ...(row.detail ? { parent: row.detail.parent, label: row.detail.label } : {}),
         ...(row.detail?.circle ? { circle: row.detail.circle.model } : {}),
+        ...(row.detail?.rectangle ? { rectangle: row.detail.rectangle.model } : {}),
+        ...(row.section && row.section.kind !== 'full' ? { section: row.section.kind } : {}),
+        ...(row.section?.path && row.section.path.model.length > 2 ? { path: row.section.path.model } : {}),
+        ...(row.auxiliary ? { parent: row.auxiliary.parent } : {}),
+        ...(row.auxiliary?.line && row.auxiliary.sight ? { line: row.auxiliary.line.model, sight: row.auxiliary.sight } : {}),
+        ...(row.crop ? { crop: row.crop.kind === 'circle' ? { center: row.crop.center, radius: row.crop.radius } : { from: row.crop.from, to: row.crop.to } } : {}),
+        ...(row.breaks ? { breaks: row.breaks.map((gone) => ({ direction: gone.direction, from: gone.from, to: gone.to, gap: gone.gap })) } : {}),
         status: row.status,
         ...(row.message !== undefined ? { message: row.message } : {}),
         warnings: [...row.warnings],

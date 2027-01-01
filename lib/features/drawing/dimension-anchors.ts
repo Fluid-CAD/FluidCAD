@@ -6,7 +6,7 @@ import { EdgeQuery } from "../../oc/edge-query.js";
 import { FaceOps } from "../../oc/face-ops.js";
 import { FaceQuery } from "../../oc/face-query.js";
 import { Curves, DrawingLayers, SheetStyles } from "../../io/drawing/index.js";
-import type { Curve2D, Vec2 } from "../../io/drawing/index.js";
+import type { Curve2D, Vec2, ViewFrame } from "../../io/drawing/index.js";
 import { mmTol } from "../../units/tolerance.js";
 import { withUnit } from "../../units/registry.js";
 import { anchorFromShape } from "../shape-anchor.js";
@@ -175,8 +175,8 @@ export class DimensionAnchors {
    * seen from any other side. To be called with the view's unit current.
    */
   static circleOf(shape: Face | Edge, placed: PlacedView): SeenCircle | null {
-    const [nx, ny, nz] = placed.frame.normal;
-    const endOn = (direction: { x: number; y: number; z: number }) => {
+    const endOn = (direction: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }) => {
+      const [nx, ny, nz] = DimensionAnchors.frameAt(placed, at).normal;
       const length = Math.hypot(direction.x, direction.y, direction.z);
       return length > 0 && Math.abs(direction.x * nx + direction.y * ny + direction.z * nz) / length >= END_ON;
     };
@@ -185,7 +185,7 @@ export class DimensionAnchors {
         return null;
       }
       const circle = EdgeQuery.getCircleDataFromEdge(shape);
-      if (!endOn(circle.axisDirection)) {
+      if (!endOn(circle.axisDirection, circle.center)) {
         return null;
       }
       const center = DimensionAnchors.seen(placed, circle.center);
@@ -205,7 +205,7 @@ export class DimensionAnchors {
     }
     const radius = FaceQuery.cylinderRadiusRaw(shape.getShape());
     const axis = FaceOps.axialSurfaceAxis(shape);
-    if (radius === null || !axis || !endOn(axis.direction)) {
+    if (radius === null || !axis || !endOn(axis.direction, axis.origin)) {
       return null;
     }
     const center = DimensionAnchors.seen(placed, axis.origin);
@@ -251,9 +251,36 @@ export class DimensionAnchors {
     return DimensionAnchors.shown(placed, shape, mmTol(SAME_PLACE_MM), outlineOnly);
   }
 
+  /**
+   * The frame the model point `point` is seen in: the view's own, or — in a
+   * view made of several side by side (an unfolded section) — that of the
+   * piece the point lies in, the nearest one for a point in none.
+   */
+  static frameAt(placed: PlacedView, point: { x: number; y: number; z: number }): ViewFrame {
+    if (!placed.pieces?.length) {
+      return placed.frame;
+    }
+    let best = placed.pieces[0];
+    let off = Infinity;
+    for (const piece of placed.pieces) {
+      const s = (point.x - piece.origin[0]) * piece.along[0] + (point.y - piece.origin[1]) * piece.along[1] + (point.z - piece.origin[2]) * piece.along[2];
+      const out = Math.max(piece.from === null ? 0 : piece.from - s, piece.to === null ? 0 : s - piece.to, 0);
+      if (out < off) {
+        [best, off] = [piece, out];
+      }
+    }
+    return best.frame;
+  }
+
+  /** A direction of the model as `frame` draws it. */
+  static direction(frame: ViewFrame, direction: { x: number; y: number; z: number }): Vec2 {
+    const { x, y } = frame;
+    return { x: direction.x * x[0] + direction.y * x[1] + direction.z * x[2], y: direction.x * y[0] + direction.y * y[1] + direction.z * y[2] };
+  }
+
   /** A model point where the view draws it, at model size. */
   static seen(placed: PlacedView, point: { x: number; y: number; z: number }): Vec2 {
-    const { origin, x, y } = placed.frame;
+    const { origin, x, y } = DimensionAnchors.frameAt(placed, point);
     const d = [point.x - origin[0], point.y - origin[1], point.z - origin[2]];
     return { x: d[0] * x[0] + d[1] * x[1] + d[2] * x[2], y: d[0] * y[0] + d[1] * y[1] + d[2] * y[2] };
   }
@@ -290,15 +317,14 @@ export class DimensionAnchors {
     if (radius === null || !axis) {
       return null;
     }
-    const [nx, ny, nz] = placed.frame.normal;
+    const frame = DimensionAnchors.frameAt(placed, axis.origin);
+    const [nx, ny, nz] = frame.normal;
     const direction = axis.direction.normalize();
     if (Math.abs(direction.x * nx + direction.y * ny + direction.z * nz) > SIDE_ON) {
       return null;
     }
     const origin = DimensionAnchors.seen(placed, axis.origin);
-    const along = DimensionAnchors.seen(placed, {
-      x: placed.frame.origin[0] + direction.x, y: placed.frame.origin[1] + direction.y, z: placed.frame.origin[2] + direction.z,
-    });
+    const along = DimensionAnchors.direction(frame, direction);
     const reach = border.map((p) => (p.x - origin.x) * along.x + (p.y - origin.y) * along.y);
     const [low, high] = [Math.min(...reach), Math.max(...reach)];
     const line = (side: 1 | -1): [Vec2, Vec2] => {

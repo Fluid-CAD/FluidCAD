@@ -14,6 +14,9 @@ import { SectionViewObject } from "../features/drawing/section-view.js";
 import type { SectionViewProperties } from "../features/drawing/section-view.js";
 import { DetailViewObject } from "../features/drawing/detail-view.js";
 import type { DetailViewProperties } from "../features/drawing/detail-view.js";
+import { AuxiliaryViewObject } from "../features/drawing/auxiliary-view.js";
+import type { AuxiliaryViewProperties } from "../features/drawing/auxiliary-view.js";
+import type { ViewBreakProperties, ViewCropProperties } from "../features/drawing/view.js";
 import { ViewLabels } from "../features/drawing/view-labels.js";
 import type { ViewLetters } from "../features/drawing/view-labels.js";
 import { AnnotationObject } from "../features/drawing/annotation.js";
@@ -39,7 +42,7 @@ export type DrawingSheetInfo = {
 
 /**
  * One row of a drawing: a sheet, a view on it — a `view()`, a projected
- * view, a section or a detail of another view — or an annotation — a
+ * view, a section, a detail or an auxiliary view of another view — or an annotation — a
  * dimension of a view (linear, diameter, radius or angle: `dimension.kind`
  * says which), a centerline, a center mark, a note.
  * `id` is the row's id in the render's `result` (its
@@ -50,7 +53,7 @@ export type DrawingSheetInfo = {
  */
 export type DrawingRow = {
   id: string;
-  kind: 'sheet' | 'view' | 'projected-view' | 'section-view' | 'detail-view' | 'dimension' | 'centerline' | 'center-mark' | 'note';
+  kind: 'sheet' | 'view' | 'projected-view' | 'section-view' | 'detail-view' | 'auxiliary-view' | 'dimension' | 'centerline' | 'center-mark' | 'note';
   /** The name the timeline lists the row under: its `.name()`, else "Sheet 1", "View 2", "Dimension 3", "Diameter 1", "Note 2". */
   name: string;
   /** The sheet's row for a view or an annotation; null for a sheet. */
@@ -99,6 +102,28 @@ export type DrawingRow = {
    * detail. On every detail's row, built or not.
    */
   detail?: DetailViewProperties;
+  /**
+   * An auxiliary view's row, beside its `properties`: the view it is
+   * folded from, the edge it is folded about as the statement gives it and
+   * as it came out — in the parent's plane and on the paper —, the
+   * direction it is seen in and whether it is flipped. On every auxiliary
+   * view's row, built or not.
+   */
+  auxiliary?: AuxiliaryViewProperties;
+  /**
+   * A cropped view's row: the circle or the rectangle it is cut to, in the
+   * view's plane and — once it built — on the paper, and whether the
+   * boundary is drawn. Absent on a view that is not cropped.
+   */
+  crop?: ViewCropProperties;
+  /**
+   * A broken view's row: each break in the order written — its direction,
+   * the strip left out in the view's plane, the blank it leaves and, once
+   * the view built, where the two break lines are on the paper. Absent on a
+   * view with no break. Such a view's `SheetView` carries the same strips
+   * as `breaks`, and `Sheets.toPaper` / `Sheets.toDrawing` map through them.
+   */
+  breaks?: ViewBreakProperties[];
   /**
    * A dimension's row: what kind it is, the view it measures, its
    * orientation and label placement with the frame that is read in, its
@@ -243,7 +268,7 @@ export class DrawingScene extends Scene implements ViewLetters {
     this.sheets.push(sheet);
   }
 
-  /** A `view()`, `projectedView()`, `sectionView()` or `detailView()` statement: a row under the current sheet. */
+  /** A `view()`, `projectedView()`, `sectionView()`, `detailView()` or `auxiliaryView()` statement: a row under the current sheet. */
   addView(view: DrawingViewObject): void {
     this.addSceneObject(view);
     this.views.push(view);
@@ -347,7 +372,7 @@ export class DrawingScene extends Scene implements ViewLetters {
       return "a built part";
     }
     if (value instanceof DrawingViewObject) {
-      return "a view (use projectedView(parent, side), sectionView(parent) or detailView(parent) for a view of a view)";
+      return "a view (use projectedView(parent, side), sectionView(parent), detailView(parent) or auxiliaryView(parent, edge) for a view of a view)";
     }
     return value === null ? "null" : Array.isArray(value) ? "an array" : `${/^[aeiou]/.test(typeof value) ? 'an' : 'a'} ${typeof value}`;
   }
@@ -456,13 +481,18 @@ export class DrawingScene extends Scene implements ViewLetters {
             ...(mass !== undefined ? { mass } : {}),
           });
         }
-        const kind = view.getType() as 'view' | 'projected-view' | 'section-view' | 'detail-view';
+        const kind = view.getType() as 'view' | 'projected-view' | 'section-view' | 'detail-view' | 'auxiliary-view';
+        const crop = view.getCropProperties();
+        const breaks = view.getBreakProperties();
         const row: DrawingRow = {
           ...this.rowBase(view, kind, this.rowName(view, view.getDisplayType()), index),
           view: null,
           properties: view.getProperties(),
           ...(view instanceof SectionViewObject ? { section: view.getSectionProperties() } : {}),
           ...(view instanceof DetailViewObject ? { detail: view.getDetailProperties() } : {}),
+          ...(view instanceof AuxiliaryViewObject ? { auxiliary: view.getAuxiliaryProperties() } : {}),
+          ...(crop ? { crop } : {}),
+          ...(breaks.length > 0 ? { breaks } : {}),
         };
         const placed = row.status === 'ok' ? view.getPlaced() : null;
         if (placed) {
@@ -476,6 +506,7 @@ export class DrawingScene extends Scene implements ViewLetters {
             at: { ...placed.at },
             scale: { ...placed.scale },
             tangentEdges: placed.tangentEdges,
+            ...(placed.breaks ? { breaks: placed.breaks.map((gone) => ({ ...gone })) } : {}),
           };
           sheet.views.push(sheetView);
           shown.push(view);

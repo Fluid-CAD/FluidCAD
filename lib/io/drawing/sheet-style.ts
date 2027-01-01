@@ -102,6 +102,10 @@ export interface SectionStyle {
   /** The hatch of a cut face when its statement states none: degrees counter-clockwise, and millimetres between lines. */
   hatchAngle: number;
   hatchSpacing: number;
+  /** The blank a broken view leaves between the two sides of a break, when its statement states none. */
+  breakGap: number;
+  /** How a break line is drawn: a plain narrow line, or one with a jog in its middle. */
+  breakLine: 'straight' | 'zigzag';
 }
 /**
  * The values of a sheet's style a drawing file may state itself:
@@ -217,6 +221,8 @@ const STANDARDS: Record<DrawingStandard, {
       labelGap: 5,
       hatchAngle: 45,
       hatchSpacing: 3,
+      breakGap: 6,
+      breakLine: 'zigzag',
     },
   },
   asme: {
@@ -262,6 +268,8 @@ const STANDARDS: Record<DrawingStandard, {
       labelGap: 5,
       hatchAngle: 45,
       hatchSpacing: 3,
+      breakGap: 6,
+      breakLine: 'zigzag',
     },
   },
 };
@@ -436,9 +444,9 @@ export class SheetStyles {
       }
     }
     if (style.section) {
-      const { cuttingLine, cuttingWidth, arrows, hatchAngle, ...lengths } = style.section;
+      const { cuttingLine, cuttingWidth, arrows, hatchAngle, breakLine, ...lengths } = style.section;
       for (const [name, length] of Object.entries(lengths)) {
-        const positive = name !== 'endLength' && name !== 'overshoot' && name !== 'labelGap';
+        const positive = name !== 'endLength' && name !== 'overshoot' && name !== 'labelGap' && name !== 'breakGap';
         if (!Number.isFinite(length) || length < 0 || (positive && length === 0)) {
           throw new Error(`A sheet's section ${name} must be ${positive ? 'a positive number' : 'zero or more'} of millimetres, got ${length}`);
         }
@@ -451,6 +459,9 @@ export class SheetStyles {
       }
       if (cuttingWidth !== 'wide' && cuttingWidth !== 'narrow') {
         throw new Error(`A sheet's section cuttingWidth is "wide" or "narrow", got ${JSON.stringify(cuttingWidth)}`);
+      }
+      if (breakLine !== 'straight' && breakLine !== 'zigzag') {
+        throw new Error(`A sheet's section breakLine is "straight" or "zigzag", got ${JSON.stringify(breakLine)}`);
       }
       if (arrows !== 'toward' && arrows !== 'away') {
         throw new Error(`A sheet's section arrows is "toward" or "away", got ${JSON.stringify(arrows)}`);

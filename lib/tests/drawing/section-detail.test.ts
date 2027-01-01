@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { BrowserEngineHost } from "../../browser/index.js";
 import type { BrowserRenderResult } from "../../browser/index.js";
 import { CENTERLINE_LAYER, Curves, DxfReader, DxfWriter, HATCH_LAYER, Hatches, SECTION_LAYER, Sheets, SvgWriter } from "../../io/drawing/index.js";
-import type { Curve2D, Sheet, SheetCurve, SheetEntity, SheetHatch, SheetText, SheetView, Vec2 } from "../../io/drawing/index.js";
+import type { ClipCircle, Curve2D, Sheet, SheetCurve, SheetEntity, SheetHatch, SheetText, SheetView, Vec2 } from "../../io/drawing/index.js";
 import { ViewCache } from "../../features/drawing/view-cache.js";
 import { ViewLabels } from "../../features/drawing/view-labels.js";
 import { PROJECTED_VIEW_GAP_MM } from "../../features/drawing/view.js";
@@ -535,6 +535,9 @@ describe("a detail view", () => {
         paper: { center: [212, 158], radius: 14 },
         boundary: { center: [300, 180], radius: 28 },
       },
+      shape: "circle",
+      corners: null,
+      rectangle: null,
     });
     const own = entitiesOf(drawing, "Corner").filter((entity) => entity.layer === SECTION_LAYER);
     const circles = own.filter((entity): entity is SheetCurve => entity.kind === "curve").map((entity) => entity.curve);
@@ -583,7 +586,7 @@ describe("a detail view", () => {
     expect(textsOf(drawing, "Pocket")).toEqual(["B", "DETAIL B  SCALE 4 : 1"]);
     const hatches = hatchesOf(drawing, "Pocket");
     expect(hatches).toHaveLength(2);
-    expect(hatches.every((hatch) => hatch.pattern.angle === 60 && hatch.pattern.spacing === 2 && hatch.clip!.radius === 56)).toBe(true);
+    expect(hatches.every((hatch) => hatch.pattern.angle === 60 && hatch.pattern.spacing === 2 && (hatch.clip as ClipCircle).radius === 56)).toBe(true);
     const lines = hatches.flatMap((hatch) => Hatches.lines(hatch));
     expect(lines.length).toBeGreaterThan(20);
     for (const end of lines.flat()) {

@@ -2,10 +2,12 @@ import type { Curve2D, Drawing2D, DrawingEntity, Vec2 } from "./drawing.js";
 import { Curves } from "./drawing.js";
 import { BSplineCurve2D } from "./bspline.js";
 
-// A drawing cut to a circle: what a detail view shows of its parent. Pure
-// TypeScript. The curves are cut, not masked, so every format has the real
-// geometry: a line stays a line, an arc an arc, an ellipse an ellipse and a
-// spline a spline (`BSplineCurve2D.trimmed`), each ending on the circle.
+// A drawing cut to a circle or a rectangle: what a detail view shows of its
+// parent, what a cropped view keeps, and the two sides of a broken view.
+// Pure TypeScript. The curves are cut, not masked, so every format has the
+// real geometry: a line stays a line, an arc an arc, an ellipse an ellipse
+// and a spline a spline (`BSplineCurve2D.trimmed`), each ending on the
+// boundary.
 
 const TWO_PI = 2 * Math.PI;
 /** How many steps an ellipse's turn, and each span of a spline, is searched for crossings in. */
@@ -17,8 +19,86 @@ const BISECTIONS = 60;
 /** A circle of a drawing, in the drawing's own coordinates. */
 export type ClipCircle = { center: Vec2; radius: number };
 
-/** Drawings cut to a circle. */
+/**
+ * A rectangle of a drawing with its sides along the axes, in the drawing's
+ * own coordinates. A side may lie at infinity: the half of a drawing left
+ * of a line is a rectangle with three such sides.
+ */
+export type ClipRect = { min: Vec2; max: Vec2 };
+
+/** What a drawing is cut to: a circle or a rectangle. */
+export type ClipShape = ClipCircle | ClipRect;
+
+/** Drawings cut to a circle or a rectangle. */
 export class DrawingClip {
+  static isCircle(shape: ClipShape): shape is ClipCircle {
+    return 'radius' in shape;
+  }
+
+  /** The box a shape fills. */
+  static box(shape: ClipShape): ClipRect {
+    if (!DrawingClip.isCircle(shape)) {
+      return shape;
+    }
+    const { center, radius } = shape;
+    return { min: { x: center.x - radius, y: center.y - radius }, max: { x: center.x + radius, y: center.y + radius } };
+  }
+
+  /** How far `point` is outside `shape`: positive outside, negative inside, zero on its boundary. */
+  static outside(shape: ClipShape, point: Vec2): number {
+    if (DrawingClip.isCircle(shape)) {
+      return Math.hypot(point.x - shape.center.x, point.y - shape.center.y) - shape.radius;
+    }
+    return Math.max(shape.min.x - point.x, point.x - shape.max.x, shape.min.y - point.y, point.y - shape.max.y);
+  }
+
+  /**
+   * What of `drawing` lies inside `shape`: as {@link circle}, for a circle
+   * or a rectangle. The bounds are the shape's box where the drawing
+   * reaches it: a view cut to a rectangle larger than itself is no larger
+   * for it.
+   */
+  static shape(drawing: Drawing2D, shape: ClipShape, tolerance: number): Drawing2D {
+    if (DrawingClip.isCircle(shape)) {
+      return DrawingClip.circle(drawing, shape, tolerance);
+    }
+    const entities: DrawingEntity[] = [];
+    for (const entity of drawing.entities) {
+      for (const curve of DrawingClip.curve(entity.curve, shape, tolerance)) {
+        entities.push({ ...entity, curve });
+      }
+    }
+    const whole = drawing.bounds ?? Curves.boundsOf(drawing.entities);
+    const bounds = whole ? {
+      min: { x: Math.max(whole.min.x, shape.min.x), y: Math.max(whole.min.y, shape.min.y) },
+      max: { x: Math.min(whole.max.x, shape.max.x), y: Math.min(whole.max.y, shape.max.y) },
+    } : null;
+    return { ...drawing, entities, ...(bounds && bounds.min.x <= bounds.max.x && bounds.min.y <= bounds.max.y ? { bounds } : {}) };
+  }
+
+  /**
+   * `drawing` without the strip between `from` and `to` along `axis`: what
+   * lies on either side of it, every entity cut where it crosses one of the
+   * two lines, in the order they were (the stretch before the strip first).
+   * The regions and the bounds are kept whole.
+   */
+  static strip(drawing: Drawing2D, axis: 'x' | 'y', from: number, to: number, tolerance: number): Drawing2D {
+    const side = (low: number, high: number): ClipRect => axis === 'x'
+      ? { min: { x: low, y: -Infinity }, max: { x: high, y: Infinity } }
+      : { min: { x: -Infinity, y: low }, max: { x: Infinity, y: high } };
+    const sides = [side(-Infinity, from), side(to, Infinity)];
+    const entities: DrawingEntity[] = [];
+    for (const entity of drawing.entities) {
+      for (const shape of sides) {
+        for (const curve of DrawingClip.curve(entity.curve, shape, tolerance)) {
+          entities.push({ ...entity, curve });
+        }
+      }
+    }
+    const bounds = drawing.bounds ?? Curves.boundsOf(drawing.entities);
+    return { ...drawing, entities, ...(bounds ? { bounds } : {}) };
+  }
+
   /**
    * What of `drawing` lies inside `circle`: every entity cut where it
    * crosses the circle, on its layer and with its sources, in the order
@@ -42,16 +122,37 @@ export class DrawingClip {
     };
   }
 
-  /** The stretches of one curve inside the circle. */
-  static curve(curve: Curve2D, circle: ClipCircle, tolerance: number): Curve2D[] {
+  /** The stretches of one curve inside the shape. */
+  static curve(curve: Curve2D, circle: ClipShape, tolerance: number): Curve2D[] {
     switch (curve.kind) {
       case 'line': {
         const piece = DrawingClip.segment(curve.a, curve.b, circle, tolerance);
         return piece ? [{ kind: 'line', a: piece[0], b: piece[1] }] : [];
       }
       case 'circle':
-      case 'arc':
-        return DrawingClip.round(curve, circle, tolerance);
+      case 'arc': {
+        if (DrawingClip.isCircle(circle)) {
+          return DrawingClip.round(curve, circle, tolerance);
+        }
+        const box = Curves.bounds(curve);
+        if (DrawingClip.outside(circle, box.min) <= 0 && DrawingClip.outside(circle, box.max) <= 0) {
+          return [curve];
+        }
+        const [start, end] = curve.kind === 'circle' ? [0, TWO_PI] : [curve.start, curve.end];
+        const at = (t: number) => Curves.circlePoint(curve.center, curve.radius, t);
+        const steps = Math.max(8, Math.ceil((ELLIPSE_STEPS * (end - start)) / TWO_PI));
+        const pieces = DrawingClip.stretches(at, start, end, steps, circle, tolerance);
+        // A whole circle has no ends: the stretch over its seam is one.
+        const last = pieces[pieces.length - 1];
+        if (pieces.length > 1 && curve.kind === 'circle' && pieces[0][0] === start && last[1] === end) {
+          pieces.pop();
+          pieces[0] = [last[0] - TWO_PI, pieces[0][1]];
+        }
+        return pieces.map(([from, to]) => {
+          const a0 = Curves.normalizeAngle(from);
+          return { kind: 'arc', center: curve.center, radius: curve.radius, start: a0, end: a0 + (to - from) };
+        });
+      }
       case 'ellipse': {
         const at = (t: number) => Curves.ellipsePoint(curve, t);
         const steps = Math.max(8, Math.ceil((ELLIPSE_STEPS * (curve.end - curve.start)) / TWO_PI));
@@ -96,9 +197,31 @@ export class DrawingClip {
     }
   }
 
-  /** The stretch of the segment from `a` to `b` inside the circle, or null. */
-  private static segment(a: Vec2, b: Vec2, circle: ClipCircle, tolerance: number): [Vec2, Vec2] | null {
+  /** The stretch of the segment from `a` to `b` inside the shape, or null. */
+  static segment(a: Vec2, b: Vec2, circle: ClipShape, tolerance: number): [Vec2, Vec2] | null {
     const [dx, dy] = [b.x - a.x, b.y - a.y];
+    if (!DrawingClip.isCircle(circle)) {
+      // Each side of the rectangle keeps the part of the segment on its inner side.
+      let [from, to] = [0, 1];
+      for (const [delta, low, high, start] of [[dx, circle.min.x, circle.max.x, a.x], [dy, circle.min.y, circle.max.y, a.y]]) {
+        if (delta === 0) {
+          if (start < low || start > high) {
+            return null;
+          }
+          continue;
+        }
+        const [t0, t1] = [(low - start) / delta, (high - start) / delta];
+        from = Math.max(from, Math.min(t0, t1));
+        to = Math.min(to, Math.max(t0, t1));
+      }
+      if (!(to > from) || (to - from) * Math.hypot(dx, dy) <= tolerance) {
+        return null;
+      }
+      return [
+        from === 0 ? a : { x: a.x + dx * from, y: a.y + dy * from },
+        to === 1 ? b : { x: a.x + dx * to, y: a.y + dy * to },
+      ];
+    }
     const [fx, fy] = [a.x - circle.center.x, a.y - circle.center.y];
     const square = dx * dx + dy * dy;
     const half = fx * dx + fy * dy;
@@ -152,11 +275,8 @@ export class DrawingClip {
    * change of side is closed in on, and a stretch counts by its middle.
    * A curve that only touches the circle between two steps is not cut there.
    */
-  private static stretches(at: (t: number) => Vec2, from: number, to: number, steps: number, circle: ClipCircle, tolerance: number): [number, number][] {
-    const outside = (t: number) => {
-      const point = at(t);
-      return Math.hypot(point.x - circle.center.x, point.y - circle.center.y) - circle.radius;
-    };
+  private static stretches(at: (t: number) => Vec2, from: number, to: number, steps: number, circle: ClipShape, tolerance: number): [number, number][] {
+    const outside = (t: number) => DrawingClip.outside(circle, at(t));
     const cuts: number[] = [from];
     let before = outside(from);
     for (let i = 1; i <= steps; i++) {

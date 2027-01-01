@@ -4,6 +4,7 @@ import { Curves } from "./drawing.js";
 import { DrawingViews } from "./views.js";
 import type { DrawingView, DrawingViewName } from "./views.js";
 import type { SheetLineType, SheetStyle, TangentEdgeMode, WidthClass } from "./sheet-style.js";
+import type { ClipShape } from "./clip.js";
 
 // The sheets of a technical drawing, beside `Drawing2D`: paper, and the
 // model views placed on it. Plain data like the drawing itself — no kernel,
@@ -100,7 +101,25 @@ export interface SheetView {
    * nothing again.
    */
   tangentEdges?: TangentEdgeMode;
+  /**
+   * The strips a broken view leaves out ({@link ViewBreak}). The drawing
+   * stays at model size, less what lay in the strips; the two sides of
+   * each are drawn closer together, so a point of the drawing is on the
+   * paper where `Sheets.toPaper` says — no longer `at + factor · p` beyond
+   * the first break.
+   */
+  breaks?: ViewBreak[];
 }
+
+/**
+ * One break of a view: the strip of its drawing between `from` and `to`
+ * along `axis` (the view's own coordinates, model lengths) is not drawn,
+ * and the two sides are closed up to `gap` millimetres of paper.
+ */
+export type ViewBreak = { axis: 'x' | 'y'; from: number; to: number; gap: number };
+
+/** What `Sheets` needs of a view to say where its points are on the paper. */
+type Mapped = Pick<SheetView, 'drawing' | 'scale' | 'at' | 'breaks'>;
 
 /**
  * A curve of the sheet itself — a line of the border, of the title block —
@@ -176,8 +195,10 @@ export type HatchPattern = { angle: number; spacing: number };
  *
  * `origin` is a point one of the pattern's lines runs through — the view's
  * model origin on the paper — so the lines keep their place on the part
- * when the view moves. `clip`, when present, is a circle the hatch stays
- * inside: a detail view's boundary. A writer draws the lines
+ * when the view moves. `clip`, when present, is what the hatch stays
+ * inside: a circle or a rectangle — a detail view's boundary, a cropped
+ * view's, one side of a broken view — or several of them, inside every
+ * one. A writer draws the lines
  * (`Hatches.lines`): the same ones in every format.
  */
 export type SheetHatch = {
@@ -187,7 +208,7 @@ export type SheetHatch = {
   holes: Curve2D[][];
   pattern: HatchPattern;
   origin: Vec2;
-  clip?: { center: Vec2; radius: number };
+  clip?: ClipShape | ClipShape[];
   /** As a curve's. */
   source?: string;
 };
@@ -209,6 +230,8 @@ export const NOTE_LAYER = 'notes';
 export const HATCH_LAYER = 'hatch';
 /** The layer of what names a section or a detail: the cutting line with its arrows and letters, the detail's circles, the label under the view. */
 export const SECTION_LAYER = 'section-lines';
+/** The layer of the lines a view is cut off at: the break lines of a broken view, and the boundary of a cropped one. */
+export const BREAK_LAYER = 'break-lines';
 
 /** One sheet: its paper and the views on it. Paper coordinates are millimetres, origin bottom-left, Y up. */
 export interface Sheet {
@@ -288,16 +311,73 @@ export class Sheets {
     return (paper / model) * MM_PER_UNIT[view.drawing.unit];
   }
 
+  /**
+   * Where the coordinate `value` of a view's drawing along `axis` is on the
+   * paper, from the view's origin: `factor · value`, less what each break
+   * before it closed up. A coordinate inside a strip lands in its gap, as
+   * far through it as it is through the strip.
+   */
+  static along(view: Pick<SheetView, 'drawing' | 'scale' | 'breaks'>, axis: 'x' | 'y', value: number): number {
+    const factor = Sheets.factor(view);
+    let paper = factor * value;
+    for (const gone of view.breaks ?? []) {
+      if (gone.axis !== axis || value <= gone.from) {
+        continue;
+      }
+      const inside = Math.min(value, gone.to) - gone.from;
+      paper -= factor * inside - (gone.gap * inside) / (gone.to - gone.from);
+    }
+    return paper;
+  }
+
+  /** The coordinate of a view's drawing along `axis` that is `paper` millimetres from the view's origin: what {@link along} maps there. */
+  private static back(view: Pick<SheetView, 'drawing' | 'scale' | 'breaks'>, axis: 'x' | 'y', paper: number): number {
+    const factor = Sheets.factor(view);
+    const breaks = (view.breaks ?? []).filter((gone) => gone.axis === axis).sort((a, b) => a.from - b.from);
+    // The paper each stretch starts at, walking up from the first break; below it nothing is moved.
+    let closed = 0;
+    for (const gone of breaks) {
+      const start = factor * gone.from - closed;
+      if (paper <= start) {
+        break;
+      }
+      if (paper < start + gone.gap) {
+        return gone.from + ((paper - start) / gone.gap) * (gone.to - gone.from);
+      }
+      closed += factor * (gone.to - gone.from) - gone.gap;
+    }
+    return (paper + closed) / factor;
+  }
+
   /** A point of the view's drawing, on the paper. */
-  static toPaper(view: Pick<SheetView, 'drawing' | 'scale' | 'at'>, point: Vec2): Vec2 {
+  static toPaper(view: Mapped, point: Vec2): Vec2 {
+    if (view.breaks?.length) {
+      return { x: view.at.x + Sheets.along(view, 'x', point.x), y: view.at.y + Sheets.along(view, 'y', point.y) };
+    }
     const factor = Sheets.factor(view);
     return { x: view.at.x + factor * point.x, y: view.at.y + factor * point.y };
   }
 
   /** A point of the paper, in the view's drawing. */
-  static toDrawing(view: Pick<SheetView, 'drawing' | 'scale' | 'at'>, point: Vec2): Vec2 {
+  static toDrawing(view: Mapped, point: Vec2): Vec2 {
+    if (view.breaks?.length) {
+      return { x: Sheets.back(view, 'x', point.x - view.at.x), y: Sheets.back(view, 'y', point.y - view.at.y) };
+    }
     const factor = Sheets.factor(view);
     return { x: (point.x - view.at.x) / factor, y: (point.y - view.at.y) / factor };
+  }
+
+  /**
+   * How far a broken view moves what is drawn at `point` of its drawing, on
+   * the paper: nothing before its first break. One move for a whole curve,
+   * which lies on one side of every break.
+   */
+  static moved(view: Pick<SheetView, 'drawing' | 'scale' | 'breaks'>, point: Vec2): Vec2 {
+    if (!view.breaks?.length) {
+      return { x: 0, y: 0 };
+    }
+    const factor = Sheets.factor(view);
+    return { x: Sheets.along(view, 'x', point.x) - factor * point.x, y: Sheets.along(view, 'y', point.y) - factor * point.y };
   }
 
   /**
@@ -305,9 +385,15 @@ export class Sheets {
    * move keep every kind of curve what it is, and its angles and knots as
    * they are.
    */
-  static curve(view: Pick<SheetView, 'drawing' | 'scale' | 'at'>, curve: Curve2D): Curve2D {
+  static curve(view: Mapped, curve: Curve2D): Curve2D {
     const factor = Sheets.factor(view);
-    const point = (p: Vec2): Vec2 => ({ x: view.at.x + factor * p.x, y: view.at.y + factor * p.y });
+    // A broken view moves each curve as a whole, by where a point inside it is: a curve is on one side of every break.
+    let at = view.at;
+    if (view.breaks?.length) {
+      const moved = Sheets.moved(view, Curves.sample(curve, 3)[1]);
+      at = { x: at.x + moved.x, y: at.y + moved.y };
+    }
+    const point = (p: Vec2): Vec2 => ({ x: at.x + factor * p.x, y: at.y + factor * p.y });
     switch (curve.kind) {
       case 'line':
         return { kind: 'line', a: point(curve.a), b: point(curve.b) };
@@ -338,7 +424,7 @@ export class Sheets {
   }
 
   /** The box the view's curves fill on the paper; null for a view that draws nothing. */
-  static bounds(view: Pick<SheetView, 'drawing' | 'scale' | 'at'>): DrawingBounds | null {
+  static bounds(view: Mapped): DrawingBounds | null {
     const bounds = view.drawing.bounds ?? Curves.boundsOf(view.drawing.entities);
     return bounds ? { min: Sheets.toPaper(view, bounds.min), max: Sheets.toPaper(view, bounds.max) } : null;
   }

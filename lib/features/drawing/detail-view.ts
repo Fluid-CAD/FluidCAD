@@ -1,14 +1,14 @@
 import type { Solid } from "../../common/solid.js";
 import { BuildError } from "../../common/build-error.js";
 import type { Scene } from "../../rendering/scene.js";
-import { Curves, DRAWING_TOLERANCE_MM, DrawingClip, HATCH_LAYER, SECTION_LAYER, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
-import type { ClipCircle, Drawing2D, HatchPattern, SheetEntity, SheetText, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
+import { Curves, DRAWING_TOLERANCE_MM, DrawingClip, SECTION_LAYER, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
+import type { ClipShape, Curve2D, Drawing2D, HatchPattern, SheetEntity, SheetText, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
 import type { LengthUnit } from "../../units/units.js";
 import { ViewLabels } from "./view-labels.js";
 import type { ViewLetters, ViewPoint, ViewPointInfo } from "./view-labels.js";
 import type { ViewCenterlineSet } from "./view-centerlines.js";
 import { DrawingViewObject, PROJECTED_VIEW_GAP_MM } from "./view.js";
-import type { PlacedView } from "./view.js";
+import type { PlacedView, ViewPiece } from "./view.js";
 import type { SheetObject } from "./sheet.js";
 
 /** How many times its parent's scale a detail view is drawn at when its statement states none. */
@@ -38,6 +38,16 @@ export type DetailViewProperties = {
     paper: { center: [number, number]; radius: number };
     boundary: { center: [number, number]; radius: number };
   } | null;
+  /** What the detail is cut to: a `'circle'` (`center`, `radius`, `circle`) or a `'rectangle'` (`corners`, `rectangle`); null for a statement that names neither. */
+  shape: 'circle' | 'rectangle' | null;
+  /** A rectangle's two opposite corners as the statement gives them, each two numbers in the parent's plane or a reference; null for a circle. */
+  corners: [ViewPointInfo, ViewPointInfo] | null;
+  /** A rectangle as it came out, as `circle` tells a circle: each a `from` (its lower left corner) and a `to`. Null for a circle, and for a detail that did not build. */
+  rectangle: {
+    model: { from: [number, number]; to: [number, number] };
+    paper: { from: [number, number]; to: [number, number] };
+    boundary: { from: [number, number]; to: [number, number] };
+  } | null;
 };
 
 /**
@@ -60,9 +70,10 @@ export class DetailViewObject extends DrawingViewObject {
 
   private center: ViewPoint | null = null;
   private radius: number | null = null;
+  private corners: [ViewPoint, ViewPoint] | null = null;
   private ownLabel: string | null = null;
-  /** The circle the last build read from the statement, in the parent's plane. */
-  private resolved: ClipCircle | null = null;
+  /** The circle or the rectangle the last build read from the statement, in the parent's plane. */
+  private resolved: ClipShape | null = null;
 
   constructor(sheet: SheetObject, private readonly parentView: DrawingViewObject, private readonly scene: Scene, private readonly letters: ViewLetters) {
     super(sheet, { kind: 'detail', parent: parentView });
@@ -84,6 +95,25 @@ export class DetailViewObject extends DrawingViewObject {
     }
     this.center = read;
     this.radius = radius;
+    this.corners = null;
+    return this;
+  }
+
+  /**
+   * The part of the parent the detail shows, as a rectangle instead of a
+   * circle: two opposite corners, each `[x, y]` in the parent's plane or a
+   * reference of the parent view.
+   *
+   *     detailView(front).rectangle([20, 0], [45, 14]);
+   */
+  rectangle(from: unknown, to: unknown): this {
+    const read = [ViewLabels.read(from), ViewLabels.read(to)];
+    if (read[0] === null || read[1] === null) {
+      return this.reject("detailView(): .rectangle(from, to) takes two opposite corners, each [x, y] in the parent's plane or a reference, e.g. .rectangle([20, 0], [45, 14]).");
+    }
+    this.corners = read as [ViewPoint, ViewPoint];
+    this.center = null;
+    this.radius = null;
     return this;
   }
 
@@ -120,6 +150,14 @@ export class DetailViewObject extends DrawingViewObject {
   protected override resolvedFrame(): ViewFrame {
     this.resolved = null;
     const parent = this.parentPlaced();
+    if (this.corners !== null) {
+      const [a, b] = this.corners.map((corner) => ViewLabels.resolve(this.scene, corner, this.parentView, parent, 'detailView()'));
+      if (a.x === b.x || a.y === b.y) {
+        throw new BuildError("detailView(): the two corners of the rectangle are in one line.", "Give two opposite corners, e.g. .rectangle([20, 0], [45, 14]).");
+      }
+      this.resolved = { min: { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }, max: { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) } };
+      return parent.frame;
+    }
     if (this.center === null || this.radius === null) {
       throw new BuildError("detailView(): nothing says what it shows.", "Write .circle([x, y], radius).");
     }
@@ -130,7 +168,9 @@ export class DetailViewObject extends DrawingViewObject {
   protected override projection(_frame: ViewFrame, _solids: readonly Solid[], unit: LengthUnit, hiddenLines: boolean): { drawing: Drawing2D; projected: boolean } {
     const source = this.parentView.projectedWith(hiddenLines);
     const circle = this.resolved!;
-    const key = `${circle.center.x + 0},${circle.center.y + 0},${circle.radius}`;
+    const key = DrawingClip.isCircle(circle)
+      ? `${circle.center.x + 0},${circle.center.y + 0},${circle.radius}`
+      : `r${circle.min.x + 0},${circle.min.y + 0},${circle.max.x + 0},${circle.max.y + 0}`;
     let known = DetailViewObject.clips.get(source.drawing);
     if (!known) {
       known = new Map();
@@ -138,9 +178,17 @@ export class DetailViewObject extends DrawingViewObject {
     }
     let drawing = known.get(key);
     if (!drawing) {
-      drawing = DrawingClip.circle(source.drawing, circle, Curves.tolerance(unit, DRAWING_TOLERANCE_MM));
+      if (DrawingClip.isCircle(circle)) {
+        drawing = DrawingClip.circle(source.drawing, circle, Curves.tolerance(unit, DRAWING_TOLERANCE_MM));
+      } else {
+        // A detail is as large as its boundary, whatever it holds.
+        drawing = { ...DrawingClip.shape(source.drawing, circle, Curves.tolerance(unit, DRAWING_TOLERANCE_MM)), bounds: { min: { ...circle.min }, max: { ...circle.max } } };
+      }
       if (drawing.entities.length === 0 && (drawing.regions ?? []).length === 0) {
-        throw new BuildError("detailView(): the circle holds nothing of the parent view.", "Move it with .circle([x, y], radius) to where the part is drawn.");
+        throw new BuildError(
+          DrawingClip.isCircle(circle) ? "detailView(): the circle holds nothing of the parent view." : "detailView(): the rectangle holds nothing of the parent view.",
+          DrawingClip.isCircle(circle) ? "Move it with .circle([x, y], radius) to where the part is drawn." : "Move it with .rectangle(from, to) to where the part is drawn.",
+        );
       }
       known.set(key, drawing);
     }
@@ -154,40 +202,44 @@ export class DetailViewObject extends DrawingViewObject {
    */
   protected override resolvedPosition(drawing: Drawing2D, scale: ViewScale): Vec2 {
     const parent = this.parentPlaced();
-    const circle = this.resolved!;
+    const shape = this.resolved!;
+    const box = DrawingClip.box(shape);
+    const middle: Vec2 = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 };
     const factor = Sheets.factor({ drawing, scale });
     const centre = this.position ?? {
-      x: (parent.bounds?.max.x ?? parent.at.x) + PROJECTED_VIEW_GAP_MM + circle.radius * factor,
-      y: Sheets.toPaper(parent, circle.center).y,
+      x: (parent.bounds?.max.x ?? parent.at.x) + PROJECTED_VIEW_GAP_MM + ((box.max.x - box.min.x) / 2) * factor,
+      y: Sheets.toPaper(parent, middle).y,
     };
-    return { x: centre.x - circle.center.x * factor, y: centre.y - circle.center.y * factor };
+    return { x: centre.x - middle.x * factor, y: centre.y - middle.y * factor };
+  }
+
+  /** A detail of an unfolded section is seen as that section is: each stretch in its own frame. */
+  protected override resolvedPieces(): ViewPiece[] | undefined {
+    return this.parentView.getPlaced()?.pieces;
   }
 
   /** The centerlines and center marks of what the detail shows, kept inside its boundary: a mark whose middle is outside is left out. */
   protected override centerlinesOf(placed: PlacedView): ViewCenterlineSet {
-    const all = super.centerlinesOf(placed);
-    const boundary = this.boundary(placed);
-    const inside = (point: Vec2) => Math.hypot(point.x - boundary.center.x, point.y - boundary.center.y) <= boundary.radius;
-    const marks = all.marks.filter((mark) => inside(mark.at));
-    const entities: SheetEntity[] = [];
-    for (const entity of all.entities) {
-      if (entity.kind !== 'curve') {
-        entities.push(entity);
-        continue;
-      }
-      for (const curve of DrawingClip.curve(entity.curve, boundary, DRAWING_TOLERANCE_MM)) {
-        entities.push({ ...entity, curve });
-      }
-    }
-    const lines = all.lines.flatMap(([a, b]): [Vec2, Vec2][] =>
-      DrawingClip.curve({ kind: 'line', a, b }, boundary, DRAWING_TOLERANCE_MM).flatMap((curve) => (curve.kind === 'line' ? [[curve.a, curve.b] as [Vec2, Vec2]] : [])));
-    return { entities, marks, lines };
+    return DrawingViewObject.centerlinesWithin(super.centerlinesOf(placed), this.boundary(placed));
   }
 
-  /** The detail's boundary on the paper: the circle, where the detail shows it. */
-  private boundary(placed: PlacedView): ClipCircle {
-    const circle = this.resolved!;
-    return { center: Sheets.toPaper(placed, circle.center), radius: circle.radius * Sheets.factor(placed) };
+  /** The detail's boundary on the paper: the circle or the rectangle, where the detail shows it. */
+  private boundary(placed: PlacedView): ClipShape {
+    return DetailViewObject.onPaper(placed, this.resolved!);
+  }
+
+  /** A shape of a view's drawing, on the paper as that view shows it. */
+  private static onPaper(placed: PlacedView, shape: ClipShape): ClipShape {
+    return DrawingClip.isCircle(shape)
+      ? { center: Sheets.toPaper(placed, shape.center), radius: shape.radius * Sheets.factor(placed) }
+      : { min: Sheets.toPaper(placed, shape.min), max: Sheets.toPaper(placed, shape.max) };
+  }
+
+  /** A shape of the paper as the curve that is drawn round it. */
+  private static outline(shape: ClipShape): Curve2D {
+    return DrawingClip.isCircle(shape)
+      ? { kind: 'circle', center: shape.center, radius: shape.radius }
+      : { kind: 'polyline', points: [shape.min, { x: shape.max.x, y: shape.min.y }, shape.max, { x: shape.min.x, y: shape.max.y }], closed: true };
   }
 
   protected override furnish(placed: PlacedView): SheetEntity[] {
@@ -202,28 +254,20 @@ export class DetailViewObject extends DrawingViewObject {
 
     const pattern = this.getHatchPattern();
     if (pattern) {
-      for (const region of placed.drawing.regions ?? []) {
-        entities.push({
-          kind: 'hatch',
-          layer: HATCH_LAYER,
-          outer: region.outer.map((curve) => Sheets.curve(placed, curve)),
-          holes: region.holes.map((hole) => hole.map((curve) => Sheets.curve(placed, curve))),
-          pattern: { ...pattern },
-          origin: { ...placed.at },
-          clip: boundary,
-          source,
-        });
-      }
+      entities.push(...this.hatches(placed, pattern, boundary));
     }
 
-    // On the parent: the circle, and the letter beside it, up and to the right.
-    const shown: ClipCircle = { center: Sheets.toPaper(parent, circle.center), radius: circle.radius * Sheets.factor(parent) };
-    const beside = shown.radius + style.labelGap / 2 + style.letterHeight / 2;
+    // On the parent: the circle or the rectangle, and the letter beside it, up and to the right.
+    const shown = DetailViewObject.onPaper(parent, circle);
+    const [shownBox, boundaryBox] = [DrawingClip.box(shown), DrawingClip.box(boundary)];
+    const clear = style.labelGap / 2 + style.letterHeight / 2;
     const mark: SheetText = {
       kind: 'text',
       layer: SECTION_LAYER,
       text: letter,
-      at: { x: shown.center.x + beside * Math.SQRT1_2, y: shown.center.y + beside * Math.SQRT1_2 },
+      at: DrawingClip.isCircle(shown)
+        ? { x: shown.center.x + (shown.radius + style.labelGap / 2 + style.letterHeight / 2) * Math.SQRT1_2, y: shown.center.y + (shown.radius + style.labelGap / 2 + style.letterHeight / 2) * Math.SQRT1_2 }
+        : { x: shownBox.max.x + clear, y: shownBox.max.y + clear },
       height: style.letterHeight,
       align: 'center',
       valign: 'middle',
@@ -234,16 +278,18 @@ export class DetailViewObject extends DrawingViewObject {
       kind: 'text',
       layer: SECTION_LAYER,
       text: ViewLabels.detail(letter, this.sheet.getStandard(), placed.scale),
-      at: { x: boundary.center.x, y: boundary.center.y - boundary.radius - style.labelGap },
+      at: DrawingClip.isCircle(boundary)
+        ? { x: boundary.center.x, y: boundary.center.y - boundary.radius - style.labelGap }
+        : { x: (boundaryBox.min.x + boundaryBox.max.x) / 2, y: boundaryBox.min.y - style.labelGap },
       height: style.letterHeight,
       align: 'center',
       valign: 'top',
       source,
     };
     entities.push(
-      { kind: 'curve', layer: SECTION_LAYER, width: 'narrow', curve: { kind: 'circle', center: shown.center, radius: shown.radius }, source },
+      { kind: 'curve', layer: SECTION_LAYER, width: 'narrow', curve: DetailViewObject.outline(shown), source },
       mark,
-      { kind: 'curve', layer: SECTION_LAYER, width: 'narrow', curve: { kind: 'circle', center: boundary.center, radius: boundary.radius }, source },
+      { kind: 'curve', layer: SECTION_LAYER, width: 'narrow', curve: DetailViewObject.outline(boundary), source },
       label,
     );
     for (const [text, owner] of [[mark, this.parentView], [label, this]] as const) {
@@ -259,8 +305,11 @@ export class DetailViewObject extends DrawingViewObject {
   getDetailProperties(): DetailViewProperties {
     const placed = this.getPlaced();
     const parent = this.parentView.getPlaced();
-    const circle = placed && parent ? this.resolved : null;
+    const shape = placed && parent ? this.resolved : null;
+    const circle = shape && DrawingClip.isCircle(shape) ? shape : null;
+    const rectangle = shape && !DrawingClip.isCircle(shape) ? shape : null;
     const pair = (point: Vec2): [number, number] => [point.x, point.y];
+    const corners = (view: PlacedView, box: { min: Vec2; max: Vec2 }) => ({ from: pair(Sheets.toPaper(view, box.min)), to: pair(Sheets.toPaper(view, box.max)) });
     return {
       parent: this.parentView.id,
       label: this.letters.letterOf(this),
@@ -271,6 +320,13 @@ export class DetailViewObject extends DrawingViewObject {
         model: { center: pair(circle.center), radius: circle.radius },
         paper: { center: pair(Sheets.toPaper(parent!, circle.center)), radius: circle.radius * Sheets.factor(parent!) },
         boundary: { center: pair(Sheets.toPaper(placed!, circle.center)), radius: circle.radius * Sheets.factor(placed!) },
+      } : null,
+      shape: this.corners !== null ? 'rectangle' : this.center !== null ? 'circle' : null,
+      corners: this.corners ? [ViewLabels.info(this.corners[0]), ViewLabels.info(this.corners[1])] : null,
+      rectangle: rectangle ? {
+        model: { from: pair(rectangle.min), to: pair(rectangle.max) },
+        paper: corners(parent!, rectangle),
+        boundary: corners(placed!, rectangle),
       } : null,
     };
   }
@@ -284,6 +340,7 @@ export class DetailViewObject extends DrawingViewObject {
       parent: this.parentView.id,
       ...(this.center ? { center: ViewLabels.info(this.center) } : {}),
       ...(this.radius !== null ? { radius: this.radius } : {}),
+      ...(this.corners ? { corners: this.corners.map((corner) => ViewLabels.info(corner)) } : {}),
       ...(this.ownLabel !== null ? { label: this.ownLabel } : {}),
       ...this.serializeOwn(),
       ...this.serializePlaced(),

@@ -290,6 +290,21 @@ describe('DeclarationUsages — a drawing\'s references to a feature', () => {
     expect(result.newCode).toContain(`diameter(front.exposed('bore'));`);
   });
 
+  it('follows an auxiliary view to the model of the view it is folded from', async () => {
+    const folded = SHEET
+      .replace(`view, projectedView,`, `view, projectedView, auxiliaryView,`)
+      .replace(`  diameter(front.exposed('bore'));`, [
+        `  const aux = auxiliaryView(front, front.feature('Boss').sideFaces());`,
+        `  diameter(aux.feature('Boss').sideFaces());`,
+        `  diameter(auxiliaryView(lid, [0, 0], [1, 1]).feature('Boss').sideFaces());`,
+      ].join('\n'));
+    const lines = referenceLines((await DeclarationUsages.of(folded, DRAWING, BOSS)).sites());
+    const written = folded.split('\n');
+    // The reference the view is folded about, and the one written about it; the cover's view shows another model.
+    expect(lines.filter((line) => written[line - 1].includes('aux'))).toHaveLength(2);
+    expect(lines.some((line) => written[line - 1].includes('auxiliaryView(lid'))).toBe(false);
+  });
+
   it('follows a section and a detail view to the model of the view they are made from', async () => {
     const cut = SHEET
       .replace(`view, projectedView,`, `view, projectedView, sectionView, detailView,`)

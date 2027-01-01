@@ -314,7 +314,11 @@ export type SerializedAssembly = {
  *   frame, its curves in view coordinates as a `Drawing2D` whose entities
  *   name the model edges and faces they came from, `at`, `scale`,
  *   `tangentEdges`; a section view's `Drawing2D` also has `regions`, its
- *   cut faces as loops of curves), and the sheet's own `style` and
+ *   cut faces as loops of curves; a broken view has `breaks`, the strips
+ *   its drawing leaves out — each `axis`, `from`, `to` in the view's own
+ *   coordinates and `gap` in paper millimetres — and its points are on the
+ *   paper where `Sheets.toPaper` puts them, no longer `at + factor · p`),
+ *   and the sheet's own `style` and
  *   `entities` (border,
  *   title block, text; each dimension's lines, arcs, arrowheads and value
  *   on the layer `dimensions`, centerlines and center marks on
@@ -322,13 +326,17 @@ export type SerializedAssembly = {
  *   id as `source` — a view's own centerlines with the view's; a section
  *   view's hatch on `hatch` as entities of kind `hatch` (`outer`, `holes`,
  *   `pattern` with `angle` and `spacing`, `origin`, and `clip` for a
- *   detail's), and on `section-lines` its cutting line, arrows, letters and
- *   label and a detail's circles, letter and label, with the view's id).
+ *   detail's, a cropped view's and a broken view's: a circle
+ *   `{ center, radius }`, a rectangle `{ min, max }`, or a list of them),
+ *   and on `section-lines` its cutting line, arrows, letters and
+ *   label and a detail's boundaries, letter and label, with the view's id;
+ *   on `break-lines` a broken view's break lines and a cropped view's
+ *   boundary).
  *   The engine's `SvgWriter.writeSheet` writes one.
  * - `rows`: each sheet's row, then its views' and dimensions', in the
  *   order written (`DrawingRow`). `id` is the row's id in `result` and, for
  *   a view, its `SheetView.id`; `kind` is `sheet`, `view`, `projected-view`,
- *   `section-view`, `detail-view`,
+ *   `section-view`, `detail-view`, `auxiliary-view`,
  *   `dimension`, `centerline`, `center-mark` or `note`; `parentId` the
  *   sheet's row for a view or an annotation;
  *   `sheet` the index into
@@ -350,10 +358,25 @@ export type SerializedAssembly = {
  *   `{ kind: 'reference', reference }`), `line` (the cutting line as drawn:
  *   `model` points in the parent's plane and `paper` points, null when it
  *   did not build), `sight` (the unit direction it is seen in), `hatch`
- *   (`angle`, `spacing`, or null) and `ownHatch`. A detail view's row has
+ *   (`angle`, `spacing`, or null) and `ownHatch`; `kind` (`full`,
+ *   `offset`, `half` or `unfolded`), `stepped` (its points are places the
+ *   cut passes through), `half` (`end`, `start` or null), `named` (the
+ *   part's `section()` it cuts at, or null) and `path` (every point of the
+ *   line as drawn, corners included, `model` and `paper`; `line` holds its
+ *   two ends). A detail view's row has
  *   `detail`: `parent`, `label`, `ownLabel`, `center` (a point or a
  *   reference), `radius`, and `circle` (`model`, `paper` — on the parent —
- *   and `boundary` — round the detail —, each a `center` and a `radius`).
+ *   and `boundary` — round the detail —, each a `center` and a `radius`);
+ *   `shape` (`circle` or `rectangle`), and for a rectangle `corners` (two
+ *   points or references) and `rectangle` (`model`, `paper`, `boundary`,
+ *   each a `from` and a `to`) with `center`, `radius` and `circle` null.
+ *   An auxiliary view's row has `auxiliary`: `parent`, `edge` (one
+ *   reference or two points), `flip`, `line` (the edge, `model` and
+ *   `paper`) and `sight`. Any view's row has `crop` when it is cropped
+ *   (`kind` `circle` with `center`, `radius`, or `rectangle` with `from`,
+ *   `to`; `boundary`; `paper`) and `breaks` when it is broken (each
+ *   `direction`, `from`, `to`, `gap`, `ownGap`, and `paper`: where its two
+ *   break lines are along that direction).
  *   A dimension's row has `dimension` instead: its `kind` (`linear`,
  *   `diameter`, `radius`, `angle`), the row id of the `view` it measures,
  *   its `orientation` (null for a radius, an angle and a diameter on its

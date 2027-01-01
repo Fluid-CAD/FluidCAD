@@ -41,11 +41,11 @@ export { SvgWriter, SVG_DEFAULT_MARGIN_MM, SVG_DEFAULT_STROKE_WIDTH_MM } from ".
 export type { SvgSheetOptions, SvgWriterOptions } from "./svg-writer.js";
 import type { DxfSheetOptions } from "./dxf-writer.js";
 import type { SvgSheetOptions } from "./svg-writer.js";
-export { BORDER_SOURCE, CENTERLINE_LAYER, DIMENSION_LAYER, HATCH_LAYER, NOTE_LAYER, SECTION_LAYER, Sheets, TITLE_BLOCK_SOURCE } from "./sheet.js";
-export type { HatchPattern, Sheet, SheetCurve, SheetDrawing, SheetEntity, SheetFill, SheetFont, SheetFormat, SheetHatch, SheetSize, SheetText, SheetView, Vec3, ViewFrame, ViewScale } from "./sheet.js";
+export { BORDER_SOURCE, BREAK_LAYER, CENTERLINE_LAYER, DIMENSION_LAYER, HATCH_LAYER, NOTE_LAYER, SECTION_LAYER, Sheets, TITLE_BLOCK_SOURCE } from "./sheet.js";
+export type { HatchPattern, Sheet, SheetCurve, SheetDrawing, SheetEntity, SheetFill, SheetFont, SheetFormat, SheetHatch, SheetSize, SheetText, SheetView, Vec3, ViewBreak, ViewFrame, ViewScale } from "./sheet.js";
 export { Hatches } from "./hatch.js";
 export { DrawingClip } from "./clip.js";
-export type { ClipCircle } from "./clip.js";
+export type { ClipCircle, ClipRect, ClipShape } from "./clip.js";
 export { SHEET_FONT, SheetStyles } from "./sheet-style.js";
 export type { SectionStyle } from "./sheet-style.js";
 export type { DimensionStyle, DrawingStandard, ProjectionAngle, SheetLine, SheetLineType, SheetMargins, SheetStyle, SheetStyleOverrides, TangentEdgeMode, WidthClass } from "./sheet-style.js";

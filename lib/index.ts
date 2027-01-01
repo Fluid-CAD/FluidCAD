@@ -244,6 +244,8 @@ export type { DimensionKind, DimensionOrientation, DimensionProperties } from '.
 export type { CenterlineProperties } from './features/drawing/centerline.js';
 export type { SectionViewProperties } from './features/drawing/section-view.js';
 export type { DetailViewProperties } from './features/drawing/detail-view.js';
+export type { AuxiliaryViewProperties } from './features/drawing/auxiliary-view.js';
+export type { ViewBreakProperties, ViewCropProperties } from './features/drawing/view.js';
 export type { NoteProperties } from './features/drawing/note.js';
 export { AnnotationGhosts } from './features/drawing/annotation-ghosts.js';
 export { DrawingPicks } from './features/drawing/drawing-picks.js';

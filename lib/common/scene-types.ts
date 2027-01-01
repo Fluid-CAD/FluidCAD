@@ -27,7 +27,7 @@ export class SceneTypes {
     // Parts and assemblies
     'assembly', 'generated-part', 'part', 'part-definition',
     // Drawings: the definition, its sheets, the views on them and what is written about them
-    'center-mark', 'centerline', 'detail-view', 'dimension', 'drawing', 'note', 'projected-view', 'section-view', 'sheet', 'view',
+    'auxiliary-view', 'center-mark', 'centerline', 'detail-view', 'dimension', 'drawing', 'note', 'projected-view', 'section-view', 'sheet', 'view',
     // Sketches, their geometry and tools
     'arc', 'bezier', 'circle', 'eArc', 'ellipse', 'fillet2d', 'image', 'intersect', 'line', 'offset', 'point',
     'projection', 'rect', 'region', 'sketch', 'spline', 'text',

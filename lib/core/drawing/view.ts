@@ -3,6 +3,7 @@ import type { PartDefinition } from "../../features/part-definition.js";
 import { DrawingViewObject } from "../../features/drawing/view.js";
 import { SectionViewObject } from "../../features/drawing/section-view.js";
 import { DetailViewObject } from "../../features/drawing/detail-view.js";
+import { AuxiliaryViewObject } from "../../features/drawing/auxiliary-view.js";
 import type { ViewOrientation, ViewSide } from "../../features/drawing/view-frames.js";
 import type { DrawingScene } from "../../rendering/drawing-scene.js";
 import { drawingSceneFor } from "./scope.js";
@@ -36,6 +37,12 @@ function place<V extends DrawingViewObject>(scene: DrawingScene, statement: stri
  * `.hiddenLines(bool)`, `.tangentEdges('solid' | 'phantom' | 'hidden')`,
  * `.centerlines(bool)`, `.rotate(degrees)`, `.configuration(name)` and
  * `.name(label)`.
+ *
+ * Any view can show less than the whole model: `.crop({ center, radius })`
+ * or `.crop({ from, to })` keeps what lies inside a circle or a rectangle
+ * of the view's plane, and `.break({ from, to, direction, gap })` leaves a
+ * strip out and closes the two sides up, for a long part drawn short — a
+ * dimension across the break still states the model's length.
  *
  * The view draws the center mark of every whole cylinder it sees along its
  * axis — a hole, a boss — and a centerline along every one it sees from
@@ -118,6 +125,24 @@ export function projectedView(parent: DrawingViewObject, side: ViewSide): Drawin
  * It takes its parent's scale, tangent edges and centerlines unless it sets
  * its own, and draws no hidden lines unless `.hiddenLines(true)` asks.
  *
+ * Other kinds of section come from the same statement:
+ *
+ *     sectionView(top).through([-10, 18], [40, 18], [40, -18], [110, -18]);       // offset: a stepped line, its corners given
+ *     sectionView(top).through(top.feature('Bore').internalFaces(), top.feature('Holes').internalFaces(0)).stepped().horizontal();
+ *     sectionView(top).through([0, 0]).horizontal().half();                       // half: cut from the point on, the rest whole
+ *     sectionView(front).through([0, 40], [0, 0], [28, -28]).unfolded();          // aligned: each stretch seen square, laid side by side
+ *     sectionView(front).section('A-A');                                          // where a section() of the part cuts
+ *
+ * An offset section's stretches cut and step in turn; the steps are not
+ * drawn in it. `.stepped()` works the corners out from points the cut is to
+ * pass through — references, usually — along a line that runs up
+ * (`.vertical()`) or across (`.horizontal()`) the paper. `.half()` cuts
+ * from the line's middle to its end (`.half('start')`: the other half) and
+ * draws a centerline where the cut ends. `.unfolded()` is the aligned
+ * section of drafting practice — named so because `.aligned()` says
+ * whether a view is lined up with its parent. `.section(name)` needs the
+ * plane to be square to the parent view.
+ *
  * @param parent - The view the cutting line is drawn on, on the same sheet.
  */
 export function sectionView(parent: DrawingViewObject): SectionViewObject {
@@ -138,7 +163,8 @@ export function sectionView(parent: DrawingViewObject): SectionViewObject {
  *
  * The circle's centre is `[x, y]` in the parent's plane, in the model's
  * unit, from where the model's origin is seen, or a reference of the parent
- * view; its radius is a model length. `.at(x, y)` says where the circle's
+ * view; its radius is a model length. `.rectangle(from, to)` takes two
+ * opposite corners instead and cuts the detail to a rectangle. `.at(x, y)` says where the circle's
  * centre lands on the sheet (a detail never placed sits to the right of
  * its parent). The scale is twice the parent's unless `.scale(paper, model)`
  * states one; hidden lines, tangent edges and centerlines are the parent's
@@ -157,4 +183,43 @@ export function detailView(parent: DrawingViewObject): DetailViewObject {
     throw new Error("detailView(): the argument is the view to take the detail from — const front = view(bracket, 'front'); detailView(front).circle([30, 12], 8).");
   }
   return place(scene, "detailView()", sheet => new DetailViewObject(sheet, parent, scene, scene));
+}
+
+/**
+ * Places an auxiliary view: the model seen square to a straight edge of
+ * the parent view, so a face the parent sees edge-on and at a slant is
+ * seen here from the front, at its true size.
+ *
+ *     const front = view(block, 'front').at(120, 170);
+ *     const ramp = auxiliaryView(front, front.feature('Body').sideFaces(3));   // a flat face the parent sees edge-on
+ *     auxiliaryView(front, [58, 12], [40, 30]);                                // or two points of the parent's plane
+ *     dimension(ramp.feature('Body').startFaces(), ramp.feature('Body').endFaces());
+ *
+ * The edge is one reference of the parent view to something straight in it
+ * — a straight edge, a flat face seen edge-on — or two points, each
+ * `[x, y]` in the parent's plane (the model's unit, from where the model's
+ * origin is seen) or a reference. The view is the parent's folded about
+ * that edge, as a projected view is folded about a side of the paper: it
+ * looks at the model from outside (for two points: to the left of the line
+ * from the first to the second), `.flip()` looks the other way, and it
+ * sits lined up with its parent square to the edge, on the side the
+ * sheet's projection puts a view seen that way, 20 mm from the parent's
+ * edge unless `.at(x, y)` moves it along that line; `.aligned(false)`
+ * frees it. It takes its parent's scale, hidden lines, tangent edges and
+ * centerlines unless it sets its own. The whole model is drawn: `.crop()`
+ * keeps the part the view is for.
+ *
+ * @param parent - The view the edge is an edge of, on the same sheet.
+ * @param edge - One reference to something straight in the parent, or two points.
+ */
+export function auxiliaryView(parent: DrawingViewObject, ...edge: unknown[]): AuxiliaryViewObject {
+  const scene = drawingSceneFor("auxiliaryView()");
+  if (!(parent instanceof DrawingViewObject)) {
+    throw new Error("auxiliaryView(): the first argument is the parent view — const front = view(block, 'front'); auxiliaryView(front, front.feature('Body').sideFaces(3)).");
+  }
+  const read = AuxiliaryViewObject.read(edge);
+  if (read === null || read.length === 0) {
+    throw new Error("auxiliaryView(): after the parent view comes the edge to fold about — a reference to something straight in the parent, or two points, each [x, y] or a reference.");
+  }
+  return place(scene, "auxiliaryView()", sheet => new AuxiliaryViewObject(sheet, parent, read, scene));
 }

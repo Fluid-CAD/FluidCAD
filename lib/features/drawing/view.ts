@@ -3,8 +3,8 @@ import { BuildError } from "../../common/build-error.js";
 import type { Solid } from "../../common/solid.js";
 import type { Part } from "../part.js";
 import { DEFAULT_CONFIGURATION } from "../../param-registry.js";
-import { DrawingExport, SheetFrames, SheetStyles, Sheets } from "../../io/drawing/index.js";
-import type { Drawing2D, DrawingBounds, HatchPattern, SheetEntity, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
+import { BREAK_LAYER, Curves, DRAWING_TOLERANCE_MM, DrawingClip, DrawingExport, HATCH_LAYER, SheetFrames, SheetStyles, Sheets } from "../../io/drawing/index.js";
+import type { ClipShape, Drawing2D, DrawingBounds, HatchPattern, SheetEntity, Vec2, Vec3, ViewBreak, ViewFrame, ViewScale } from "../../io/drawing/index.js";
 import type { LengthUnit } from "../../units/units.js";
 import { ViewCenterlines } from "./view-centerlines.js";
 import type { ViewCenterlineSet } from "./view-centerlines.js";
@@ -45,7 +45,50 @@ export type PlacedView = {
    * (`DrawingSource.body`). Read, never changed.
    */
   solids: readonly Solid[];
+  /** The strips a broken view leaves out: `Sheets.toPaper` closes the two sides of each up. Absent for a view with no break. */
+  breaks?: ViewBreak[];
+  /** What a cropped view is cut to, in its drawing's coordinates. Absent for a view that is not cropped. */
+  crop?: ClipShape;
+  /**
+   * A view made of several, side by side — a section unfolded along a
+   * cutting line with a bend: each stretch of the model with the frame it
+   * is seen in. `frame` is then the first of them. See {@link ViewPiece}.
+   */
+  pieces?: ViewPiece[];
 };
+
+/**
+ * One stretch of a view that is several side by side: the frame its part of
+ * the model is drawn in, and which part that is — the points whose distance
+ * from `origin` along `along` lies between `from` and `to` (null: no end on
+ * that side).
+ */
+export type ViewPiece = { frame: ViewFrame; origin: Vec3; along: Vec3; from: number | null; to: number | null };
+
+/** What a view is cropped to, as its row tells it: in the view's plane (model lengths) and, for a view that built, on the paper (millimetres). */
+export type ViewCropProperties =
+  | { kind: 'circle'; center: [number, number]; radius: number; boundary: boolean; paper: { center: [number, number]; radius: number } | null }
+  | { kind: 'rectangle'; from: [number, number]; to: [number, number]; boundary: boolean; paper: { from: [number, number]; to: [number, number] } | null };
+
+/**
+ * One break of a view, as its row tells it: the direction the view is
+ * shortened along, the strip left out (coordinates of the view's plane
+ * along that direction, model lengths), the blank left between the two
+ * sides (`ownGap`: whether the statement states it), and — for a view that
+ * built — where the two break lines are on the paper along that direction.
+ */
+export type ViewBreakProperties = {
+  direction: 'horizontal' | 'vertical';
+  from: number;
+  to: number;
+  gap: number;
+  ownGap: boolean;
+  paper: { from: number; to: number } | null;
+};
+
+/** How far a break line runs past the view on either side, and the size of the jog of a zigzag one, in paper millimetres. */
+const BREAK_OVERSHOOT_MM = 2;
+const BREAK_ZIGZAG_MM = 2;
 
 /**
  * A view's values as a properties panel reads them: each as the view is
@@ -102,7 +145,8 @@ export type ViewSource =
   | { kind: 'model'; model: unknown; orientation: ViewOrientation }
   | { kind: 'projected'; parent: DrawingViewObject; side: ViewSide }
   | { kind: 'section'; parent: DrawingViewObject }
-  | { kind: 'detail'; parent: DrawingViewObject };
+  | { kind: 'detail'; parent: DrawingViewObject }
+  | { kind: 'auxiliary'; parent: DrawingViewObject };
 
 /** The statement each kind of view is written with, and what a message calls the view. */
 const STATEMENTS: Record<ViewSource['kind'], { statement: string; display: string; called: string }> = {
@@ -110,6 +154,7 @@ const STATEMENTS: Record<ViewSource['kind'], { statement: string; display: strin
   projected: { statement: 'projectedView()', display: 'Projected view', called: 'projected view' },
   section: { statement: 'sectionView()', display: 'Section view', called: 'section view' },
   detail: { statement: 'detailView()', display: 'Detail view', called: 'detail view' },
+  auxiliary: { statement: 'auxiliaryView()', display: 'Auxiliary view', called: 'auxiliary view' },
 };
 
 /** The blank a projected view leaves between itself and its parent when its statement does not place it, in paper millimetres. */
@@ -146,6 +191,12 @@ export class DrawingViewObject extends SceneObject {
   private centerlineEntities: SheetEntity[] = [];
   /** What else the last build drew for the view on its sheet: see {@link getFurniture}. */
   private furniture: SheetEntity[] = [];
+  /** What `.crop()` said, in the view's plane, and whether its boundary is drawn. */
+  private ownCrop: { shape: ClipShape; boundary: boolean } | null = null;
+  /** What each `.break()` said; `gap` null for the sheet's own. */
+  private ownBreaks: { axis: 'x' | 'y'; from: number; to: number; gap: number | null }[] = [];
+  /** Each projection cropped and broken, by what it was cut to: a render that changed neither cuts nothing again. */
+  private static readonly trims = new WeakMap<Drawing2D, Map<string, Drawing2D>>();
 
   constructor(protected readonly sheet: SheetObject, protected readonly source: ViewSource) {
     super();
@@ -160,7 +211,7 @@ export class DrawingViewObject extends SceneObject {
     } else if (source.parent.sheet !== sheet) {
       this.reject(source.kind === 'projected'
         ? "projectedView(): the parent view is on another sheet — a projected view sits beside its parent."
-        : `${this.statement()}: the parent view is on another sheet — a ${STATEMENTS[source.kind].called} is drawn on its parent's sheet.`);
+        : `${this.statement()}: the parent view is on another sheet — ${DrawingViewObject.a(STATEMENTS[source.kind].called)} is drawn on its parent's sheet.`);
     }
   }
 
@@ -248,7 +299,7 @@ export class DrawingViewObject extends SceneObject {
       return this.reject("projectedView(): a projected view cannot be turned — turn its parent, or use view() with a direction.");
     }
     if (this.source.kind !== 'model') {
-      return this.reject(`${this.statement()}: a ${STATEMENTS[this.source.kind].called} cannot be turned — turn the view it is made from.`);
+      return this.reject(`${this.statement()}: ${DrawingViewObject.a(STATEMENTS[this.source.kind].called)} cannot be turned — turn the view it is made from.`);
     }
     this.turn = degrees;
     return this;
@@ -264,7 +315,7 @@ export class DrawingViewObject extends SceneObject {
       return this.reject(`${this.statement()}: .configuration() takes the name of a row of the part's configurations().`);
     }
     if (this.source.kind !== 'model') {
-      return this.reject(`${this.statement()}: a ${STATEMENTS[this.source.kind].called} draws what its parent draws — set the configuration on the parent.`);
+      return this.reject(`${this.statement()}: ${DrawingViewObject.a(STATEMENTS[this.source.kind].called)} draws what its parent draws — set the configuration on the parent.`);
     }
     this.configurationName = name;
     return this;
@@ -293,6 +344,78 @@ export class DrawingViewObject extends SceneObject {
       return this.reject("detailView(): a detail view is lined up with nothing — .at(x, y) places it anywhere.");
     }
     this.alignment = on;
+    return this;
+  }
+
+  /**
+   * Shows only what lies inside a circle or a rectangle of the view — a
+   * partial view. The shape is in the view's plane, in the model's unit,
+   * from where the model's origin is seen: `{ center: [x, y], radius }` or
+   * `{ from: [x, y], to: [x, y] }`, two opposite corners. The curves are
+   * cut where they cross it, and a section's hatch with them.
+   *
+   *     projectedView(front, 'right').crop({ from: [-10, 0], to: [10, 30] });
+   *     auxiliaryView(front, [58, 12], [40, 30]).crop({ center: [0, 20], radius: 25 }, { boundary: true });
+   *
+   * No boundary is drawn unless `{ boundary: true }` asks for one: a narrow
+   * unbroken line round what is kept.
+   */
+  crop(shape: { center: [number, number]; radius: number } | { from: [number, number]; to: [number, number] }, options: { boundary?: boolean } = {}): this {
+    const pair = (value: unknown): value is [number, number] => Array.isArray(value) && value.length === 2 && value.every((n) => typeof n === 'number' && Number.isFinite(n));
+    const given = (shape ?? {}) as { center?: unknown; radius?: unknown; from?: unknown; to?: unknown };
+    const boundary = options?.boundary ?? false;
+    const wrong = () => this.reject(`${this.statement()}: .crop() takes a circle — { center: [x, y], radius } — or a rectangle — { from: [x, y], to: [x, y] } — in the view's plane, and optionally { boundary: true }.`);
+    if (typeof boundary !== 'boolean') {
+      return wrong();
+    }
+    if (pair(given.center) && typeof given.radius === 'number' && Number.isFinite(given.radius) && given.radius > 0) {
+      this.ownCrop = { shape: { center: { x: given.center[0], y: given.center[1] }, radius: given.radius }, boundary };
+      return this;
+    }
+    if (pair(given.from) && pair(given.to) && given.from[0] !== given.to[0] && given.from[1] !== given.to[1]) {
+      this.ownCrop = {
+        shape: {
+          min: { x: Math.min(given.from[0], given.to[0]), y: Math.min(given.from[1], given.to[1]) },
+          max: { x: Math.max(given.from[0], given.to[0]), y: Math.max(given.from[1], given.to[1]) },
+        },
+        boundary,
+      };
+      return this;
+    }
+    return wrong();
+  }
+
+  /**
+   * Leaves a strip of the view out and closes the two sides up — a long
+   * part drawn short. `direction` is the way the view gets shorter:
+   * `'horizontal'` (the default) leaves out what lies between the
+   * coordinates `from` and `to` across the paper, `'vertical'` between two
+   * heights; both are in the view's plane, in the model's unit, from where
+   * the model's origin is seen. `gap` is the blank left between the two
+   * sides, millimetres of paper; the sheet's own without it.
+   *
+   *     view(shaft, 'front').break({ from: 40, to: 160 });
+   *     view(column, 'front').break({ from: 30, to: 200, direction: 'vertical', gap: 4 });
+   *
+   * A break line is drawn on either side of the blank. A dimension across
+   * the break still states the model's length; what lies in the strip is
+   * not in the view. Several breaks are several statements; two along one
+   * direction may not overlap.
+   */
+  break(spec: { from: number; to: number; direction?: 'horizontal' | 'vertical'; gap?: number }): this {
+    const { from, to, direction = 'horizontal', gap } = spec ?? ({} as { from: number; to: number; direction?: 'horizontal' | 'vertical'; gap?: number });
+    const sound = typeof from === 'number' && typeof to === 'number' && Number.isFinite(from) && Number.isFinite(to) && from !== to
+      && (direction === 'horizontal' || direction === 'vertical')
+      && (gap === undefined || (typeof gap === 'number' && Number.isFinite(gap) && gap >= 0));
+    if (!sound) {
+      return this.reject(`${this.statement()}: .break() takes { from, to, direction, gap } — two different coordinates of the view's plane, 'horizontal' or 'vertical', and millimetres of paper — e.g. .break({ from: 40, to: 160 }).`);
+    }
+    const axis = direction === 'horizontal' ? 'x' : 'y';
+    const [low, high] = [Math.min(from, to), Math.max(from, to)];
+    if (this.ownBreaks.some((other) => other.axis === axis && low < other.to && other.from < high)) {
+      return this.reject(`${this.statement()}: two breaks along one direction overlap — the strip from ${low} to ${high} reaches into another.`);
+    }
+    this.ownBreaks.push({ axis, from: low, to: high, gap: gap ?? null });
     return this;
   }
 
@@ -355,6 +478,11 @@ export class DrawingViewObject extends SceneObject {
     return filters as FilterBuilderBase<Shape>[];
   }
 
+  /** `what` with its article: "a section view", "an auxiliary view". */
+  private static a(what: string): string {
+    return `${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what}`;
+  }
+
   /** The statement's name in a message. */
   protected statement(): string {
     return STATEMENTS[this.source.kind].statement;
@@ -393,7 +521,7 @@ export class DrawingViewObject extends SceneObject {
 
   /** Whether the view is lined up with its parent: a projected view or a section view that `.aligned(false)` did not free. Never for a `view()` or a detail view. */
   isAligned(): boolean {
-    return (this.source.kind === 'projected' || this.source.kind === 'section') && this.alignment !== false;
+    return (this.source.kind === 'projected' || this.source.kind === 'section' || this.source.kind === 'auxiliary') && this.alignment !== false;
   }
 
   /** What a view written with `view()` was handed as its model, and the configuration it asked for; null for a projected view. */
@@ -450,7 +578,190 @@ export class DrawingViewObject extends SceneObject {
     if (placed.hiddenLines === hiddenLines) {
       return { drawing: placed.drawing, projected: false };
     }
-    return this.projection(placed.frame, placed.solids, placed.drawing.unit, hiddenLines);
+    const other = this.projection(placed.frame, placed.solids, placed.drawing.unit, hiddenLines);
+    return { drawing: this.trimmed(other.drawing), projected: other.projected };
+  }
+
+  /** The view's breaks as the sheet draws them: each strip, and the blank it leaves. */
+  protected resolvedBreaks(): ViewBreak[] {
+    const style = SheetStyles.section(this.sheet.getStyle());
+    return this.ownBreaks.map((gone) => ({ axis: gone.axis, from: gone.from, to: gone.to, gap: gone.gap ?? style.breakGap }));
+  }
+
+  /**
+   * `drawing` as the view shows it: cut to its crop, and without the strips
+   * of its breaks. The very drawing for a view with neither; else a cut of
+   * it that is kept for as long as the drawing is, so a render that moved
+   * the view cuts nothing again.
+   */
+  private trimmed(drawing: Drawing2D): Drawing2D {
+    if (!this.ownCrop && this.ownBreaks.length === 0) {
+      return drawing;
+    }
+    const key = JSON.stringify([this.ownCrop?.shape ?? null, this.ownBreaks.map((gone) => [gone.axis, gone.from, gone.to])]);
+    let known = DrawingViewObject.trims.get(drawing);
+    if (!known) {
+      known = new Map();
+      DrawingViewObject.trims.set(drawing, known);
+    }
+    let trimmed = known.get(key);
+    if (!trimmed) {
+      const tolerance = Curves.tolerance(drawing.unit, DRAWING_TOLERANCE_MM);
+      trimmed = drawing;
+      if (this.ownCrop) {
+        trimmed = DrawingClip.shape(trimmed, this.ownCrop.shape, tolerance);
+        if (trimmed.entities.length === 0) {
+          throw new BuildError(`${this.statement()}: the crop holds nothing of the view.`, "Move it with .crop(...) to where the part is drawn.");
+        }
+      }
+      for (const gone of this.ownBreaks) {
+        trimmed = DrawingClip.strip(trimmed, gone.axis, gone.from, gone.to, tolerance);
+      }
+      known.set(key, trimmed);
+    }
+    return trimmed;
+  }
+
+  /** The box a drawing fills on the paper when this view places its origin at `at`: its breaks count. */
+  protected boundsAt(drawing: Drawing2D, scale: ViewScale, at: Vec2): DrawingBounds | null {
+    const breaks = this.resolvedBreaks();
+    return Sheets.bounds({ drawing, scale, at, ...(breaks.length > 0 ? { breaks } : {}) });
+  }
+
+  /**
+   * The hatch of the view's cut faces, as sheet entities: each region of
+   * its drawing with `pattern`, kept inside the view's crop and inside
+   * `within` (a shape of the paper) when there is one. A broken view has
+   * one hatch for each side of a break a region reaches, moved as that side
+   * is and kept to it.
+   */
+  protected hatches(placed: PlacedView, pattern: HatchPattern, within?: ClipShape): SheetEntity[] {
+    const entities: SheetEntity[] = [];
+    const factor = Sheets.factor(placed);
+    // The stretches the breaks leave along each axis: one, unbounded, without a break.
+    const stretches = (axis: 'x' | 'y'): [number, number][] => {
+      const gone = (placed.breaks ?? []).filter((candidate) => candidate.axis === axis).sort((a, b) => a.from - b.from);
+      // From the end of one strip to the start of the next; no end before the first and after the last.
+      const starts = [-Infinity, ...gone.map((candidate) => candidate.to)];
+      const ends = [...gone.map((candidate) => candidate.from), Infinity];
+      return starts.map((start, index): [number, number] => [start, ends[index]]);
+    };
+    const inside = (low: number, high: number) => (Number.isFinite(low) ? (Number.isFinite(high) ? (low + high) / 2 : low + 1) : Number.isFinite(high) ? high - 1 : 0);
+    for (const region of placed.drawing.regions ?? []) {
+      const boxes = region.outer.map((curve) => Curves.bounds(curve));
+      const reach = { min: { x: Math.min(...boxes.map((box) => box.min.x)), y: Math.min(...boxes.map((box) => box.min.y)) }, max: { x: Math.max(...boxes.map((box) => box.max.x)), y: Math.max(...boxes.map((box) => box.max.y)) } };
+      for (const [x0, x1] of stretches('x')) {
+        for (const [y0, y1] of stretches('y')) {
+          if (reach.max.x <= x0 || reach.min.x >= x1 || reach.max.y <= y0 || reach.min.y >= y1) {
+            continue;
+          }
+          const moved = Sheets.moved(placed, { x: inside(x0, x1), y: inside(y0, y1) });
+          const side = { drawing: placed.drawing, scale: placed.scale, at: { x: placed.at.x + moved.x, y: placed.at.y + moved.y } };
+          const paper = (point: Vec2): Vec2 => ({ x: side.at.x + factor * point.x, y: side.at.y + factor * point.y });
+          const clips: ClipShape[] = [];
+          if (placed.breaks?.length) {
+            // This side of the breaks, no further than the region reaches: a side with no end is told in numbers a page can carry.
+            clips.push({
+              min: paper({ x: Math.max(x0, reach.min.x), y: Math.max(y0, reach.min.y) }),
+              max: paper({ x: Math.min(x1, reach.max.x), y: Math.min(y1, reach.max.y) }),
+            });
+          }
+          if (placed.crop) {
+            clips.push(DrawingClip.isCircle(placed.crop)
+              ? { center: paper(placed.crop.center), radius: placed.crop.radius * factor }
+              : { min: paper(placed.crop.min), max: paper(placed.crop.max) });
+          }
+          if (within) {
+            clips.push(within);
+          }
+          entities.push({
+            kind: 'hatch',
+            layer: HATCH_LAYER,
+            outer: region.outer.map((curve) => Sheets.curve(side, curve)),
+            holes: region.holes.map((hole) => hole.map((curve) => Sheets.curve(side, curve))),
+            pattern: { ...pattern },
+            origin: { ...side.at },
+            ...(clips.length === 1 ? { clip: clips[0] } : clips.length > 1 ? { clip: clips } : {}),
+            source: this.id,
+          });
+        }
+      }
+    }
+    return entities;
+  }
+
+  /** What a crop and the breaks draw on the sheet: the crop's boundary when asked for, and a break line on either side of each blank. */
+  private trimFurniture(placed: PlacedView): SheetEntity[] {
+    const entities: SheetEntity[] = [];
+    const source = this.id;
+    if (this.ownCrop?.boundary && placed.crop) {
+      const shape = placed.crop;
+      if (DrawingClip.isCircle(shape)) {
+        entities.push({ kind: 'curve', layer: BREAK_LAYER, width: 'narrow', curve: Sheets.curve(placed, { kind: 'circle', center: shape.center, radius: shape.radius }), source });
+      } else {
+        const corners = [shape.min, { x: shape.max.x, y: shape.min.y }, shape.max, { x: shape.min.x, y: shape.max.y }].map((corner) => Sheets.toPaper(placed, corner));
+        entities.push({ kind: 'curve', layer: BREAK_LAYER, width: 'narrow', curve: { kind: 'polyline', points: corners, closed: true }, source });
+      }
+    }
+    const box = placed.bounds;
+    if (box) {
+      const zigzag = SheetStyles.section(this.sheet.getStyle()).breakLine === 'zigzag';
+      for (const gone of placed.breaks ?? []) {
+        const across = gone.axis === 'x' ? 'y' : 'x';
+        const [low, high] = [box.min[across] - BREAK_OVERSHOOT_MM, box.max[across] + BREAK_OVERSHOOT_MM];
+        const middle = (low + high) / 2;
+        for (const edge of [gone.from, gone.to]) {
+          const where = placed.at[gone.axis] + Sheets.along(placed, gone.axis, edge);
+          const point = (along: number, off = 0): Vec2 => (gone.axis === 'x' ? { x: where + off, y: along } : { x: along, y: where + off });
+          const z = BREAK_ZIGZAG_MM;
+          const points = zigzag && high - low > 4 * z
+            ? [point(low), point(middle - z), point(middle - z / 2, z / 2), point(middle + z / 2, -z / 2), point(middle + z), point(high)]
+            : [point(low), point(high)];
+          entities.push({
+            kind: 'curve',
+            layer: BREAK_LAYER,
+            width: 'narrow',
+            curve: points.length === 2 ? { kind: 'line', a: points[0], b: points[1] } : { kind: 'polyline', points, closed: false },
+            source,
+          });
+        }
+      }
+    }
+    return entities;
+  }
+
+  /** The view's crop as its row tells it, or null for a view that is not cropped. */
+  getCropProperties(): ViewCropProperties | null {
+    if (!this.ownCrop) {
+      return null;
+    }
+    const { shape, boundary } = this.ownCrop;
+    const placed = this.placed;
+    const pair = (point: Vec2): [number, number] => [point.x, point.y];
+    if (DrawingClip.isCircle(shape)) {
+      return {
+        kind: 'circle', center: pair(shape.center), radius: shape.radius, boundary,
+        paper: placed ? { center: pair(Sheets.toPaper(placed, shape.center)), radius: shape.radius * Sheets.factor(placed) } : null,
+      };
+    }
+    return {
+      kind: 'rectangle', from: pair(shape.min), to: pair(shape.max), boundary,
+      paper: placed ? { from: pair(Sheets.toPaper(placed, shape.min)), to: pair(Sheets.toPaper(placed, shape.max)) } : null,
+    };
+  }
+
+  /** The view's breaks as its row tells them, in the order written; empty for a view with none. */
+  getBreakProperties(): ViewBreakProperties[] {
+    const placed = this.placed;
+    const resolved = this.resolvedBreaks();
+    return this.ownBreaks.map((gone, index) => ({
+      direction: gone.axis === 'x' ? 'horizontal' : 'vertical',
+      from: gone.from,
+      to: gone.to,
+      gap: resolved[index].gap,
+      ownGap: gone.gap !== null,
+      paper: placed ? { from: placed.at[gone.axis] + Sheets.along(placed, gone.axis, gone.from), to: placed.at[gone.axis] + Sheets.along(placed, gone.axis, gone.to) } : null,
+    }));
   }
 
   /** The view as its last build placed it, or null when it has not built or failed to. */
@@ -581,7 +892,42 @@ export class DrawingViewObject extends SceneObject {
 
   /** The centerlines and center marks the view draws by itself, as it is placed. */
   protected centerlinesOf(placed: PlacedView): ViewCenterlineSet {
-    return ViewCenterlines.of(placed, SheetStyles.dimension(this.sheet.getStyle()), this.id);
+    const { crop } = placed;
+    const breaks = placed.breaks ?? [];
+    // A mark whose middle the crop or a break took away goes with it.
+    const keep = !crop && breaks.length === 0 ? undefined : (center: Vec2) =>
+      !(crop !== undefined && DrawingClip.outside(crop, center) > 0) && !breaks.some((strip) => center[strip.axis] > strip.from && center[strip.axis] < strip.to);
+    const all = ViewCenterlines.of(placed, SheetStyles.dimension(this.sheet.getStyle()), this.id, keep);
+    if (!crop) {
+      return all;
+    }
+    const shape: ClipShape = DrawingClip.isCircle(crop)
+      ? { center: Sheets.toPaper(placed, crop.center), radius: crop.radius * Sheets.factor(placed) }
+      : { min: Sheets.toPaper(placed, crop.min), max: Sheets.toPaper(placed, crop.max) };
+    return DrawingViewObject.centerlinesWithin(all, shape);
+  }
+
+  /** Centerlines and center marks kept inside `shape` of the paper: each line cut where it crosses it, a mark whose middle is outside left out with its strokes. */
+  protected static centerlinesWithin(all: ViewCenterlineSet, shape: ClipShape): ViewCenterlineSet {
+    const marks = all.marks.filter((mark) => DrawingClip.outside(shape, mark.at) <= 0);
+    const entities: SheetEntity[] = [];
+    for (const entity of all.entities) {
+      if (entity.kind !== 'curve') {
+        entities.push(entity);
+        continue;
+      }
+      for (const curve of DrawingClip.curve(entity.curve, shape, DRAWING_TOLERANCE_MM)) {
+        entities.push({ ...entity, curve });
+      }
+    }
+    const lines = all.lines.flatMap(([a, b]): [Vec2, Vec2][] =>
+      DrawingClip.curve({ kind: 'line', a, b }, shape, DRAWING_TOLERANCE_MM).flatMap((curve) => (curve.kind === 'line' ? [[curve.a, curve.b] as [Vec2, Vec2]] : [])));
+    return { entities, marks, lines };
+  }
+
+  /** The pieces of a view that is several side by side; nothing for any other. */
+  protected resolvedPieces(): ViewPiece[] | undefined {
+    return undefined;
   }
 
   /**
@@ -621,12 +967,21 @@ export class DrawingViewObject extends SceneObject {
     const unit = part.getTargetUnit();
     const hiddenLines = this.resolvedHiddenLines();
     const tangentEdges = this.resolvedTangentEdges();
-    const { drawing, projected } = this.projection(frame, solids, unit, hiddenLines);
+    const whole = this.projection(frame, solids, unit, hiddenLines);
+    const drawing = this.trimmed(whole.drawing);
+    const { projected } = whole;
 
     const scale = this.resolvedScale();
     const at = this.resolvedPosition(drawing, scale);
-    const bounds = Sheets.bounds({ drawing, scale, at });
-    this.placed = { frame, drawing, at, scale, hiddenLines, tangentEdges, bounds, projected, solids };
+    const bounds = this.boundsAt(drawing, scale, at);
+    const breaks = this.resolvedBreaks();
+    const pieces = this.resolvedPieces();
+    this.placed = {
+      frame, drawing, at, scale, hiddenLines, tangentEdges, bounds, projected, solids,
+      ...(breaks.length > 0 ? { breaks } : {}),
+      ...(this.ownCrop ? { crop: this.ownCrop.shape } : {}),
+      ...(pieces ? { pieces } : {}),
+    };
     if (bounds) {
       this.sheet.occupy(bounds, 'view', this);
     }
@@ -636,7 +991,7 @@ export class DrawingViewObject extends SceneObject {
       drawn.marks.forEach((mark) => this.sheet.addCenterMark(mark));
       drawn.lines.forEach(([from, to]) => this.sheet.addCenterline(from, to));
     }
-    this.furniture = this.furnish(this.placed);
+    this.furniture = [...this.furnish(this.placed), ...this.trimFurniture(this.placed)];
 
     const warnings: string[] = [...drawing.warnings];
     if (surfaces > 0) {
@@ -664,7 +1019,13 @@ export class DrawingViewObject extends SceneObject {
         return { ...this.position };
       }
       const frame = SheetFrames.frame(this.sheet.getSize(), this.sheet.getStandard());
-      return Sheets.centred(drawing, scale, { x: (frame.min.x + frame.max.x) / 2, y: (frame.min.y + frame.max.y) / 2 });
+      const centre = { x: (frame.min.x + frame.max.x) / 2, y: (frame.min.y + frame.max.y) / 2 };
+      if (this.ownBreaks.length > 0) {
+        // A broken view is centred as it is drawn, closed up.
+        const box = this.boundsAt(drawing, scale, { x: 0, y: 0 });
+        return box ? { x: centre.x - (box.min.x + box.max.x) / 2, y: centre.y - (box.min.y + box.max.y) / 2 } : centre;
+      }
+      return Sheets.centred(drawing, scale, centre);
     }
 
     const parent = this.parentPlaced();
@@ -678,7 +1039,7 @@ export class DrawingViewObject extends SceneObject {
     }
     // The parent's box, or its origin when it draws nothing; this view's own box about its origin.
     const edge = parent.bounds ?? { min: parent.at, max: parent.at };
-    const own = Sheets.bounds({ drawing, scale, at: { x: 0, y: 0 } }) ?? { min: { x: 0, y: 0 }, max: { x: 0, y: 0 } };
+    const own = this.boundsAt(drawing, scale, { x: 0, y: 0 }) ?? { min: { x: 0, y: 0 }, max: { x: 0, y: 0 } };
     switch (side) {
       case 'right':
         return { x: edge.max.x + PROJECTED_VIEW_GAP_MM - own.min.x, y: parent.at.y };
@@ -689,6 +1050,35 @@ export class DrawingViewObject extends SceneObject {
       case 'below':
         return { x: parent.at.x, y: edge.min.y - PROJECTED_VIEW_GAP_MM - own.max.y };
     }
+  }
+
+  /**
+   * Where the model's origin lands for a view folded from its parent about
+   * a line and seen along `sight` (a unit vector of the paper): lined up
+   * with the parent across that line, on the side the sheet's projection
+   * puts a view seen that way — first angle where `sight` points, third
+   * angle behind it. Along that line it is where `.at()` put it (the
+   * coordinate across is ignored), else far enough for a gap of
+   * {@link PROJECTED_VIEW_GAP_MM} between the two boxes. `.aligned(false)`
+   * frees it: `.at()` then places it anywhere.
+   */
+  protected positionAcross(sight: Vec2, drawing: Drawing2D, scale: ViewScale): Vec2 {
+    const parent = this.parentPlaced();
+    const towards: Vec2 = this.sheet.getProjection() === 'first' ? sight : { x: -sight.x + 0, y: -sight.y + 0 };
+    const out = (reach: number): Vec2 => ({ x: parent.at.x + towards.x * reach, y: parent.at.y + towards.y * reach });
+    if (this.position) {
+      if (this.alignment === false) {
+        return { ...this.position };
+      }
+      return out((this.position.x - parent.at.x) * towards.x + (this.position.y - parent.at.y) * towards.y);
+    }
+    const corners = (box: { min: Vec2; max: Vec2 }): Vec2[] => [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }];
+    // How far the parent's box reaches from its origin towards this view, and this view's own from its origin back at the parent.
+    const edge = parent.bounds ?? { min: parent.at, max: parent.at };
+    const far = Math.max(...corners(edge).map((corner) => (corner.x - parent.at.x) * towards.x + (corner.y - parent.at.y) * towards.y));
+    const own = this.boundsAt(drawing, scale, { x: 0, y: 0 }) ?? { min: { x: 0, y: 0 }, max: { x: 0, y: 0 } };
+    const near = Math.min(...corners(own).map((corner) => corner.x * towards.x + corner.y * towards.y));
+    return out(far + PROJECTED_VIEW_GAP_MM - near);
   }
 
   /**
@@ -716,6 +1106,8 @@ export class DrawingViewObject extends SceneObject {
       ...(this.ownHiddenLines !== null ? { hiddenLines: this.ownHiddenLines } : {}),
       ...(this.ownTangentEdges !== null ? { tangentEdges: this.ownTangentEdges } : {}),
       ...(this.ownCenterlines !== null ? { centerlines: this.ownCenterlines } : {}),
+      ...(this.ownCrop ? { crop: this.ownCrop } : {}),
+      ...(this.ownBreaks.length > 0 ? { breaks: this.ownBreaks } : {}),
     };
   }
 

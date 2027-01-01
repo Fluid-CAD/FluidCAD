@@ -20,7 +20,23 @@ type Triple = readonly [number, number, number];
  * seen in, square to `depth`: what lies behind the line, looking that way,
  * is kept, and what lies before it is cut away.
  */
-export type SectionCutLine = { points: readonly Triple[]; depth: Triple; sight: Triple };
+export type SectionCutLine = {
+  points: readonly Triple[];
+  depth: Triple;
+  sight: Triple;
+  /**
+   * A half section: only what lies before the line **and** beyond its
+   * first point, towards its second, is cut away — a quarter of the model.
+   */
+  half?: boolean;
+  /**
+   * One stretch of an unfolded section, a line of two points: beside what
+   * lies before the line, everything beyond its first point (`from`) or
+   * beyond its second (`to`) is taken away too, so that only what is behind
+   * this stretch of the line remains.
+   */
+  keep?: { from: boolean; to: boolean };
+};
 
 /**
  * What a cut left of one view's bodies.
@@ -37,7 +53,7 @@ export type SectionCutResult = {
   solids: Solid[];
   faces: (DrawingSource | null)[][];
   edges: DrawingSource[][][];
-  cutFaces: { face: Face; body: number }[];
+  cutFaces: { face: Face; body: number; solid: number; edges: number[] }[];
   dispose(): void;
 };
 
@@ -104,6 +120,11 @@ export class SectionCut {
               const solid = Solid.fromTopoDSSolid(Explorer.toSolid(raw));
               // The joins inside one swept wall stay out of the section as they stay out of every other view.
               RenderSeams.throughHistory(solid, [stock], cut.maker);
+              if (stock.getRenderSeams().length === 0) {
+                // A body with no such join of its own still gets them from the cut: a round wall cut open is several
+                // faces joined along its old meridian, which no view of the whole body draws.
+                SectionCut.meridians(solid, stock, cut.maker);
+              }
               const faces = solid.getIndexedShapes('face') as Face[];
               const faceSources = faces.map((face): DrawingSource | null => {
                 const index = known.face.get(hasher.key(face.getShape()));
@@ -130,9 +151,12 @@ export class SectionCut {
               result.solids.push(solid);
               result.faces.push(faceSources);
               result.edges.push(edgeSources);
+              const places = new Map<number, number>();
+              solid.getIndexedShapes('edge').forEach((edge, place) => places.set(hasher.key(edge.getShape()), place));
               faces.forEach((face, place) => {
                 if (faceSources[place] === null) {
-                  result.cutFaces.push({ face, body });
+                  const edges = face.getEdges().map((edge) => places.get(hasher.key(edge.getShape()))).filter((index): index is number => index !== undefined);
+                  result.cutFaces.push({ face, body, solid: result.solids.length - 1, edges });
                 }
               });
             }
@@ -151,6 +175,24 @@ export class SectionCut {
       throw error;
     } finally {
       tool.delete();
+    }
+  }
+
+  /** Marks the joins between the pieces the cut left of one face of `stock` as seams of `solid`: lines no view draws. */
+  private static meridians(solid: Solid, stock: Solid, maker: { Modified(shape: TopoDS_Shape): Parameters<typeof ShapeOps.shapeListToArray>[0] }): void {
+    const groups: TopoDS_Shape[][] = [];
+    const owned: TopoDS_Shape[] = [];
+    try {
+      for (const face of stock.getIndexedShapes('face')) {
+        const images = ShapeOps.shapeListToArray(maker.Modified(face.getShape()));
+        owned.push(...images);
+        if (images.length > 1) {
+          groups.push(images);
+        }
+      }
+      RenderSeams.fromFaceGroups(solid, groups);
+    } finally {
+      Explorer.deleteAll(owned);
     }
   }
 
@@ -186,13 +228,34 @@ export class SectionCut {
       const [before, after] = [unit(minus(points[index], points[index - 1])), unit(minus(points[index + 1], points[index]))];
       return length(minus(before, after)) > 1e-9;
     };
-    const outline: Triple[] = [
-      along(first, unit(minus(first, points[1])), far(first)),
-      ...points.filter((_point, index) => index > 0 && index < points.length - 1 && corner(index)),
-      along(last, unit(minus(last, points[points.length - 2])), far(last)),
-    ];
-    const back = Math.max(...outline.map(far));
-    outline.push(along(outline[outline.length - 1], sight, -back), along(outline[0], sight, -back));
+    let outline: Triple[];
+    if (line.half || line.keep) {
+      const run = unit(minus(points[1], first));
+      const reachOut = far(first) + far(points[1]);
+      if (line.half) {
+        // A quarter: before the line, and from its first point on.
+        const end = along(first, run, reachOut);
+        outline = [first, end, along(end, sight, -reachOut), along(first, sight, -reachOut)];
+      } else {
+        // Round the stretch that stays: before the line all along, and — where the stretch has an end — everything beyond it, behind the line too.
+        const [p, q] = [first, points[1]];
+        const [before, after] = [along(p, run, -reachOut), along(q, run, reachOut)];
+        outline = [
+          ...(line.keep!.from ? [along(before, sight, reachOut), along(p, sight, reachOut), p] : [before]),
+          ...(line.keep!.to ? [q, along(q, sight, reachOut), along(after, sight, reachOut)] : [after]),
+          along(after, sight, -reachOut),
+          along(before, sight, -reachOut),
+        ];
+      }
+    } else {
+      outline = [
+        along(first, unit(minus(first, points[1])), far(first)),
+        ...points.filter((_point, index) => index > 0 && index < points.length - 1 && corner(index)),
+        along(last, unit(minus(last, points[points.length - 2])), far(last)),
+      ];
+      const back = Math.max(...outline.map(far));
+      outline.push(along(outline[outline.length - 1], sight, -back), along(outline[0], sight, -back));
+    }
     // The outline on the plane beyond the model on the near side; the sweep carries it to beyond the far side.
     const placed = outline.map((point) => along(point, depth, dot(minus(centre, point), depth) - reach));
 

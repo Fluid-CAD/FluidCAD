@@ -1,8 +1,9 @@
-// The pure halves of section and detail views: a B-spline's stretch, a
-// drawing cut to a circle, and the lines of a hatch.
+// The pure halves of section, detail, cropped and broken views: a
+// B-spline's stretch, a drawing cut to a circle or a rectangle, the lines
+// of a hatch, and the paper a broken view's points land on.
 
 import { describe, it, expect } from "vitest";
-import { Curves, DrawingClip, Hatches } from "../../../io/drawing/index.js";
+import { Curves, DrawingClip, Hatches, Sheets } from "../../../io/drawing/index.js";
 import type { Curve2D, Drawing2D, SheetHatch, Vec2 } from "../../../io/drawing/index.js";
 import { BSplineCurve2D } from "../../../io/drawing/bspline.js";
 
@@ -200,5 +201,138 @@ describe("Hatches — the lines of a hatch", () => {
 
   it("refuses a pattern that is none", () => {
     expect(() => Hatches.lines(hatch({ pattern: { angle: 45, spacing: 0 } }))).toThrow(/positive spacing/);
+  });
+});
+
+describe("DrawingClip — a drawing cut to a rectangle, and without a strip", () => {
+  const rectangle = { min: { x: 0, y: 0 }, max: { x: 10, y: 6 } };
+  const within = (curves: Curve2D[], slack = 1e-9) => curves.flatMap((curve) => Curves.sample(curve, 64)).every((point) => DrawingClip.outside(rectangle, point) <= slack);
+
+  it("cuts every kind of curve where it crosses a side, and keeps what it is", () => {
+    const line = DrawingClip.curve({ kind: "line", a: { x: -5, y: 3 }, b: { x: 15, y: 3 } }, rectangle, 1e-9);
+    expect(line).toEqual([{ kind: "line", a: { x: 0, y: 3 }, b: { x: 10, y: 3 } }]);
+    expect(DrawingClip.curve({ kind: "line", a: { x: -5, y: 9 }, b: { x: 15, y: 9 } }, rectangle, 1e-9)).toEqual([]);
+    // A line inside is kept from end to end, with the very points it had.
+    const kept: Extract<Curve2D, { kind: "line" }> = { kind: "line", a: { x: 2, y: 1 }, b: { x: 8, y: 5 } };
+    const [same] = DrawingClip.curve(kept, rectangle, 1e-9) as Extract<Curve2D, { kind: "line" }>[];
+    expect(same.a).toBe(kept.a);
+    expect(same.b).toBe(kept.b);
+
+    // A circle about a corner: the quarter inside.
+    const quarter = DrawingClip.curve({ kind: "circle", center: { x: 0, y: 0 }, radius: 4 }, rectangle, 1e-9);
+    expect(quarter).toHaveLength(1);
+    expect(quarter[0]).toMatchObject({ kind: "arc", radius: 4 });
+    const arc = quarter[0] as Extract<Curve2D, { kind: "arc" }>;
+    expect(arc.start).toBeCloseTo(0, 9);
+    expect(arc.end - arc.start).toBeCloseTo(Math.PI / 2, 9);
+    // A circle wholly inside is the same circle; one that pokes out on two sides is two arcs.
+    const whole: Curve2D = { kind: "circle", center: { x: 5, y: 3 }, radius: 2 };
+    expect(DrawingClip.curve(whole, rectangle, 1e-9)[0]).toBe(whole);
+    const poking = DrawingClip.curve({ kind: "circle", center: { x: 5, y: 3 }, radius: 3.5 }, rectangle, 1e-9);
+    expect(poking).toHaveLength(2);
+    expect(within(poking)).toBe(true);
+
+    const ellipse = DrawingClip.curve({ kind: "ellipse", center: { x: 5, y: 6 }, major: { x: 4, y: 0 }, ratio: 0.5, start: 0, end: 2 * Math.PI }, rectangle, 1e-9);
+    expect(ellipse).toHaveLength(1);
+    expect(ellipse[0].kind).toBe("ellipse");
+    expect(within(ellipse)).toBe(true);
+    const spline = DrawingClip.curve(cubic, { min: { x: 10, y: -100 }, max: { x: 30, y: 100 } }, 1e-9);
+    expect(spline).toHaveLength(1);
+    const [from, to] = Curves.endpoints(spline[0])!;
+    expect(from.x).toBeCloseTo(10, 9);
+    expect(to.x).toBeCloseTo(30, 9);
+  });
+
+  it("gives a drawing the box of the rectangle where the drawing reaches it", () => {
+    const drawing: Drawing2D = {
+      unit: "mm",
+      entities: [
+        { layer: "sharp", curve: { kind: "line", a: { x: -5, y: 3 }, b: { x: 7, y: 3 } }, sources: [{ body: 0, sub: { type: "edge", index: 4 } }] },
+        { layer: "sharp", curve: { kind: "line", a: { x: 20, y: 0 }, b: { x: 20, y: 5 } } },
+      ],
+      bounds: { min: { x: -5, y: 0 }, max: { x: 20, y: 5 } },
+      warnings: [],
+    };
+    const cut = DrawingClip.shape(drawing, rectangle, 1e-9);
+    expect(cut.entities).toEqual([{ layer: "sharp", curve: { kind: "line", a: { x: 0, y: 3 }, b: { x: 7, y: 3 } }, sources: [{ body: 0, sub: { type: "edge", index: 4 } }] }]);
+    expect(cut.bounds).toEqual({ min: { x: 0, y: 0 }, max: { x: 10, y: 5 } });
+  });
+
+  it("takes a strip out: each curve that crosses it is two, the stretch before it first, and the bounds stay", () => {
+    const drawing: Drawing2D = {
+      unit: "mm",
+      entities: [
+        { layer: "sharp", curve: { kind: "line", a: { x: 0, y: 1 }, b: { x: 30, y: 1 } } },
+        { layer: "sharp", curve: { kind: "circle", center: { x: 15, y: 0 }, radius: 2 } },
+        { layer: "sharp", curve: { kind: "circle", center: { x: 10, y: 0 }, radius: 2 } },
+      ],
+      bounds: { min: { x: 0, y: -2 }, max: { x: 30, y: 2 } },
+      warnings: [],
+    };
+    const broken = DrawingClip.strip(drawing, "x", 10, 20, 1e-9);
+    expect(broken.entities.map((entity) => entity.curve.kind)).toEqual(["line", "line", "arc"]);
+    expect(broken.entities[0].curve).toEqual({ kind: "line", a: { x: 0, y: 1 }, b: { x: 10, y: 1 } });
+    expect(broken.entities[1].curve).toEqual({ kind: "line", a: { x: 20, y: 1 }, b: { x: 30, y: 1 } });
+    // The half of the circle on the strip's edge that lies before it.
+    const half = broken.entities[2].curve as Extract<Curve2D, { kind: "arc" }>;
+    expect(half.end - half.start).toBeCloseTo(Math.PI, 9);
+    expect(Curves.sample(half, 16).every((point) => point.x <= 10 + 1e-9)).toBe(true);
+    expect(broken.bounds).toEqual(drawing.bounds);
+  });
+});
+
+describe("Hatches.lines — kept to a rectangle, and to several shapes at once", () => {
+  it("ends its lines on the rectangle's sides, and inside every shape of a list", () => {
+    const area: Pick<SheetHatch, "outer" | "holes" | "pattern" | "origin"> = {
+      outer: [{ kind: "polyline", points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }], closed: true }],
+      holes: [],
+      pattern: { angle: 45, spacing: 2 },
+      origin: { x: 0, y: 0 },
+    };
+    const box = { min: { x: 4, y: 6 }, max: { x: 12, y: 18 } };
+    const boxed = Hatches.lines({ ...area, clip: box });
+    expect(boxed.length).toBeGreaterThan(5);
+    expect(boxed.flat().every((end) => DrawingClip.outside(box, end) <= 1e-9)).toBe(true);
+    expect(boxed.flat().every((end) => Math.abs(DrawingClip.outside(box, end)) <= 1e-9)).toBe(true);
+
+    const circle = { center: { x: 12, y: 12 }, radius: 5 };
+    const both = Hatches.lines({ ...area, clip: [box, circle] });
+    expect(both.length).toBeGreaterThan(2);
+    expect(both.length).toBeLessThan(boxed.length);
+    expect(both.flat().every((end) => DrawingClip.outside(box, end) <= 1e-9 && DrawingClip.outside(circle, end) <= 1e-9)).toBe(true);
+  });
+});
+
+describe("Sheets — the paper of a broken view", () => {
+  const view = {
+    drawing: { unit: "mm", entities: [], bounds: { min: { x: 0, y: -5 }, max: { x: 100, y: 5 } }, warnings: [] } as Drawing2D,
+    scale: { paper: 1, model: 2 },
+    at: { x: 10, y: 50 },
+    breaks: [{ axis: "x" as const, from: 20, to: 60, gap: 4 }, { axis: "x" as const, from: 80, to: 90, gap: 1 }],
+  };
+
+  it("closes each strip up to its gap: before it nothing moves, inside it lands in the gap, after it moves in", () => {
+    expect(Sheets.toPaper(view, { x: 10, y: 2 })).toEqual({ x: 15, y: 51 });
+    expect(Sheets.toPaper(view, { x: 20, y: 0 }).x).toBe(20);
+    expect(Sheets.toPaper(view, { x: 40, y: 0 }).x).toBe(22);
+    expect(Sheets.toPaper(view, { x: 60, y: 0 }).x).toBe(24);
+    // 70 at half size is 35 from the origin; the first strip took 20 of paper and gave 4 back.
+    expect(Sheets.toPaper(view, { x: 70, y: 0 }).x).toBe(10 + 35 - 16);
+    expect(Sheets.toPaper(view, { x: 100, y: 0 }).x).toBe(10 + 50 - 16 - 4);
+    expect(Sheets.bounds(view)).toEqual({ min: { x: 10, y: 47.5 }, max: { x: 40, y: 52.5 } });
+    for (const x of [-5, 10, 20, 33, 60, 75, 80, 86, 90, 100]) {
+      const back = Sheets.toDrawing(view, Sheets.toPaper(view, { x, y: 1 }));
+      expect(back.x).toBeCloseTo(x, 9);
+      expect(back.y).toBeCloseTo(1, 12);
+    }
+  });
+
+  it("moves a curve as a whole, by the side of the breaks it is on, and leaves a view with no break as it was", () => {
+    const circle: Curve2D = { kind: "circle", center: { x: 70, y: 0 }, radius: 4 };
+    expect(Sheets.curve(view, circle)).toEqual({ kind: "circle", center: { x: 29, y: 50 }, radius: 2 });
+    const { breaks: _breaks, ...whole } = view;
+    expect(Sheets.curve(whole, circle)).toEqual({ kind: "circle", center: { x: 45, y: 50 }, radius: 2 });
+    expect(Sheets.moved(view, { x: 95, y: 0 })).toEqual({ x: -20, y: 0 });
+    expect(Sheets.moved(whole, { x: 95, y: 0 })).toEqual({ x: 0, y: 0 });
   });
 });

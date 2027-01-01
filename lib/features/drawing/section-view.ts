@@ -1,16 +1,20 @@
 import type { Solid } from "../../common/solid.js";
 import { BuildError } from "../../common/build-error.js";
 import type { Scene } from "../../rendering/scene.js";
-import { HATCH_LAYER, SECTION_LAYER, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
+import { SECTION_LAYER, SheetStyles, SheetTexts, Sheets } from "../../io/drawing/index.js";
 import type { Drawing2D, HatchPattern, SheetEntity, SheetText, Vec2, ViewFrame, ViewScale } from "../../io/drawing/index.js";
+import { SectionView } from "../section-view.js";
 import type { LengthUnit } from "../../units/units.js";
 import { SectionProjection } from "./section-projection.js";
 import type { SectionLine } from "./section-projection.js";
 import { ViewCache } from "./view-cache.js";
 import { ViewLabels } from "./view-labels.js";
 import type { ViewLetters, ViewPoint, ViewPointInfo } from "./view-labels.js";
-import { DrawingViewObject, PROJECTED_VIEW_GAP_MM } from "./view.js";
-import type { PlacedView } from "./view.js";
+import { DrawingViewObject } from "./view.js";
+import type { PlacedView, ViewPiece } from "./view.js";
+import { ViewCenterlines } from "./view-centerlines.js";
+import type { ViewCenterlineSet } from "./view-centerlines.js";
+import { ViewFrames } from "./view-frames.js";
 import type { SheetObject } from "./sheet.js";
 
 /** Below this two points of a cutting line are one, in the model's unit: they fix no direction. */
@@ -44,6 +48,26 @@ export type SectionViewProperties = {
   /** The hatch of the cut faces, as drawn; null for a section that leaves them blank. `ownHatch`: whether the statement states it. */
   hatch: HatchPattern | null;
   ownHatch: boolean;
+  /**
+   * What kind of cut the statement asks for: `'full'` — one straight line;
+   * `'offset'` — a stepped line, its corners given (`.through()` with four
+   * points or more) or worked out from the points it passes through
+   * (`.stepped()`); `'half'`; `'unfolded'` — a line with a bend, each
+   * stretch seen square to itself.
+   */
+  kind: 'full' | 'offset' | 'half' | 'unfolded';
+  /** Whether the statement says `.stepped()`: its points are places the cut passes through, not the line's corners. */
+  stepped: boolean;
+  /** The half a half section cuts — from the line's middle to its `'end'` or back to its `'start'`; null for any other section. */
+  half: 'end' | 'start' | null;
+  /** The name of the part's `section()` the cut is taken from; null for a cut the statement's own points give. */
+  named: string | null;
+  /**
+   * Every point of the cutting line as it is drawn, corners included, in
+   * the parent's plane and on the paper — `line` holds the first and the
+   * last of them. Null for a section that did not build.
+   */
+  path: { model: [number, number][]; paper: [number, number][] } | null;
 };
 
 /**
@@ -69,10 +93,19 @@ export class SectionViewObject extends DrawingViewObject {
   private flipped = false;
   private ownLabel: string | null = null;
   private ownHatch: HatchPattern | false | null = null;
-  /** What the last build made of the statement's points: the parent's frame, the line in its plane, and the ends the line is drawn between. */
-  private resolved: { parent: ViewFrame; line: SectionLine; ends: [Vec2, Vec2] | null } | null = null;
-  /** The cutting line's ends on the paper, as the last build drew it. */
-  private drawnLine: [Vec2, Vec2] | null = null;
+  private steppedThrough = false;
+  private halfOf: 'end' | 'start' | null = null;
+  private unfold = false;
+  private named: string | null = null;
+  /**
+   * What the last build made of the statement's points: the parent's
+   * frame, the line in its plane, and the points the line is drawn through
+   * — null for a line through one point, which is drawn across the parent's
+   * outline.
+   */
+  private resolved: { parent: ViewFrame; line: SectionLine; drawn: Vec2[] | null } | null = null;
+  /** The cutting line's points on the paper, as the last build drew it. */
+  private drawnLine: Vec2[] | null = null;
 
   constructor(sheet: SheetObject, private readonly parentView: DrawingViewObject, private readonly scene: Scene, private readonly letters: ViewLetters) {
     super(sheet, { kind: 'section', parent: parentView });
@@ -95,13 +128,96 @@ export class SectionViewObject extends DrawingViewObject {
    * The cut is a full one whatever the length of the line: it runs through
    * the whole model. Two points are also the ends the line is drawn
    * between; a line through one point is drawn across the parent's outline.
+   *
+   * More points are a line with corners. Four or more, by themselves, are
+   * a **stepped** line — an offset section: the stretches cut and step in
+   * turn, the cutting ones parallel and the steps square to them, and the
+   * section is seen square to the cutting stretches with the steps left
+   * out of it.
+   *
+   *     sectionView(top).through([-10, 18], [40, 18], [40, -18], [110, -18]);
+   *
+   * With `.stepped()` the points are instead places the cut passes
+   * through — each usually a reference — and the corners are worked out;
+   * with `.unfolded()` every stretch cuts, at whatever angle they meet.
    */
   through(...points: unknown[]): this {
     const read = points.map((point) => ViewLabels.read(point));
-    if (read.length < 1 || read.length > 2 || read.some((point) => point === null)) {
-      return this.reject("sectionView(): .through() takes one point or two, each [x, y] in the parent's plane or a reference — .through([0, 0]).vertical(), .through([-40, 10], [40, 10]).");
+    if (read.length < 1 || read.some((point) => point === null)) {
+      return this.reject("sectionView(): .through() takes one point or two, or the corners of a line with more, each [x, y] in the parent's plane or a reference — .through([0, 0]).vertical(), .through([-40, 10], [40, 10]).");
     }
     this.cut = read as ViewPoint[];
+    return this;
+  }
+
+  /**
+   * An offset section through the points of `.through()`: the cutting line
+   * runs up the paper (`.vertical()`, the default) or across it
+   * (`.horizontal()`), passes through each point in turn and steps sideways
+   * halfway between one and the next. The points are usually references —
+   * the cut then follows the holes it is meant to show.
+   *
+   *     sectionView(top).through(top.feature('Bore').internalFaces(), top.feature('Holes').internalFaces(0)).stepped().horizontal();
+   */
+  stepped(on: boolean = true): this {
+    if (typeof on !== 'boolean') {
+      return this.reject("sectionView(): .stepped() takes true or false.");
+    }
+    this.steppedThrough = on;
+    return this;
+  }
+
+  /**
+   * A half section: the cut runs only from the line's middle — the point of
+   * a line through one point, half-way between two — to its end, so a
+   * quarter of the model is taken away and the other half of the view shows
+   * the outside, with a centerline where the two meet. The line's end is
+   * where it runs to: up the paper when `.vertical()`, to the left when
+   * `.horizontal()`, the second of two points. `.half('start')` cuts the
+   * other half. `.flip()` looks at the same cut from the other side: it
+   * does not change which half is cut.
+   *
+   *     sectionView(top).through([0, 0]).horizontal().half();
+   */
+  half(which: 'end' | 'start' | boolean = true): this {
+    if (which !== 'end' && which !== 'start' && typeof which !== 'boolean') {
+      return this.reject("sectionView(): .half() takes 'end' or 'start' — the half of the line that cuts — or false for a full section.");
+    }
+    this.halfOf = which === false ? null : which === true ? 'end' : which;
+    return this;
+  }
+
+  /**
+   * An aligned section: every stretch of a line with a bend cuts, each is
+   * seen square to itself, and the pictures are laid side by side along the
+   * first stretch — as if the cut were unfolded flat about each corner. The
+   * view is as wide as the stretches are long together. Named `.unfolded()`
+   * because `.aligned()` already says whether a view is lined up with its
+   * parent.
+   *
+   *     sectionView(front).through([0, 40], [0, 0], [28, -28]).unfolded();
+   */
+  unfolded(on: boolean = true): this {
+    if (typeof on !== 'boolean') {
+      return this.reject("sectionView(): .unfolded() takes true or false.");
+    }
+    this.unfold = on;
+    return this;
+  }
+
+  /**
+   * Cuts where a `section()` statement of the part cuts: the plane saved
+   * under `name`, moved by its offset, seen from the side the statement
+   * keeps. The plane has to be square to the parent view — seen edge-on in
+   * it, as a line — and the cut follows it when the part moves it.
+   *
+   *     sectionView(front).section('A-A');
+   */
+  section(name: string): this {
+    if (typeof name !== 'string' || name.length === 0) {
+      return this.reject("sectionView(): .section() takes the name of one of the part's section() statements.");
+    }
+    this.named = name;
     return this;
   }
 
@@ -120,7 +236,7 @@ export class SectionViewObject extends DrawingViewObject {
   /**
    * Looks the other way: the arrows turn round, the other half of the
    * model is kept, and an aligned section moves to the other side of its
-   * parent.
+   * parent. A half section keeps its cut and is seen from the other side.
    */
   flip(on: boolean = true): this {
     if (typeof on !== 'boolean') {
@@ -197,6 +313,15 @@ export class SectionViewObject extends DrawingViewObject {
     this.resolved = null;
     this.drawnLine = null;
     const parent = this.parentPlaced();
+    const line = this.named !== null ? this.namedLine(parent) : this.statedLine(parent);
+    this.resolved = { parent: parent.frame, ...line };
+    return line.line.kind === 'unfolded'
+      ? SectionProjection.stretches(parent.frame, line.line)[0].piece.frame
+      : SectionProjection.frame(parent.frame, line.line.sight);
+  }
+
+  /** The cutting line the statement's own points give, in the parent's plane. */
+  private statedLine(parent: PlacedView): { line: SectionLine; drawn: Vec2[] | null } {
     if (this.cut.length === 0) {
       throw new BuildError(
         "sectionView(): nothing says where it cuts.",
@@ -204,32 +329,203 @@ export class SectionViewObject extends DrawingViewObject {
       );
     }
     const points = this.cut.map((point) => ViewLabels.resolve(this.scene, point, this.parentView, parent, 'sectionView()'));
-    let sight: Vec2;
-    let line: Vec2[];
+    const turned = (sight: Vec2): Vec2 => (this.flipped ? { x: -sight.x + 0, y: -sight.y + 0 } : sight);
+    const apart = (a: Vec2, b: Vec2) => Math.hypot(b.x - a.x, b.y - a.y);
+    if ([this.steppedThrough, this.unfold, this.halfOf !== null].filter(Boolean).length > 1) {
+      throw new BuildError("sectionView(): .stepped(), .unfolded() and .half() are three kinds of section — a view is one of them.", "Keep one.");
+    }
+
+    if (this.steppedThrough) {
+      return this.steppedLine(parent, points, turned);
+    }
     if (points.length === 1) {
-      sight = this.direction === 'horizontal' ? { x: 0, y: -1 } : { x: -1, y: 0 };
+      if (this.unfold) {
+        throw new BuildError("sectionView(): .unfolded() takes a line with a bend — three points or more.", "Give .through() the line's ends and its corner, e.g. .through([0, 40], [0, 0], [28, -28]).");
+      }
+      const sight: Vec2 = this.direction === 'horizontal' ? { x: 0, y: -1 } : { x: -1, y: 0 };
       // Along the line, with the sight to its left.
-      line = [points[0], { x: points[0].x + sight.y, y: points[0].y - sight.x }];
-    } else {
-      if (this.direction !== null) {
+      const run: Vec2 = { x: sight.y, y: -sight.x };
+      if (this.halfOf !== null) {
+        const way = this.halfOf === 'end' ? 1 : -1;
+        return { line: { points: [points[0], { x: points[0].x + run.x * way, y: points[0].y + run.y * way }], sight: turned(sight), kind: 'half' }, drawn: null };
+      }
+      return { line: { points: [points[0], { x: points[0].x + run.x, y: points[0].y + run.y }], sight: turned(sight) }, drawn: null };
+    }
+    if (this.direction !== null) {
+      throw new BuildError(
+        `sectionView(): ${points.length === 2 ? 'two' : 'the'} points already say which way the line runs — .${this.direction}() is for a line through one point.`,
+        `Leave .${this.direction}() out, or give .through() one point${points.length > 2 ? ', or add .stepped() for a line that passes through the points' : ''}.`,
+      );
+    }
+    points.slice(1).forEach((point, index) => {
+      if (!(apart(points[index], point) > SAME_POINT)) {
         throw new BuildError(
-          `sectionView(): two points already say which way the line runs — .${this.direction}() is for a line through one point.`,
-          `Leave .${this.direction}() out, or give .through() one point.`,
+          points.length === 2 ? "sectionView(): the two points of the cutting line are the same point." : `sectionView(): points ${index + 1} and ${index + 2} of the cutting line are the same point.`,
+          "Give two different points, or one point and .vertical() or .horizontal().",
         );
       }
-      const [dx, dy] = [points[1].x - points[0].x, points[1].y - points[0].y];
-      const length = Math.hypot(dx, dy);
-      if (!(length > SAME_POINT)) {
-        throw new BuildError("sectionView(): the two points of the cutting line are the same point.", "Give two different points, or one point and .vertical() or .horizontal().");
+    });
+    const runs = points.slice(1).map((point, index): Vec2 => {
+      const length = apart(points[index], point);
+      return { x: (point.x - points[index].x) / length, y: (point.y - points[index].y) / length };
+    });
+    const sight = turned({ x: -runs[0].y + 0, y: runs[0].x + 0 });
+    if (points.length === 2) {
+      if (this.unfold) {
+        throw new BuildError("sectionView(): .unfolded() takes a line with a bend — three points or more.", "Give .through() the line's ends and its corner, e.g. .through([0, 40], [0, 0], [28, -28]).");
       }
-      sight = { x: -dy / length + 0, y: dx / length + 0 };
-      line = [points[0], points[1]];
+      if (this.halfOf !== null) {
+        const middle: Vec2 = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+        const end = this.halfOf === 'end' ? points[1] : points[0];
+        return { line: { points: [middle, end], sight, kind: 'half' }, drawn: [middle, end] };
+      }
+      return { line: { points: [points[0], points[1]], sight }, drawn: [points[0], points[1]] };
     }
+    if (this.halfOf !== null) {
+      throw new BuildError("sectionView(): a half section is cut along a straight line — one point or two.", "Give .through() one point or two, or leave .half() out.");
+    }
+    const dot = (a: Vec2, b: Vec2) => a.x * b.x + a.y * b.y;
+    if (this.unfold) {
+      runs.slice(1).forEach((run, index) => {
+        if (dot(runs[index], run) < -1 + 1e-9) {
+          throw new BuildError(`sectionView(): the cutting line turns back on itself at point ${index + 2}.`, "Give the corners of a line that runs on.");
+        }
+      });
+      return { line: { points, sight, kind: 'unfolded' }, drawn: points };
+    }
+    // A stepped line: cut, step, cut, … — every cutting stretch runs the way the first does, every step square to it.
+    const square = runs.every((run, index) => (index % 2 === 0 ? dot(run, runs[0]) > 1 - 1e-9 : Math.abs(dot(run, runs[0])) < 1e-9));
+    if (!square || points.length % 2 !== 0) {
+      throw new BuildError(
+        `sectionView(): the ${points.length} points are no stepped line — its stretches cut and step in turn, the cutting ones parallel and the steps square to them, ending on one that cuts.`,
+        "Give the corners of such a line (four points, six, …), add .stepped() for a line that passes through the points, or .unfolded() for a cut along every stretch.",
+      );
+    }
+    return { line: { points, sight }, drawn: points };
+  }
+
+  /**
+   * The stepped line through the statement's points (`.stepped()`): it
+   * runs up or across the paper, passes through each point, steps halfway
+   * between one and the next, and ends past the parent's outline.
+   */
+  private steppedLine(parent: PlacedView, points: Vec2[], turned: (sight: Vec2) => Vec2): { line: SectionLine; drawn: Vec2[] } {
+    const sight: Vec2 = this.direction === 'horizontal' ? { x: 0, y: -1 } : { x: -1, y: 0 };
+    const run: Vec2 = { x: sight.y, y: -sight.x };
+    // Each point by how far along the line it is, and how far to the side.
+    const placed = points.map((point) => ({ along: point.x * run.x + point.y * run.y, across: -(point.x * sight.x + point.y * sight.y) }));
+    const rising = placed.every((point, index) => index === 0 || point.along > placed[index - 1].along + SAME_POINT);
+    const falling = placed.every((point, index) => index === 0 || point.along < placed[index - 1].along - SAME_POINT);
+    if (!rising && !falling) {
+      throw new BuildError(
+        `sectionView(): .stepped() passes through the points in turn along a line that runs ${this.direction === 'horizontal' ? 'across' : 'up'} the paper — these do not follow one another that way.`,
+        `Give them in the order the line meets them, or turn the line with .${this.direction === 'horizontal' ? 'vertical' : 'horizontal'}().`,
+      );
+    }
+    const ordered = rising ? placed : [...placed].reverse();
+    const at = (along: number, across: number): Vec2 => ({ x: run.x * along - sight.x * across + 0, y: run.y * along - sight.y * across + 0 });
+    // Past the parent's outline at both ends, as a line through one point is drawn.
+    const box = parent.bounds ?? { min: parent.at, max: parent.at };
+    const reach = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((corner) => {
+      const model = Sheets.toDrawing(parent, corner);
+      return model.x * run.x + model.y * run.y;
+    });
+    const past = SheetStyles.section(this.sheet.getStyle()).overshoot / Sheets.factor(parent);
+    const line: Vec2[] = [at(Math.min(ordered[0].along, Math.min(...reach) - past), ordered[0].across)];
+    ordered.slice(1).forEach((point, index) => {
+      const before = ordered[index];
+      if (Math.abs(point.across - before.across) > SAME_POINT) {
+        const step = (before.along + point.along) / 2;
+        line.push(at(step, before.across), at(step, point.across));
+      }
+    });
+    const last = ordered[ordered.length - 1];
+    line.push(at(Math.max(last.along, Math.max(...reach) + past), last.across));
+    return { line: { points: line, sight: turned(sight) }, drawn: line };
+  }
+
+  /** The cutting line a `section()` of the part gives: where its plane is seen edge-on in the parent. */
+  private namedLine(parent: PlacedView): { line: SectionLine; drawn: null } {
+    const name = this.named!;
+    if (this.cut.length > 0 || this.steppedThrough || this.unfold || this.halfOf !== null || this.direction !== null) {
+      throw new BuildError(`sectionView(): .section('${name}') says where the cut is — .through(), .vertical(), .horizontal(), .stepped(), .unfolded() and .half() are for a cut the statement draws itself.`, "Leave them out, or leave .section() out.");
+    }
+    const part = this.getRootView().getPart();
+    const saved = (part?.getChildren() ?? []).filter((child): child is SectionView => child instanceof SectionView);
+    const found = saved.filter((section) => section.sectionName === name);
+    if (found.length === 0) {
+      const known = saved.map((section) => `'${section.sectionName}'`).join(', ');
+      throw new BuildError(
+        `sectionView(): the part${part ? ` '${part.partName}'` : ''} has no section('${name}').`,
+        known ? `It has ${known}.` : "Add section('Name', plane) to the part file, or cut with .through(...).",
+      );
+    }
+    const plane = found[0].getPlane();
+    if (!plane) {
+      throw new BuildError(`sectionView(): section('${name}') of the part did not build.`, "Fix the part first.");
+    }
+    const frame = parent.frame;
+    const normal = plane.normal.normalize();
+    const n = [normal.x, normal.y, normal.z];
+    const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    if (Math.abs(dot(n, frame.normal)) > 1e-9) {
+      const square = (['front', 'back', 'top', 'bottom', 'left', 'right'] as const).filter((view) => Math.abs(dot(n, ViewFrames.of(view).normal)) <= 1e-9);
+      throw new BuildError(
+        `sectionView(): section('${name}') is not square to this view — its plane has to be seen edge-on, as a line, in the view it cuts.`,
+        square.length > 0 ? `It is square to the ${square.map((view) => `'${view}'`).join(', ')} view${square.length === 1 ? '' : 's'}: cut one of those.` : "It is square to none of the six standard views: cut a view that looks along the plane.",
+      );
+    }
+    const offset = found[0].options.offset ?? 0;
+    const origin = [plane.origin.x + normal.x * offset - frame.origin[0], plane.origin.y + normal.y * offset - frame.origin[1], plane.origin.z + normal.z * offset - frame.origin[2]];
+    const point: Vec2 = { x: dot(origin, frame.x) + 0, y: dot(origin, frame.y) + 0 };
+    // The plane's normal points at the half the part's section takes away: the viewer stands there, unless it keeps that half.
+    const away = found[0].options.flip ? 1 : -1;
+    let sight: Vec2 = { x: dot(n, frame.x) * away + 0, y: dot(n, frame.y) * away + 0 };
+    const length = Math.hypot(sight.x, sight.y);
+    sight = { x: sight.x / length + 0, y: sight.y / length + 0 };
     if (this.flipped) {
       sight = { x: -sight.x + 0, y: -sight.y + 0 };
     }
-    this.resolved = { parent: parent.frame, line: { points: line, sight }, ends: points.length === 2 ? [points[0], points[1]] : null };
-    return SectionProjection.frame(parent.frame, sight);
+    return { line: { points: [point, { x: point.x + sight.y, y: point.y - sight.x }], sight }, drawn: null };
+  }
+
+  protected override resolvedPieces(): ViewPiece[] | undefined {
+    const resolved = this.resolved;
+    return resolved?.line.kind === 'unfolded' ? SectionProjection.stretches(resolved.parent, resolved.line).map((stretch) => stretch.piece) : undefined;
+  }
+
+  /** A half section has its own centerline where the cut ends: a cylinder's along the same line is left to it. */
+  protected override centerlinesOf(placed: PlacedView): ViewCenterlineSet {
+    const all = super.centerlinesOf(placed);
+    const boundary = this.halfBoundary(placed);
+    if (!boundary) {
+      return all;
+    }
+    const [from, to] = boundary;
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const off = (point: Vec2) => Math.abs((point.x - from.x) * (to.y - from.y) - (point.y - from.y) * (to.x - from.x)) / length;
+    const on = (a: Vec2, b: Vec2) => off(a) < 1e-6 && off(b) < 1e-6;
+    return {
+      marks: all.marks,
+      lines: all.lines.filter(([a, b]) => !on(a, b)),
+      entities: all.entities.filter((entity) => !(entity.kind === 'curve' && entity.lineType === 'chain' && entity.curve.kind === 'line' && on(entity.curve.a, entity.curve.b))),
+    };
+  }
+
+  /** Where a half section's cut ends, on the paper: the line across the view between its cut half and its whole one. Null for any other section. */
+  private halfBoundary(placed: PlacedView): [Vec2, Vec2] | null {
+    const line = this.resolved?.line;
+    if (line?.kind !== 'half' || !placed.bounds) {
+      return null;
+    }
+    const { sight } = line;
+    const along: Vec2 = { x: sight.y, y: -sight.x };
+    const reach = line.points[0].x * along.x + line.points[0].y * along.y;
+    const middle = Sheets.toPaper(placed, { x: along.x * reach, y: along.y * reach });
+    const box = placed.bounds;
+    const spans = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((corner) => (corner.x - middle.x) * sight.x + (corner.y - middle.y) * sight.y);
+    const at = (distance: number): Vec2 => ({ x: middle.x + sight.x * distance, y: middle.y + sight.y * distance });
+    return [at(Math.min(...spans)), at(Math.max(...spans))];
   }
 
   protected override projection(frame: ViewFrame, solids: readonly Solid[], unit: LengthUnit, hiddenLines: boolean): { drawing: Drawing2D; projected: boolean } {
@@ -259,30 +555,14 @@ export class SectionViewObject extends DrawingViewObject {
    * it anywhere.
    */
   protected override resolvedPosition(drawing: Drawing2D, scale: ViewScale): Vec2 {
-    const parent = this.parentPlaced();
-    const { sight } = this.resolved!.line;
-    const towards: Vec2 = this.sheet.getProjection() === 'first' ? sight : { x: -sight.x + 0, y: -sight.y + 0 };
-    const out = (reach: number): Vec2 => ({ x: parent.at.x + towards.x * reach, y: parent.at.y + towards.y * reach });
-    if (this.position) {
-      if (this.alignment === false) {
-        return { ...this.position };
-      }
-      return out((this.position.x - parent.at.x) * towards.x + (this.position.y - parent.at.y) * towards.y);
-    }
-    const corners = (box: { min: Vec2; max: Vec2 }): Vec2[] => [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }];
-    // How far the parent's box reaches from its origin towards the section, and the section's own from its origin back at the parent.
-    const edge = parent.bounds ?? { min: parent.at, max: parent.at };
-    const far = Math.max(...corners(edge).map((corner) => (corner.x - parent.at.x) * towards.x + (corner.y - parent.at.y) * towards.y));
-    const own = Sheets.bounds({ drawing, scale, at: { x: 0, y: 0 } }) ?? { min: { x: 0, y: 0 }, max: { x: 0, y: 0 } };
-    const near = Math.min(...corners(own).map((corner) => corner.x * towards.x + corner.y * towards.y));
-    return out(far + PROJECTED_VIEW_GAP_MM - near);
+    return this.positionAcross(this.resolved!.line.sight, drawing, scale);
   }
 
   protected override furnish(placed: PlacedView): SheetEntity[] {
     const parent = this.parentPlaced();
     const sheetStyle = this.sheet.getStyle();
     const style = SheetStyles.section(sheetStyle);
-    const { line, ends } = this.resolved!;
+    const { line, drawn } = this.resolved!;
     const { sight } = line;
     const letter = this.letters.letterOf(this);
     const source = this.id;
@@ -290,57 +570,79 @@ export class SectionViewObject extends DrawingViewObject {
 
     const pattern = this.getHatchPattern();
     if (pattern) {
-      for (const region of placed.drawing.regions ?? []) {
-        entities.push({
-          kind: 'hatch',
-          layer: HATCH_LAYER,
-          outer: region.outer.map((curve) => Sheets.curve(placed, curve)),
-          holes: region.holes.map((hole) => hole.map((curve) => Sheets.curve(placed, curve))),
-          pattern: { ...pattern },
-          origin: { ...placed.at },
-          source,
-        });
-      }
+      entities.push(...this.hatches(placed, pattern));
+    }
+    const boundary = this.halfBoundary(placed);
+    if (boundary) {
+      // Where the cut ends the view carries on whole: a centerline, not an edge.
+      const set: ViewCenterlineSet = { entities: [], marks: [], lines: [] };
+      const [from, to] = boundary;
+      ViewCenterlines.line(set, from, to, SheetStyles.dimension(sheetStyle), source);
+      entities.push(...set.entities);
+      set.lines.forEach(([a, b]) => this.sheet.addCenterline(a, b));
     }
 
-    // The cutting line on the parent: between the statement's two points, or across the parent's outline and a little past it.
+    // The cutting line on the parent: through the statement's points, or across the parent's outline and a little past it.
     const along: Vec2 = { x: sight.y, y: -sight.x };
     const through = Sheets.toPaper(parent, line.points[0]);
-    let from: Vec2;
-    let to: Vec2;
-    if (ends) {
-      [from, to] = [Sheets.toPaper(parent, ends[0]), Sheets.toPaper(parent, ends[1])];
+    let path: Vec2[];
+    if (drawn) {
+      path = drawn.map((point) => Sheets.toPaper(parent, point));
     } else {
       const box = parent.bounds ?? { min: parent.at, max: parent.at };
       const reach = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }]
         .map((corner) => (corner.x - through.x) * along.x + (corner.y - through.y) * along.y);
       const at = (distance: number): Vec2 => ({ x: through.x + along.x * distance, y: through.y + along.y * distance });
-      [from, to] = [at(Math.min(...reach) - style.overshoot), at(Math.max(...reach) + style.overshoot)];
+      if (line.kind === 'half') {
+        // From where the cut starts to past the outline on the side it cuts.
+        const way = (line.points[1].x - line.points[0].x) * along.x + (line.points[1].y - line.points[0].y) * along.y > 0 ? 1 : -1;
+        path = [through, at(way > 0 ? Math.max(...reach) + style.overshoot : Math.min(...reach) - style.overshoot)];
+      } else {
+        path = [at(Math.min(...reach) - style.overshoot), at(Math.max(...reach) + style.overshoot)];
+      }
     }
-    this.drawnLine = [from, to];
-    const length = Math.hypot(to.x - from.x, to.y - from.y);
-    const run: Vec2 = length > 0 ? { x: (to.x - from.x) / length, y: (to.y - from.y) / length } : along;
+    this.drawnLine = path;
     const move = (point: Vec2, direction: Vec2, by: number): Vec2 => ({ x: point.x + direction.x * by, y: point.y + direction.y * by });
-    entities.push({ kind: 'curve', layer: SECTION_LAYER, width: style.cuttingWidth, lineType: style.cuttingLine, curve: { kind: 'line', a: from, b: to }, source });
-    const stroke = Math.min(style.endLength, length / 2);
-    if (stroke > 0) {
-      // A wide unbroken stroke over each end of the line.
-      entities.push(
-        { kind: 'curve', layer: SECTION_LAYER, width: 'wide', curve: { kind: 'line', a: from, b: move(from, run, stroke) }, source },
-        { kind: 'curve', layer: SECTION_LAYER, width: 'wide', curve: { kind: 'line', a: to, b: move(to, run, -stroke) }, source },
-      );
-    }
-    for (const [end, outward] of [[from, -1], [to, 1]] as const) {
+    const runs = path.slice(1).map((point, index): { run: Vec2; length: number } => {
+      const length = Math.hypot(point.x - path[index].x, point.y - path[index].y);
+      return { run: length > 0 ? { x: (point.x - path[index].x) / length, y: (point.y - path[index].y) / length } : along, length };
+    });
+    entities.push({
+      kind: 'curve', layer: SECTION_LAYER, width: style.cuttingWidth, lineType: style.cuttingLine,
+      curve: path.length === 2 ? { kind: 'line', a: path[0], b: path[1] } : { kind: 'polyline', points: path, closed: false },
+      source,
+    });
+    // A wide unbroken stroke over each end of the line, and over each of its corners, along both stretches that meet there.
+    path.forEach((point, index) => {
+      for (const [stretch, way] of [[runs[index - 1], -1], [runs[index], 1]] as const) {
+        const corner = index > 0 && index < path.length - 1;
+        const stroke = stretch ? Math.min(corner ? style.endLength / 2 : style.endLength, stretch.length / 2) : 0;
+        if (stroke > 0) {
+          entities.push({ kind: 'curve', layer: SECTION_LAYER, width: 'wide', curve: { kind: 'line', a: point, b: move(point, stretch!.run, way * stroke) }, source });
+        }
+      }
+    });
+    // The way each end is seen: the section's own, or — unfolded — that of the stretch the end is on.
+    const sights = line.kind === 'unfolded'
+      ? SectionProjection.stretches(this.resolved!.parent, line).map((stretch) => stretch.sight)
+      : [sight];
+    const ends: [Vec2, Vec2, 1 | -1, Vec2][] = [
+      [path[0], runs[0].run, -1, sights[0]],
+      [path[path.length - 1], runs[runs.length - 1].run, 1, sights[sights.length - 1]],
+    ];
+    // A half section has one arrow: at the end of the half that cuts.
+    for (const [end, run, outward, seen] of line.kind === 'half' ? ends.slice(1) : ends) {
       // The arrow shows the way the section is seen: its head at the line's end, or leaving from it.
-      const tail = style.arrows === 'toward' ? move(end, sight, -style.arrowShaft) : end;
-      const tip = style.arrows === 'toward' ? end : move(end, sight, style.arrowShaft);
-      const base = move(tip, sight, -style.arrowLength);
+      const tail = style.arrows === 'toward' ? move(end, seen, -style.arrowShaft) : end;
+      const tip = style.arrows === 'toward' ? end : move(end, seen, style.arrowShaft);
+      const base = move(tip, seen, -style.arrowLength);
+      const across: Vec2 = { x: seen.y, y: -seen.x };
       entities.push(
         { kind: 'curve', layer: SECTION_LAYER, width: 'wide', curve: { kind: 'line', a: tail, b: base }, source },
-        { kind: 'fill', layer: SECTION_LAYER, outline: [tip, move(base, run, style.arrowWidth / 2), move(base, run, -style.arrowWidth / 2)], source },
+        { kind: 'fill', layer: SECTION_LAYER, outline: [tip, move(base, across, style.arrowWidth / 2), move(base, across, -style.arrowWidth / 2)], source },
       );
       // The letter stands clear of the arrow: behind its tail, or beside the corner it leaves from, on the line run on.
-      const at = style.arrows === 'toward' ? move(tail, sight, -0.9 * style.letterHeight) : move(end, run, outward * 1.1 * style.letterHeight);
+      const at = style.arrows === 'toward' ? move(tail, seen, -0.9 * style.letterHeight) : move(end, run, outward * 1.1 * style.letterHeight);
       const text: SheetText = { kind: 'text', layer: SECTION_LAYER, text: letter, at, height: style.letterHeight, align: 'center', valign: 'middle', source };
       entities.push(text);
       this.sheet.occupy(SectionViewObject.room(SheetTexts.box(text, sheetStyle)), 'annotation', this.parentView);
@@ -390,6 +692,7 @@ export class SectionViewObject extends DrawingViewObject {
     const parent = this.parentView.getPlaced();
     const built = this.getPlaced() !== null && this.resolved !== null && this.drawnLine !== null && parent !== null;
     const pair = (point: Vec2): [number, number] => [point.x, point.y];
+    const ends = built ? [this.drawnLine![0], this.drawnLine![this.drawnLine!.length - 1]] : [];
     return {
       parent: this.parentView.id,
       label: this.letters.letterOf(this),
@@ -397,10 +700,15 @@ export class SectionViewObject extends DrawingViewObject {
       flip: this.flipped,
       direction: this.direction,
       through: this.cut.map((point) => ViewLabels.info(point)),
-      line: built ? { model: this.drawnLine!.map((point) => pair(Sheets.toDrawing(parent!, point))), paper: this.drawnLine!.map(pair) } : null,
+      line: built ? { model: ends.map((point) => pair(Sheets.toDrawing(parent!, point))), paper: ends.map(pair) } : null,
       sight: built ? pair(this.resolved!.line.sight) : null,
       hatch: this.getHatchPattern(),
       ownHatch: this.ownHatch !== null,
+      kind: this.halfOf !== null ? 'half' : this.unfold ? 'unfolded' : this.steppedThrough || (this.named === null && this.cut.length > 2) ? 'offset' : 'full',
+      stepped: this.steppedThrough,
+      half: this.halfOf,
+      named: this.named,
+      path: built ? { model: this.drawnLine!.map((point) => pair(Sheets.toDrawing(parent!, point))), paper: this.drawnLine!.map(pair) } : null,
     };
   }
 
@@ -413,6 +721,10 @@ export class SectionViewObject extends DrawingViewObject {
       parent: this.parentView.id,
       through: this.cut.map((point) => ViewLabels.info(point)),
       ...(this.direction !== null ? { direction: this.direction } : {}),
+      ...(this.steppedThrough ? { stepped: true } : {}),
+      ...(this.halfOf !== null ? { half: this.halfOf } : {}),
+      ...(this.unfold ? { unfolded: true } : {}),
+      ...(this.named !== null ? { section: this.named } : {}),
       ...(this.flipped ? { flip: true } : {}),
       ...(this.ownLabel !== null ? { label: this.ownLabel } : {}),
       ...(this.ownHatch !== null ? { hatch: this.ownHatch } : {}),

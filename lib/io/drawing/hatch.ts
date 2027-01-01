@@ -1,6 +1,7 @@
 import type { Curve2D, DrawingRegion, Vec2 } from "./drawing.js";
 import { Curves } from "./drawing.js";
 import type { SheetHatch } from "./sheet.js";
+import { DrawingClip } from "./clip.js";
 
 // The lines of a hatch, and the measure of the area they fill. Pure
 // TypeScript, like the writers that draw them: a hatch is stored as its
@@ -73,7 +74,7 @@ export class Hatches {
    * The lines a hatch is drawn as, each from end to end: parallel, at the
    * pattern's angle and spacing, one of them through the hatch's `origin`,
    * each cut to the area — inside the outer border, outside every hole —
-   * and to the hatch's `clip` circle when it has one. A curved border is
+   * and to the hatch's `clip` when it has one. A curved border is
    * followed within a fraction of a line's width, so an end lies on it to
    * the eye at any zoom a sheet is read at.
    */
@@ -131,10 +132,21 @@ export class Hatches {
     return lines;
   }
 
-  /** The stretch of a segment inside a circle, or null; the segment itself without a circle. */
-  private static within(segment: [Vec2, Vec2], clip: SheetHatch['clip']): [Vec2, Vec2] | null {
-    if (!clip) {
+  /** The stretch of a segment inside what the hatch is kept to — every one of its shapes — or null; the segment itself without one. */
+  private static within(segment: [Vec2, Vec2], clips: SheetHatch['clip']): [Vec2, Vec2] | null {
+    if (!clips) {
       return segment;
+    }
+    if (Array.isArray(clips)) {
+      let kept: [Vec2, Vec2] | null = segment;
+      for (const shape of clips) {
+        kept = kept && Hatches.within(kept, shape);
+      }
+      return kept;
+    }
+    const clip = clips as Exclude<SheetHatch['clip'], undefined | unknown[]>;
+    if (!DrawingClip.isCircle(clip)) {
+      return DrawingClip.segment(segment[0], segment[1], clip, 1e-12);
     }
     const [a, b] = segment;
     const [dx, dy] = [b.x - a.x, b.y - a.y];

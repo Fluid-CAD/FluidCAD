@@ -170,6 +170,33 @@ describe('a drawing file rendered by the server', () => {
     }
   });
 
+  it('lists the other kinds of view and what a view is cut to', async () => {
+    const data = await render(read('bracket.drawing.js')
+      .replace(`view, projectedView`, `view, projectedView, sectionView, detailView, auxiliaryView`)
+      .replace(`view(bracket, 'iso').at(330, 230).scale(1, 2).hiddenLines(false);`, [
+        `auxiliaryView(front, [0, 0], [40, 40]).aligned(false).at(330, 230).crop({ center: [0, 0], radius: 30 });`,
+        `sectionView(front).through([40, 0]).half().aligned(false).at(330, 120).break({ from: -10, to: 10, direction: 'vertical', gap: 3 });`,
+        `detailView(front).rectangle([30, -5], [50, 15]).at(330, 40);`,
+      ].join('\n  ')));
+    const rows = data.drawing!.rows.filter((row: any) => ['auxiliary-view', 'section-view', 'detail-view'].includes(row.kind));
+    expect(rows.map((row: any) => [row.kind, row.status, row.message])).toEqual([['auxiliary-view', 'ok', undefined], ['section-view', 'ok', undefined], ['detail-view', 'ok', undefined]]);
+    expect(rows[0].auxiliary).toMatchObject({ flip: false, edge: [{ kind: 'point', at: [0, 0] }, { kind: 'point', at: [40, 40] }], line: { model: [[0, 0], [40, 40]] } });
+    expect(rows[0].crop).toMatchObject({ kind: 'circle', center: [0, 0], radius: 30, boundary: false });
+    expect(rows[1].section).toMatchObject({ kind: 'half', half: 'end', stepped: false, named: null });
+    expect(rows[1].breaks).toMatchObject([{ direction: 'vertical', from: -10, to: 10, gap: 3, ownGap: true }]);
+    expect(rows[2].detail).toMatchObject({ shape: 'rectangle', circle: null, rectangle: { model: { from: [30, -5], to: [50, 15] } } });
+
+    const views = engine.getSceneSummary()!.drawing!.sheets[0].views.slice(-3);
+    expect(views).toMatchObject([
+      { kind: 'auxiliary-view', status: 'ok', line: [[0, 0], [40, 40]], crop: { center: [0, 0], radius: 30 } },
+      { kind: 'section-view', status: 'ok', section: 'half', breaks: [{ direction: 'vertical', from: -10, to: 10, gap: 3 }] },
+      { kind: 'detail-view', status: 'ok', rectangle: { from: [30, -5], to: [50, 15] } },
+    ]);
+    // The broken view's sheet view carries its strips, for whoever maps the page to the model.
+    const sheetViews = data.drawing!.drawing.sheets[0].views as any[];
+    expect(sheetViews.find((view) => view.id === rows[1].id).breaks).toEqual([{ axis: 'y', from: -10, to: 10, gap: 3 }]);
+  });
+
   it('builds no part the drawing exports on the side, and no leftover definition', async () => {
     const code = read('bracket.drawing.js').replace(
       `export const bracketDrawing`,

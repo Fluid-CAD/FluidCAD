@@ -539,9 +539,10 @@ const VIEW_CALLEE = 'view';
 
 /**
  * The calls that make a view from another view — their first argument is the
- * parent, whose model they show: a projected view, a section, a detail.
+ * parent, whose model they show: a projected view, a section, a detail, an
+ * auxiliary view.
  */
-const DERIVED_VIEW_CALLEES: ReadonlySet<string> = new Set(['projectedView', 'sectionView', 'detailView']);
+const DERIVED_VIEW_CALLEES: ReadonlySet<string> = new Set(['projectedView', 'sectionView', 'detailView', 'auxiliaryView']);
 
 /** Whether a view shows the declaration's model, another model, or cannot be followed to one. */
 type ViewModel = 'shown' | 'other' | 'unknown';

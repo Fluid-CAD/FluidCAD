@@ -3,7 +3,7 @@ import type { Edge } from "../../common/edge.js";
 import { EdgeQuery } from "../../oc/edge-query.js";
 import { FaceOps } from "../../oc/face-ops.js";
 import { FaceQuery } from "../../oc/face-query.js";
-import { CENTERLINE_LAYER, Sheets } from "../../io/drawing/index.js";
+import { CENTERLINE_LAYER, Curves, Sheets } from "../../io/drawing/index.js";
 import type { DimensionStyle, SheetEntity, Vec2 } from "../../io/drawing/index.js";
 import { mmTol } from "../../units/tolerance.js";
 import { withUnit } from "../../units/registry.js";
@@ -17,6 +17,8 @@ const SIDE_ON = 1e-6;
 const SAME_PLACE_MM = 1e-6;
 /** A circle covered to within this (radians) is whole. */
 const WHOLE_TURN = 1e-6;
+/** How many steps a circle is looked for in, in a view that may show only part of it. */
+const WHOLE_STEPS = 72;
 
 /** The centerlines and center marks of one view, in paper millimetres: what is drawn, and where each is. */
 export type ViewCenterlineSet = {
@@ -45,10 +47,14 @@ export type ViewCenterlineSet = {
  * (`centerline()`, `centerMark()`).
  */
 export class ViewCenterlines {
-  static of(placed: PlacedView, style: DimensionStyle, source: string): ViewCenterlineSet {
+  /**
+   * `keep`, when given, says of a cylinder seen along its axis whether its
+   * mark is wanted, by where its centre is in the view's drawing: a cropped
+   * or a broken view leaves out the ones whose middle it does not show.
+   */
+  static of(placed: PlacedView, style: DimensionStyle, source: string, keep?: (center: Vec2) => boolean): ViewCenterlineSet {
     return withUnit(placed.drawing.unit, () => {
       const tolerance = mmTol(SAME_PLACE_MM);
-      const [nx, ny, nz] = placed.frame.normal;
       const near = (a: number, b: number) => Math.abs(a - b) <= tolerance;
 
       /** Cylinders seen along their axis, by where that axis is seen: the radii there, and how much of a turn each has. */
@@ -64,6 +70,9 @@ export class ViewCenterlines {
             continue;
           }
           const direction = axis.direction.normalize();
+          // The frame this cylinder is seen in: the view's, or that of the piece of an unfolded section it lies in.
+          const frame = DimensionAnchors.frameAt(placed, axis.origin);
+          const [nx, ny, nz] = frame.normal;
           const towards = Math.abs(direction.x * nx + direction.y * ny + direction.z * nz);
           const sweep = ViewCenterlines.sweepOf(face);
           if (towards >= 1 - 1e-9) {
@@ -83,8 +92,7 @@ export class ViewCenterlines {
             }
           } else if (towards <= SIDE_ON) {
             const origin = DimensionAnchors.seen(placed, axis.origin);
-            const tip = DimensionAnchors.seen(placed, { x: axis.origin.x + direction.x, y: axis.origin.y + direction.y, z: axis.origin.z + direction.z });
-            let along: Vec2 = { x: tip.x - origin.x, y: tip.y - origin.y };
+            let along: Vec2 = DimensionAnchors.direction(frame, direction);
             // One sign for a direction and its reverse, so two cylinders on one axis are found on one line.
             if (along.x < -1e-12 || (Math.abs(along.x) <= 1e-12 && along.y < 0)) {
               along = { x: -along.x, y: -along.y };
@@ -121,8 +129,11 @@ export class ViewCenterlines {
       const factor = Sheets.factor(placed);
       const whole = (entry: { sweep: number; shown: boolean }) => entry.shown && entry.sweep >= 2 * Math.PI - WHOLE_TURN;
       for (const group of ends) {
-        const radii = group.radii.filter(whole).map((entry) => entry.radius);
-        if (radii.length > 0) {
+        // In a view that shows a cut or a part of the model, a whole cylinder may be drawn in part: its circle has to be there whole.
+        const partial = placed.drawing.regions !== undefined || placed.crop !== undefined || (placed.breaks?.length ?? 0) > 0;
+        const radii = group.radii.filter(whole).map((entry) => entry.radius)
+          .filter((radius) => !partial || ViewCenterlines.drawnWhole(placed, group.center, radius, tolerance));
+        if (radii.length > 0 && (!keep || keep(group.center))) {
           ViewCenterlines.mark(set, Sheets.toPaper(placed, group.center), Math.max(...radii) * factor, style, source);
         }
       }
@@ -174,6 +185,38 @@ export class ViewCenterlines {
     const to = { x: b.x + by.x, y: b.y + by.y };
     set.entities.push({ kind: 'curve', layer: CENTERLINE_LAYER, width: 'narrow', lineType: 'chain', curve: { kind: 'line', a: from, b: to }, source });
     set.lines.push([from, to]);
+  }
+
+  /**
+   * Whether the view's drawing has the whole circle of `radius` about
+   * `center`: the curves that run along it — circles, arcs, or whatever a
+   * rim that is no plain circle is drawn as — cover the turn together.
+   */
+  private static drawnWhole(placed: PlacedView, center: Vec2, radius: number, tolerance: number): boolean {
+    const slack = Math.max(tolerance * 10, radius * 1e-3);
+    const covered = new Array<boolean>(WHOLE_STEPS).fill(false);
+    for (const { curve } of placed.drawing.entities) {
+      if (curve.kind === 'line') {
+        continue;
+      }
+      const box = Curves.bounds(curve);
+      // Roughly first: a spline's box is that of its poles, which lie outside the curve.
+      const reach = radius * 2;
+      if (box.min.x < center.x - reach || box.max.x > center.x + reach || box.min.y < center.y - reach || box.max.y > center.y + reach) {
+        continue;
+      }
+      if (curve.kind === 'circle' && Math.abs(curve.radius - radius) <= slack && Math.hypot(curve.center.x - center.x, curve.center.y - center.y) <= slack) {
+        return true;
+      }
+      for (const point of Curves.sample(curve, WHOLE_STEPS * 4)) {
+        const [dx, dy] = [point.x - center.x, point.y - center.y];
+        if (Math.abs(Math.hypot(dx, dy) - radius) <= slack) {
+          const turn = (Math.atan2(dy, dx) + 2 * Math.PI) % (2 * Math.PI);
+          covered[Math.min(WHOLE_STEPS - 1, Math.floor((turn / (2 * Math.PI)) * WHOLE_STEPS))] = true;
+        }
+      }
+    }
+    return covered.every(Boolean);
   }
 
   /** How much of a turn about its axis a cylindrical face covers, by its widest circular rim; a whole turn for a rim that closes. */

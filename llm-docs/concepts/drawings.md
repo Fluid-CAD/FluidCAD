@@ -145,11 +145,21 @@ and 30 in the top view and 50 in the side view, each read from the part.
   a circle in the view that looks along it, and two outline lines in a view
   from the side.
 - **Leave placement to the engine at first.** A dimension with no
-  `.labelAt()` stands outside its view, clear of the other views; write the
-  shorter of two on one side first. A note with a leader and no `.at()` is
-  put outside the view it points into.
+  `.labelAt()` stands outside its view, clear of the other views, the
+  other dimensions, notes, labels and letters; on one side the shorter
+  takes the row nearer the view, whatever order they are written in. A
+  note with a leader and no `.at()` is put outside the view it points
+  into. All of this is worked out again on every render: an unplaced
+  value moves out when the part grows and may move when a dimension is
+  added beside it.
+- **`.labelAt()` and a note's `.at()` pin.** A pinned thing never moves,
+  and everything automatic keeps clear of it. Nothing moves it off a part
+  that has grown, so a pinned dimension can end up across a view: change
+  its `.labelAt()`, or take it away.
 - **The view draws centerlines and center marks of holes and bosses by
   itself.** `centerline()` and `centerMark()` are for what that leaves out.
+  A view leaves its own one out where a `centerMark()`, a `centerline()`
+  or a cutting line draws at the same place.
 - **Values are stated in the drawing's unit**, the project's `"unit"`
   (`mm` without one), with a comma before the decimals on an `'iso'` sheet
   and a point on an `'asme'` one.
@@ -240,19 +250,29 @@ export const mountSections = drawing('Mount sections', () => {
 - **Where it lands**: lined up with its parent across the cutting line, on
   the side the sheet's projection gives (first angle: where the arrows
   point; third angle: behind them), 20 mm off. `.at(x, y)` slides it along
-  that line; `.aligned(false)` frees it. Two sections of one parent that
-  look the same way land on the same spot: move one. A detail is free:
-  `.at(x, y)` is where the middle of its boundary lands, and unplaced it
-  sits to the right of its parent.
+  that line; `.aligned(false)` frees it. A section, detail, projected or
+  auxiliary view with no `.at()` takes the next free place along its
+  rule, clear of the other views and the title block: a second section of
+  one parent that looks the same way lands beyond the first. A detail is
+  free: `.at(x, y)` is where the middle of its boundary lands, and
+  unplaced it sits to the right of its parent, further right past a view
+  in the way.
+- **The cutting line's length**: a line through one point, or a
+  `.stepped()` one, states no ends and is lengthened until its arrow and
+  letter are clear of what is on the sheet. A line through two stated
+  points is not.
 - **Letters and labels**: each section and detail takes the next letter of
   the drawing in file order (A, B, C, … without I, O, Q) unless
   `.label('A')`. Under a section: `A–A`, `SECTION A–A` on an `'asme'`
   sheet; under a detail: `B (2 : 1)`, `DETAIL B  SCALE 2 : 1`. The parent
   shows the cutting line with arrows and letters, or the detail's boundary
-  with its letter. An auxiliary view draws nothing on its parent.
+  with its letter. An auxiliary view draws nothing on its parent. The
+  label under a section or a detail sits below the automatic dimension
+  rows there and moves to clear a detail's circle or a placed dimension.
 - **Hatch**: 45°, 3 mm of paper; `.hatch({ angle, spacing })` or
   `.hatch(false)` on the section, or `style.section` on the sheet. One
-  pattern for every body. A detail of a section is hatched like it.
+  pattern for every body. A detail of a section is hatched like it. Hatch
+  lines are left out round a text that lies on them.
 - **Dimension a section through the part's features**, as in any view. A
   through hole cut along its axis is two outline lines and
   `diameter(a.feature('Bore').internalFaces())` states its diameter. The
@@ -419,9 +439,9 @@ State these to the user up front when the request needs them:
   weld symbols, no tables or balloons.
 - **A dimension reads, it never drives**: it cannot change the part, and
   its value cannot be typed over.
-- **No overlap is reported**: an unplaced dimension is put clear of its
-  view and of what is written beside it, but one placed with `.labelAt()`,
-  or a note with `.at()`, goes where it says. Read the SVG.
+- **No overlap is reported**: what the engine places keeps clear of the
+  rest, but a dimension placed with `.labelAt()`, or a note with `.at()`,
+  goes where it says, and two such are not kept apart. Read the SVG.
 - **Parts only**: an assembly as a view's model is a row error.
 - **Solids only**: surfaces are left out with a warning; a part of surfaces
   alone is a row error.
@@ -433,16 +453,17 @@ State these to the user up front when the request needs them:
   be referenced: dimensions go through the part's features.
 - **A part's `section()` as a cut** must be written at the top level of
   the part and be square to the parent view.
-- **Letters and labels are placed by rule**: section letters, detail
-  letters and view labels can land on each other, on a dimension or on the
-  part, and hatch lines are not interrupted under text. Read the SVG and
-  move a view or a cut.
+- **A cutting line through two stated points is not lengthened**: its
+  letters stand at the ends given and can land on something placed there.
+  A detail's letter stands on the part when no place beside its boundary
+  is free. Read the SVG and move a view or a cut.
 - **An auxiliary view** draws the whole part (crop it) and puts no arrow
   or letter on its parent.
 - **A broken view**: a centerline along the part runs across the blank.
-- **Nothing lays views out in code**: a view written by hand is placed with
-  `.at(x, y)`, and nothing keeps views from overlapping (the app's Create
-  drawing… lays out a new drawing's views).
+- **Views placed with `.at()` are not kept apart**: a `view()` needs its
+  `.at(x, y)`, and two placed views can overlap. Only a projected,
+  section, detail or auxiliary view with no `.at()` takes a free place
+  (the app's Create drawing… lays out a new drawing's views).
 - **One drawing per file.**
 - **The title block is fixed**: its cells are filled in by FluidCAD and
   cannot be edited, added to or moved.

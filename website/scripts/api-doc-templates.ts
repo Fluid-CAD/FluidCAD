@@ -790,7 +790,7 @@ function dimensionMethods(what: string): string {
 labelAt(u: number, v: number): this
 \`\`\`
 
-Places the value, in the dimension's own frame, so the placement follows the geometry when the part changes or the view moves. Both numbers are millimetres of paper, whatever the view's scale. ${frame} Without it the value is placed clear of its view and of what is already written beside it.
+Places the value, in the dimension's own frame, so the placement follows the geometry when the part changes or the view moves. Both numbers are millimetres of paper, whatever the view's scale. ${frame} Without it the sheet places the value: outside its view, clear of the other views, dimensions, notes, labels and letters, and again in every render, so it moves out when the part grows and may move when a dimension is added beside it. \`.labelAt()\` pins it: the value stays where it was put, and what the sheet places keeps clear of it.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -1005,7 +1005,7 @@ The view is also how a dimension, a centerline or a note names the part's geomet
 at(x: number, y: number): this
 \`\`\`
 
-Places the view: where the part's origin, seen in this view, lands on the sheet, in paper millimetres from the bottom-left corner, Y up. A view never placed is centred in its sheet's frame. A projected view stays lined up with its parent: only \`x\` counts for a view on the left or the right, only \`y\` for one above or below. One never placed sits 20 mm from its parent's edge.
+Places the view: where the part's origin, seen in this view, lands on the sheet, in paper millimetres from the bottom-left corner, Y up. A view never placed is centred in its sheet's frame. A projected view stays lined up with its parent: only \`x\` counts for a view on the left or the right, only \`y\` for one above or below. One never placed sits 20 mm from its parent's edge, and further out along the same line where another view or the title block is in the way.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -1381,7 +1381,7 @@ A section that cannot be built is an error on its own row, and the rest of the s
 
 - A section of a section cuts the whole model again: the first cut is not kept.
 - One hatch pattern for all the bodies of the part.
-- The letters and the label are placed by rule: they do not move out of each other's way, and hatch lines are not interrupted under text.
+- A cutting line through two stated points is not lengthened: its letters stand at the ends given. One through a single point, or a stepped one, is lengthened until its arrow and letter are clear.
 `,
 
   DetailView: (type) => `---
@@ -1440,7 +1440,7 @@ detailView(front).rectangle([20, 0], [45, 14]);
 at(x: number, y: number): this
 \`\`\`
 
-Where the middle of the circle or the rectangle lands on the sheet, in paper millimetres from the bottom-left corner, Y up. Both numbers count. A detail never placed sits to the right of its parent, 20 mm from its edge, level with the circle on the parent.
+Where the middle of the circle or the rectangle lands on the sheet, in paper millimetres from the bottom-left corner, Y up. Both numbers count. A detail never placed sits to the right of its parent, 20 mm from its edge, level with the circle on the parent, further to the right where another view is in the way, and at the nearest free place where that line has no room.
 
 ### label()
 

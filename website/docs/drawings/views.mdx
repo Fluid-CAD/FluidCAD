@@ -48,6 +48,7 @@ Press **Esc**, click **Cancel** or click **Insert view** again to put the tool d
 - A projected view that is lined up with its parent slides along the line between the two only. To move it anywhere, clear **Aligned with parent** in its properties first.
 - The drop lands on a whole millimetre. A view that is free to move is also held level with, or straight above, another view's origin when it comes close: a dashed line shows what it is held to. Hold **Alt** or **Ctrl** while dragging to snap to nothing.
 - Press **Esc** while dragging to put the view back.
+- Dropping a view writes its `.at()`. A view you placed stays there; the automatic dimensions, labels and letters on the sheet are placed again round it.
 - With a view picked, the **arrow keys** nudge it 1 mm, and 10 mm with **Shift**.
 
 ### View properties
@@ -167,6 +168,7 @@ A tangent edge is a smooth join between two faces, such as the border of a fille
 - **Which face it shows** follows from the sheet: on a first angle sheet the view below the front view is the top view, on a third angle sheet it is the bottom view. See [First and third angle](/docs/drawings/sheets#first-and-third-angle).
 - **It stays lined up** with its parent. A view on the left or the right is at its parent's height; a view above or below is in its parent's column.
 - **It sits 20 mm from its parent's edge** unless `.at(x, y)` moves it, and `.at()` moves it along the line between the two only: `x` counts for a view on the left or the right, `y` for a view above or below. The other number is ignored.
+- **With no `.at()` it takes the next free place** on its side: where another view or the title block is in the way, it goes further out along the same line. [Section](/docs/drawings/section-views#where-the-section-sits), [detail](/docs/drawings/detail-views#scale-place-and-letter) and auxiliary views do the same along their own rule. A view you placed with `.at()` stays where you put it, and nothing moves it off another view.
 - **It takes its parent's scale, hidden lines, tangent edges and centerlines** unless it sets its own.
 - **`.aligned(false)` frees it** from its parent's line: `.at(x, y)` then places it anywhere on the sheet, both numbers counting — `projectedView(front, 'right').aligned(false).at(300, 60)`. It still shows the same face and still takes its parent's scale. `.aligned(true)`, or no call, lines it up again.
 - **It follows its parent.** Move, scale or turn the parent and its projected views move with it.

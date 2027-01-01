@@ -41,6 +41,8 @@ The parent can be any view, a [section](#a-detail-of-a-section) included. The de
 
 The tool writes the statement with a letter and a name of its own, `.label('C').name('Detail view 1')`, so the letter stays when you add or remove another detail. The letter is the next one no section or detail of the drawing has.
 
+The letter beside the boundary and the label under the detail are placed for you, clear of the other text on the sheet, and placed again on every change.
+
 ### Change a detail
 
 - **Drag the detail** to move it anywhere on the sheet.
@@ -77,15 +79,21 @@ Nothing is drawn again for a detail: its lines are the parent's, cut at the boun
 | Method | Sets | When left out |
 |---|---|---|
 | `.scale(paper, model)` | The detail's scale | Twice the parent's: 2:1 for a parent at 1:1 |
-| `.at(x, y)` | Where the middle of the circle or rectangle lands on the sheet | To the right of the parent, 20 mm from its edge |
+| `.at(x, y)` | Where the middle of the circle or rectangle lands on the sheet | To the right of the parent, 20 mm from its edge, or the next free place |
 | `.label(letter)` | The detail's letter | The next letter no section or detail has |
 | `.name(label)` | The row's name in the timeline | "Detail view 1", … |
 
 `.at()` places the middle of the boundary. For other views it places the part's origin.
 
+A detail with no `.at()` sits to the right of its parent, level with the boundary. Where another view is in the way it goes further to the right, and with no room on that line to the nearest free place on the sheet.
+
 A detail is lined up with nothing, so `.aligned()` is an error on its row.
 
 The label always states the scale: `B (2 : 1)` on an `'iso'` sheet, `DETAIL B  SCALE 2 : 1` on an `'asme'` sheet. Details share their letters with [section views](/docs/drawings/section-views#hatch-and-letters).
+
+The label sits under the detail, below the rows of automatic dimensions there, and moves to clear a dimension you placed. The letter on the parent is tried round the boundary, up and to the right first, and stands at the first place that is clear and not on a hatched face. Where every place is taken it stands on the hatch, and the hatch lines are left out round it.
+
+The boundary on the parent is an obstacle too: the label under a section moves down to clear a detail's circle drawn on it.
 
 ## A detail of a section
 
@@ -100,6 +108,8 @@ The numbers of `.circle()` are in the section's own plane, which is not the plan
 ## Dimensions on a detail
 
 A detail is a view, so it is dimensioned as any other: with the [Dimension tool](/docs/drawings/dimensions#with-the-mouse), or in code, where `b.feature('Bore').internalFaces()` names the bore as the detail shows it. A dimension states the part's size, not the enlarged one. See [Dimensions](/docs/drawings/dimensions).
+
+An unplaced dimension stands outside the detail's boundary, and its extension lines start where the edges the detail shows end.
 
 What lies outside the boundary is not in the detail. A dimension to it is [dangling](/docs/drawings/references#dangling): "… is not visible in this view".
 
@@ -116,5 +126,5 @@ What lies outside the boundary is not in the detail. A dimension to it is [dangl
 ## Limits
 
 - The boundary is a circle or a rectangle. There is no leader from the boundary to the detail.
-- The letter on the parent and the label are placed by rule and can land on other text or on the part.
+- The letter on the parent stands on the part when no place beside the boundary is free.
 - In a small detail, the middle or the end of a line may be where the boundary cut it, not a point of the part. The Dimension tool does not take such a point: pick the line itself.

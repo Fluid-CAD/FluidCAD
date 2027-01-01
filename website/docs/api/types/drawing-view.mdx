@@ -22,7 +22,7 @@ The view is also how a dimension, a centerline or a note names the part's geomet
 at(x: number, y: number): this
 ```
 
-Places the view: where the part's origin, seen in this view, lands on the sheet, in paper millimetres from the bottom-left corner, Y up. A view never placed is centred in its sheet's frame. A projected view stays lined up with its parent: only `x` counts for a view on the left or the right, only `y` for one above or below. One never placed sits 20 mm from its parent's edge.
+Places the view: where the part's origin, seen in this view, lands on the sheet, in paper millimetres from the bottom-left corner, Y up. A view never placed is centred in its sheet's frame. A projected view stays lined up with its parent: only `x` counts for a view on the left or the right, only `y` for one above or below. One never placed sits 20 mm from its parent's edge, and further out along the same line where another view or the title block is in the way.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|

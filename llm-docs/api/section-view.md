@@ -158,8 +158,12 @@ sheet behind them. It sits 20 mm from the parent's edge. `.at(x, y)` moves
 it along that line only; `.aligned(false)` frees it, and `.at(x, y)` then
 places it anywhere (where the part's origin lands, as for any view).
 
-Two sections of one parent that look the same way land on the same spot:
-move one with `.at()`.
+A section with no `.at()` takes the next free place along that line: a
+second section of one parent that looks the same way lands beyond the
+first. A cutting line through one point, or a `.stepped()` one, is
+lengthened until its arrow and letter are clear of what is on the sheet;
+one through two stated points is not. The label under the view sits below
+the automatic dimension rows there.
 
 ## Dimensioning a section
 
@@ -203,8 +207,8 @@ of the sheet renders.
 - A section of a section cuts the whole model again; the first cut is not
   kept.
 - One hatch pattern for every body.
-- Letters and labels are placed by rule: they can land on each other or on
-  a dimension, and hatch lines are not interrupted under text.
+- A cutting line through two stated points is not lengthened: its letters
+  stand at the ends given and can land on something placed there.
 - An unfolded section can leave out, or draw twice, what lies in the wedge
   behind a corner of its line.
 - No removed, revolved or broken-out sections, and no section of an

@@ -75,6 +75,8 @@ Dimensions work the same on [section](/docs/drawings/section-views#dimensions-on
 
 Drag a dimension's value to move it. The dimension line, or the leader, follows. The drop writes the statement's `.labelAt()` and is one step of **Undo**. Press <kbd>Esc</kbd> while dragging to put it back.
 
+Dragging a value pins it. A pinned dimension stays where you put it, and everything FluidCAD places itself keeps clear of it. A dimension you have not placed is placed again on every change: see [Where a dimension is placed](#where-a-dimension-is-placed).
+
 ![The length's value dragged away from the view: the dimension line follows it](/img/docs/ui/drawing-dimension-drag.png)
 
 ### Dimension properties
@@ -169,9 +171,21 @@ In a view that sees a cylinder from the side, `diameter()` is drawn between its 
 
 ## Where a dimension is placed
 
-A dimension with no `.labelAt()` is placed outside its view's outline. Each further one on the same side stands a step beyond the one before, in the order the statements are written, so write the shorter one first. A dimension that does not fit between two views goes to the free side.
+A dimension with no `.labelAt()` is placed by FluidCAD, and placed again on every change to the drawing or the part:
 
-A placed dimension keeps its `.labelAt()` when the part changes: the value stays that far from what it measures. Nothing moves it out of the way of a part that has grown, or of another dimension: drag it, or use **Reset position**.
+- It stands outside its view's outline, clear of the other views, of the other dimensions, of notes, and of the letters and labels of sections and details.
+- Dimensions on one side of a view stand in rows. The shorter one takes the row nearer the view, whatever order the statements are written in.
+- A dimension that does not fit between two views goes to the free side.
+- It moves out when the part grows, and it may move when a dimension is added beside it. A dimension added to another view does not move it.
+
+`.labelAt()` pins a dimension. Dragging a value writes it.
+
+- A pinned dimension never moves by itself. The value stays that far from what it measures when the part changes.
+- Everything placed automatically keeps clear of it.
+- Nothing moves it out of the way of a part that has grown, so a pinned dimension can end up across a view. Drag it to where it belongs, or use **Reset position** to have FluidCAD place it again.
+- Two pinned dimensions are not kept apart from each other.
+
+On a [crop](/docs/drawings/auxiliary-crop-break#cropped-views) or a [detail](/docs/drawings/detail-views), an unplaced dimension stands outside the boundary, and its extension lines start where the drawn edges end.
 
 ## When a dimension cannot be drawn
 

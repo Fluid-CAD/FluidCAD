@@ -37,6 +37,8 @@ Everything below writes the section's statement for you, and each action is one 
 
 The line through one point runs up the paper. Press <kbd>Tab</kbd> to turn it across the paper. The cut goes through the whole part, whatever the length of the line. The section is seen from the side of the line the pointer is on, so it lands on that side on a first angle sheet.
 
+The letters at the ends of the line and the label under the section are placed for you, clear of the dimensions and the other text on the sheet. They are placed again on every change, so they move when something comes to lie where they were.
+
 ![The Section view tool: the bore of the flange picked in the plan view, a cutting line through it up the paper, and a box on the right where the section lands](/img/docs/ui/drawing-section-place.png)
 
 For a line through several points, click again inside the view before you place the section:
@@ -84,7 +86,7 @@ Pick the section, on the sheet or in the timeline. Its cutting line gets handles
 
 The other fields are a [view's](/docs/drawings/views#view-properties). **Hidden lines** is off for a section unless you turn it on.
 
-Changing the **Kind** can take the section's `.at()` away: it is then placed by the rule again. Drag it back.
+Changing the **Kind** can take the section's `.at()` away: it is then placed by the rule again, at the next free place along its line. Drag it back.
 
 ### Delete a section
 
@@ -126,6 +128,13 @@ Each chained method sets one thing about the section:
 | `.flip()` | Looks the other way. The arrows turn round |
 
 The cut goes through the whole part, whatever the length of the line. `.vertical()` and `.horizontal()` are for a line through one point: with two points they are an error on the section's row.
+
+How long the line is drawn depends on the statement:
+
+- **A line through one point, and a `.stepped()` line**, state no ends. The line runs across the parent's outline and a little past it. Each end is then carried further out, a step at a time, until its arrow and its letter are clear of what is on the sheet, such as a dimension placed beside the view.
+- **A line through two stated points** ends at those points and is not lengthened. Its arrows and letters stand at the ends you gave.
+
+Where the cutting line runs along a centerline or a center mark of the parent, the view leaves its own one out there, so the two are not drawn on top of each other.
 
 ![The top view of the block with three cutting lines: A across the paper through the bore with its section below, and B and C up the paper through the two holes, seen from either side](/img/docs/drawings/section-line.png)
 
@@ -190,13 +199,17 @@ A drawing hands out letters in the order of the file: A, B, C and so on, with I,
 
 The label under the view is `A–A` on an `'iso'` sheet and `SECTION A–A` on an `'asme'` sheet. It states the scale as well when the section's scale is not its parent's: `A–A (2 : 1)`, or `SECTION A–A  SCALE 2 : 1`.
 
+The label sits below the rows of automatic dimensions under the section. It moves a line further down, or above the view, to clear a detail's circle or a dimension you placed.
+
+Where a text lies on the hatch, such as a dimension's value or a detail's letter, the hatch lines are left out round it.
+
 ## Where the section sits
 
 A section is lined up with its parent, square to the cutting line, 20 mm from the parent's edge. The side follows from the sheet's [projection](/docs/drawings/sheets#first-and-third-angle): on a first angle sheet (`'iso'`) it sits where the arrows point, on a third angle sheet (`'asme'`) behind them.
 
 - `.at(x, y)` moves it along that line only: `x` counts for a section beside its parent, `y` for one above or below.
 - `.aligned(false)` frees it. `.at(x, y)` then places it anywhere, as for a [view](/docs/drawings/views).
-- Two sections of one parent that look the same way land on the same spot: move one with `.at()`.
+- A section with no `.at()` takes the next free place along that line, clear of the other views and the title block. A second section of one parent that looks the same way lands beyond the first. With no room on that side, it goes to the other side of the parent, or to the nearest free place on the sheet.
 
 A section takes its parent's scale, tangent edges and centerlines unless it sets its own. It draws no hidden lines unless `.hiddenLines(true)` asks for them. `.rotate()` and `.configuration()` are not for a section: turn the parent, or set the configuration on it.
 
@@ -230,6 +243,6 @@ A section that cannot be built is an error on its own row. The rest of the sheet
 - The faces the cut makes cannot be referenced. Dimensions go through the part's own features.
 - A section of a section cuts the whole part again. The first cut is not kept.
 - Every body is hatched with the same pattern.
-- Letters and labels are placed by rule. They can land on each other or on a dimension, and the hatch is not interrupted under text.
+- A cutting line through two stated points is not lengthened, so its letters can land on something placed at its ends. A section you placed with `.at()` is not moved off another view.
 - There are no removed, revolved or broken-out sections, and no section of an assembly.
 - In a DXF the hatch is written as lines, not as a hatch object: see [Export](/docs/import-export/export#a-sheet-as-a-dxf).

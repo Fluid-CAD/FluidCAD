@@ -95,7 +95,8 @@ is not visible in this view.`).
 
 ## Limits
 
-- The letter on the parent and the label are placed by rule and can land on
-  other text or on the part.
+- The letter on the parent and the label keep clear of what is on the
+  sheet; the letter stands on the part, its hatch left out round it, only
+  when no place beside the boundary is free.
 - No detail boundary other than a circle or a rectangle, and no leader
   from the boundary to the detail.

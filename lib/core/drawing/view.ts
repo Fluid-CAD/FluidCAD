@@ -122,6 +122,8 @@ export function projectedView(parent: DrawingViewObject, side: ViewSide): Drawin
  * the sheet's projection puts a view seen that way (first angle: where the
  * arrows point; third angle: behind them), 20 mm from the parent's edge
  * unless `.at(x, y)` moves it along that line; `.aligned(false)` frees it.
+ * One never placed goes on along that line past a view in its way, so a
+ * second section looking the same way lands beyond the first.
  * It takes its parent's scale, tangent edges and centerlines unless it sets
  * its own, and draws no hidden lines unless `.hiddenLines(true)` asks.
  *

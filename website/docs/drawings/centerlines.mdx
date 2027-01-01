@@ -25,6 +25,8 @@ For every whole cylinder of the part, a hole or a boss:
 
 These are not statements and have no rows. They follow the part.
 
+A view leaves its own center mark or centerline out where something else draws there: a `centerMark()` or a `centerline()` written at the same place, or the cutting line of a [section](/docs/drawings/section-views#where-it-cuts) that runs along it. The one thing is drawn once.
+
 `.centerlines(false)` on a view leaves them out. In the app, pick the view and clear **Centerlines** in its properties. A projected view takes the setting from its parent unless it sets its own. The centerlines and center marks written by hand are drawn either way.
 
 An arc, such as a rounded corner, and a line of symmetry are not marked by the view: add them by hand.

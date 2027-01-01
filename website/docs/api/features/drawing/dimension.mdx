@@ -48,10 +48,13 @@ measures — in millimetres of paper. `.precision(decimals)`,
 `.prefix(text)` and `.suffix(text)` say how the value is stated; the mark
 before its decimals is the sheet's style's. `.name(label)` names the row.
 
-A dimension nobody placed stands outside its view's outline, each
-further one a step beyond the one before, and keeps the style's offset
-clear of every other view: what does not fit between two views goes to
-the free side.
+A dimension nobody placed stands outside its view's outline, clear of
+the other views, dimensions, notes, labels and letters, the shorter of
+two on one side in the row nearer the view; what does not fit between
+two views goes to the free side. It is placed again in every render, so
+it moves out when the part grows and may move when a dimension is added
+beside it. `.labelAt()` pins it: the value stays where it was put, and
+what the sheet places keeps clear of it.
 
 A reference that names nothing any more — the feature was renamed or
 removed, the edge is gone, the view no longer shows it — leaves the
@@ -112,10 +115,13 @@ measures — in millimetres of paper. `.precision(decimals)`,
 `.prefix(text)` and `.suffix(text)` say how the value is stated; the mark
 before its decimals is the sheet's style's. `.name(label)` names the row.
 
-A dimension nobody placed stands outside its view's outline, each
-further one a step beyond the one before, and keeps the style's offset
-clear of every other view: what does not fit between two views goes to
-the free side.
+A dimension nobody placed stands outside its view's outline, clear of
+the other views, dimensions, notes, labels and letters, the shorter of
+two on one side in the row nearer the view; what does not fit between
+two views goes to the free side. It is placed again in every render, so
+it moves out when the part grows and may move when a dimension is added
+beside it. `.labelAt()` pins it: the value stays where it was put, and
+what the sheet places keeps clear of it.
 
 A reference that names nothing any more — the feature was renamed or
 removed, the edge is gone, the view no longer shows it — leaves the

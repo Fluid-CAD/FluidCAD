@@ -141,11 +141,14 @@ the placement follows the geometry when the part changes or the view moves.
 | angle | out along the bisector from the corner | to its side; the arc is drawn through the value |
 
 **Leave `.labelAt()` out at first.** A dimension nobody placed stands
-outside its view's outline, each further one a step beyond the one before
-(10 mm, then 8 mm apart in both presets), clear of the other views. Write
-the shorter of two dimensions on one side first: it stands nearer the view.
-Add `.labelAt()` only to move one that collides, after reading the exported
-SVG.
+outside its view's outline, in rows (10 mm, then 8 mm apart in both
+presets), clear of the other views, dimensions, notes, labels and letters.
+On one side the shorter takes the row nearer the view, whatever order they
+are written in. It is placed again in every render: it moves out when the
+part grows and may move when a dimension is added beside it. `.labelAt()`
+pins the value: it never moves, everything automatic keeps clear of it,
+and nothing moves it off a part that has grown. Add it only where the
+automatic place is not the one wanted, after reading the exported SVG.
 
 ## Stating the value
 

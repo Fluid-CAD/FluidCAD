@@ -134,13 +134,13 @@ From the command line, `fluidcad export svg` and `fluidcad export dxf` on a draw
 ## What drawings do not do yet
 
 - **Dimensions state a size and nothing more.** There are no tolerances, no chained, baseline or ordinate dimensions, no symbols for surface finish, welds or geometric tolerances, and no tables. A `.prefix()` or a `.suffix()` is text: ` H7` is written, not looked up.
-- **Nothing keeps dimensions apart.** A dimension can lie over another, or over a view that has grown: move it.
+- **What you placed is not moved.** Dimensions, notes, labels and letters that FluidCAD places keep clear of each other and of what you placed. A dimension you dragged, or wrote with `.labelAt()`, stays where it is and can end up over a view that has grown: move it.
 - **A DXF has no dimension objects.** Dimensions are exported as lines, arrowheads and text.
 - **Parts only.** A view draws a `part()`. An assembly as a view's model is an error on that view's row.
 - **Solids only.** A view draws the part's solids. Surfaces are left out, with a warning on the view's row; a part made of surfaces alone is an error.
 - **Sections are of one part, by one cutting line.** There are no removed, revolved or broken-out sections. Every body is hatched with the same pattern, and a section of a section cuts the whole part again. See [Section views](/docs/drawings/section-views#limits).
 - **A DXF has no hatch objects.** A hatch is exported as lines.
-- **Nothing keeps views apart.** Two views can overlap, and a view can lie over the title block: move one of them. The letters and labels of sections and details can land on other text too.
+- **Views you placed are not kept apart.** A projected, section, detail or auxiliary view with no `.at()` takes a free place. Two views placed with `.at()` can overlap, and one can lie over the title block: move one of them.
 - **One drawing per file.**
 - **No PDF.** A sheet is exported as SVG, PNG or DXF.
 - **The title block is filled in for you.** Its fields cannot be edited, and the sheet has one layout of border and title block per standard.

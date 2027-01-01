@@ -15,9 +15,9 @@ import hatch from '!!raw-loader!./_examples/section-hatch.drawing.js';
 
 # Section views
 
-A section view shows the inside of a part. `sectionView(parent)` cuts the part along a line drawn on another view, the parent, and draws what is behind the cut, seen square to it. The faces the cut made are hatched. The parent shows the cutting line with an arrow and the section's letter at each end, and the section has a label under it: `A–A`.
+A section view shows the inside of a part. It cuts the part along a line drawn on another view, the parent, and draws what is behind the cut, seen square to it. The faces the cut made are hatched. The parent shows the cutting line with an arrow and the section's letter at each end, and the section has a label under it: `A–A`.
 
-You write a section in code or make it with the **Section view** tool. Either way it is a statement in the drawing file and a row in the timeline, and a view like any other: it can be moved, dimensioned, cropped and exported.
+You make a section on the sheet with the **Section view** tool, or write it in code as `sectionView(parent)`. Either way it is a statement in the drawing file and a row in the timeline, and a view like any other: it can be moved, dimensioned, cropped and exported.
 
 ![An A4 sheet: the plan view of a flange with a cutting line A through its bore, and beside it the section A–A, hatched, with the bore's diameter and two heights dimensioned](/img/docs/drawings/section-full.png)
 
@@ -25,7 +25,91 @@ You write a section in code or make it with the **Section view** tool. Either wa
 
 <ExplainedCode code={flangePart} fileName="flange.part.js" title="The part it draws" />
 
-`sectionView` is imported from `fluidcad/drawing`. It is not the [`section()`](/docs/3d-operations/section-views) of a part file, which saves a cut plane in the part. A drawing can cut where one of those cuts: see [From a section of the part](#from-a-section-of-the-part).
+## With the mouse
+
+Everything below writes the section's statement for you, and each action is one step of **Undo**.
+
+### Make a section
+
+1. Click **Section view** on the toolbar.
+2. Click in a view where the cut goes through. That view is the parent. A centre, a midpoint, an end of an edge, a circle or the outline of a hole snaps: the point is written as a reference and follows the part. Anywhere else, the point is written as numbers.
+3. Move the pointer beside the view. A box shows where the section lands, and the arrows on the line show which way it is seen. Click to place it.
+
+The line through one point runs up the paper. Press <kbd>Tab</kbd> to turn it across the paper. The cut goes through the whole part, whatever the length of the line. The section is seen from the side of the line the pointer is on, so it lands on that side on a first angle sheet.
+
+![The Section view tool: the bore of the flange picked in the plan view, a cutting line through it up the paper, and a box on the right where the section lands](/img/docs/ui/drawing-section-place.png)
+
+For a line through several points, click again inside the view before you place the section:
+
+| You click | You get |
+|---|---|
+| One point, then beside the view | A full section along the line through the point |
+| Two points, then beside the view | A full section along the line between them. A line within 5° of upright or level is squared; hold <kbd>Alt</kbd> to keep it as drawn |
+| Two points, <kbd>Tab</kbd>, then beside the view | An offset section stepped through the two points. <kbd>Tab</kbd> again turns the stepped line from up the sheet to across it, and once more goes back to the plain line |
+| Three points or more | An offset section stepped through the points, in the order you clicked them |
+
+An offset section follows a stepped line, so one view can pass through features that do not lie on one straight line. The line steps halfway between one point and the next. <kbd>Backspace</kbd> takes the last point off. <kbd>Esc</kbd> steps back, and puts the tool down when nothing is left.
+
+![An offset section being placed: the bore and a hole of the flange picked, the stepped line between them, and a box under the plan view](/img/docs/ui/drawing-section-stepped.png)
+
+The tool makes a full or an offset section. A half section, an unfolded one and a section along one of the part's own section planes are made from it: change its **Kind**, or **From the part's section**, in its [properties](#change-a-section).
+
+The tool writes the statement with a letter and a name of its own, `.label('A').name('Section view 1')`, so the letter stays when you add or remove another section. The letter is the next one no section or detail of the drawing has.
+
+:::note
+A point of a section that the cut itself made, such as the end of a cut face, belongs to no edge of the part. When you click one, FluidCAD says so. A cutting line or a detail's centre is then written as numbers; a dimension is not written. Pick the line itself, or a point of an edge the part has.
+:::
+
+### Change a section
+
+Pick the section, on the sheet or in the timeline. Its cutting line gets handles on the parent and its properties open on the right.
+
+![An offset section picked: handles on the points of its cutting line in the plan view, and its properties with Letter, Cuts through, From the part's section, Kind, Cutting line and Flip](/img/docs/ui/drawing-section-picked.png)
+
+- **Drag the section** to slide it along the line to its parent. Clear **Aligned with parent** to move it anywhere.
+- **Drag a handle** of the cutting line to move that point. A filled handle is a point that follows the part; dragging it writes numbers instead.
+- **Drag the small mark** between two points off the line to add a point there.
+
+| Field | What it does |
+|---|---|
+| **Letter** | The section's letter. Empty: the next one no section or detail has |
+| **Cuts through** | What the line's points are: a feature the cut follows, or numbers. **Remove last** takes the last point off a line with several |
+| **From the part's section** | **No — a line of its own**, or one of the part's `section()` statements. Only the ones square to the parent are listed |
+| **Kind** | **Full**, **Half**, **Offset (stepped)** or **Unfolded (aligned)**. The list offers what the number of points allows. What each one draws is shown under [Half sections](#half-sections), [Offset sections](#offset-sections) and [Unfolded sections](#unfolded-sections) |
+| **The half that is cut** | A half section only: **Towards the line's end** or **Towards the line's start** |
+| **Cutting line** | **Upright** or **Level**, for a line through one point and for a stepped line |
+| **Flip the direction it is seen in** | Turns the arrows round. A section lined up with its parent moves to its other side |
+| **Hatch the cut faces** | Off: no hatch. On: **Angle (degrees)** and **Spacing (mm)** |
+| **Aligned with parent** | Off: the section can be placed anywhere |
+
+The other fields are a [view's](/docs/drawings/views#view-properties). **Hidden lines** is off for a section unless you turn it on.
+
+Changing the **Kind** can take the section's `.at()` away: it is then placed by the rule again. Drag it back.
+
+### Delete a section
+
+Pick it and press <kbd>Delete</kbd>, or click **Delete** in its properties. When detail views were made of the section, or dimensions measure on it, a dialog lists them: they are deleted with it. One **Undo** brings all of them back.
+
+![The Delete view dialog: Section view 1 has views made of it and dimensions that measure them, with Detail view 1 and Diameter 1 listed](/img/docs/ui/drawing-section-delete.png)
+
+## In code
+
+`sectionView(parent)` is imported from `fluidcad/drawing`. It is not the [`section()`](/docs/3d-operations/section-views) of a part file, which saves a cut plane in the part. A drawing can cut where one of those cuts: see [From a section of the part](#from-a-section-of-the-part).
+
+Each chained method sets one thing about the section:
+
+| Method | Sets | When left out |
+|---|---|---|
+| `.through(...points)` | The points of the cutting line: see [Where it cuts](#where-it-cuts) | Required, unless `.section()` says where |
+| `.vertical()`, `.horizontal()` | Which way a line through one point, or a stepped line, runs | `.vertical()`: up the paper |
+| `.flip()` | The direction the section is seen in | Not flipped |
+| `.half()` | A [half section](#half-sections) | The whole line cuts |
+| `.stepped()` | An [offset section](#offset-sections) through the points | A straight line |
+| `.unfolded()` | An [unfolded section](#unfolded-sections) along a line with a bend | A straight line |
+| `.section(name)` | A cut [where a `section()` of the part cuts](#from-a-section-of-the-part) | A line of its own |
+| `.hatch(pattern)`, `.label(letter)` | The [hatch and the letter](#hatch-and-letters) | The sheet's hatch, and the next free letter |
+| `.at(x, y)`, `.aligned(bool)` | [Where the section sits](#where-the-section-sits) | Lined up with its parent, 20 mm from its edge |
+| `.name(label)` | The row's name in the timeline | "Section view 1", … |
 
 ## Where it cuts
 
@@ -118,74 +202,11 @@ A section takes its parent's scale, tangent edges and centerlines unless it sets
 
 ## Dimensions on a section
 
-A section is a view, so its dimensions are written as on any other: `a.feature('Bore').internalFaces()` names the bore as the section shows it. See [Dimensions](/docs/drawings/dimensions) and [References](/docs/drawings/references).
+A section is a view, so it is dimensioned as any other: with the [Dimension tool](/docs/drawings/dimensions#with-the-mouse), or in code, where `a.feature('Bore').internalFaces()` names the bore as the section shows it. See [Dimensions](/docs/drawings/dimensions) and [References](/docs/drawings/references).
 
-- A hole cut along its axis is two outline lines. `diameter()` of its face states its diameter across them.
+- A hole cut along its axis is two outline lines. Pick one of them, or both, with the Dimension tool, or write `diameter()` of its face: the dimension states its diameter across them.
 - A reference goes through the part's own features. The faces and edges the cut made belong to no feature and cannot be named.
 - A dimension to something the cut took away is [dangling](/docs/drawings/references#dangling): "… is not visible in this view".
-
-## With the mouse
-
-### Make a section
-
-1. Click **Section view** on the toolbar.
-2. Click in a view where the cut goes through. That view is the parent. A centre, a midpoint, an end of an edge, a circle or the outline of a hole snaps: the point is written as a reference and follows the part. Anywhere else, the point is written as numbers.
-3. Move the pointer beside the view. A box shows where the section lands, and the arrows on the line show which way it is seen. Click to place it.
-
-The line through one point runs up the paper. Press <kbd>Tab</kbd> to turn it across the paper. The section is seen from the side of the line the pointer is on, so it lands on that side on a first angle sheet.
-
-![The Section view tool: the bore of the flange picked in the plan view, a cutting line through it up the paper, and a box on the right where the section lands](/img/docs/ui/drawing-section-place.png)
-
-For a line through several points, click again inside the view before you place the section:
-
-| You click | You get |
-|---|---|
-| One point, then beside the view | A full section along the line through the point |
-| Two points, then beside the view | A full section along the line between them. A line within 5° of upright or level is squared; hold <kbd>Alt</kbd> to keep it as drawn |
-| Two points, <kbd>Tab</kbd>, then beside the view | An offset section stepped through the two points. <kbd>Tab</kbd> again turns the stepped line from up the sheet to across it, and once more goes back to the plain line |
-| Three points or more | An offset section stepped through the points, in the order you clicked them |
-
-<kbd>Backspace</kbd> takes the last point off. <kbd>Esc</kbd> steps back, and puts the tool down when nothing is left.
-
-![An offset section being placed: the bore and a hole of the flange picked, the stepped line between them, and a box under the plan view](/img/docs/ui/drawing-section-stepped.png)
-
-The tool writes the statement with a letter and a name of its own, `.label('A').name('Section view 1')`, so the letter stays when you add or remove another section.
-
-:::note
-A point of a section that the cut itself made, such as the end of a cut face, belongs to no edge of the part. When you click one, FluidCAD says so. A cutting line or a detail's centre is then written as numbers; a dimension is not written. Pick the line itself, or a point of an edge the part has.
-:::
-
-### Change a section
-
-Pick the section, on the sheet or in the timeline. Its cutting line gets handles on the parent and its properties open on the right.
-
-![An offset section picked: handles on the points of its cutting line in the plan view, and its properties with Letter, Cuts through, From the part's section, Kind, Cutting line and Flip](/img/docs/ui/drawing-section-picked.png)
-
-- **Drag the section** to slide it along the line to its parent. Clear **Aligned with parent** to move it anywhere.
-- **Drag a handle** of the cutting line to move that point. A filled handle is a point that follows the part; dragging it writes numbers instead.
-- **Drag the small mark** between two points off the line to add a point there.
-
-| Field | What it does |
-|---|---|
-| **Letter** | The section's letter. Empty: the next one no section or detail has |
-| **Cuts through** | What the line's points are: a feature the cut follows, or numbers. **Remove last** takes the last point off a line with several |
-| **From the part's section** | **No — a line of its own**, or one of the part's `section()` statements. Only the ones square to the parent are listed |
-| **Kind** | **Full**, **Half**, **Offset (stepped)** or **Unfolded (aligned)**. The list offers what the number of points allows |
-| **The half that is cut** | A half section only: **Towards the line's end** or **Towards the line's start** |
-| **Cutting line** | **Upright** or **Level**, for a line through one point and for a stepped line |
-| **Flip the direction it is seen in** | Turns the arrows round. A section lined up with its parent moves to its other side |
-| **Hatch the cut faces** | Off: no hatch. On: **Angle (degrees)** and **Spacing (mm)** |
-| **Aligned with parent** | Off: the section can be placed anywhere |
-
-The other fields are a [view's](/docs/drawings/views#view-properties). **Hidden lines** is off for a section unless you turn it on.
-
-Changing the **Kind** can take the section's `.at()` away: it is then placed by the rule again. Drag it back.
-
-### Delete a section
-
-Pick it and press <kbd>Delete</kbd>, or click **Delete** in its properties. When detail views were made of the section, or dimensions measure on it, a dialog lists them: they are deleted with it. One **Undo** brings all of them back.
-
-![The Delete view dialog: Section view 1 has views made of it and dimensions that measure them, with Detail view 1 and Diameter 1 listed](/img/docs/ui/drawing-section-delete.png)
 
 ## When a section cannot be drawn
 

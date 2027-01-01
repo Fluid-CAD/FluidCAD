@@ -10,13 +10,50 @@ import ofSection from '!!raw-loader!./_examples/detail-of-section.drawing.js';
 
 # Detail views
 
-A detail view shows a small part of another view, larger. `detailView(parent)` takes what the parent draws inside a circle or a rectangle and draws it elsewhere on the sheet at its own scale. The parent shows the boundary with the detail's letter beside it, and the detail has its boundary and a label under it: `A (2 : 1)`.
+A detail view shows a small part of another view, larger. It takes what the parent draws inside a circle or a rectangle and draws it elsewhere on the sheet at its own scale. The parent shows the boundary with the detail's letter beside it, and the detail has its boundary and a label under it: `A (2 : 1)`.
 
-You write a detail in code or make it with the **Detail view** tool. Either way it is a statement in the drawing file and a row in the timeline.
+You make a detail on the sheet with the **Detail view** tool, or write it in code as `detailView(parent)`. Either way it is a statement in the drawing file and a row in the timeline.
 
 ![An A3 sheet: the front and top views of the block, a detail A of the ramp at 2:1 and a detail B of the bore at 3:1 with its diameter](/img/docs/drawings/detail-circle.png)
 
 <ExplainedCode code={circles} fileName="detail-circle.drawing.js" />
+
+## With the mouse
+
+Everything below writes the detail's statement for you, and each action is one step of **Undo**.
+
+### Make a detail
+
+1. Click **Detail view** on the toolbar.
+2. Click the centre of the detail in a view. A centre or a midpoint snaps, and is written as a reference that follows the part.
+3. Move out to the size of the circle and click.
+4. Click where the detail goes on the sheet.
+
+Press <kbd>Tab</kbd> before the first click for a rectangle: click one corner, then the opposite one. <kbd>Esc</kbd> steps back.
+
+![The Detail view tool: the centre picked on the section of the flange, and the circle growing with the pointer](/img/docs/ui/drawing-detail-radius.png)
+
+![The detail being placed: its circle on the section, and a circle of the detail's size following the pointer on the sheet](/img/docs/ui/drawing-detail-place.png)
+
+![A rectangular detail: the first corner picked on the front view of the block and the rectangle following the pointer](/img/docs/ui/drawing-detail-rectangle.png)
+
+The parent can be any view, a [section](#a-detail-of-a-section) included. The detail is drawn at twice its parent's scale until you set its **Scale**.
+
+The tool writes the statement with a letter and a name of its own, `.label('C').name('Detail view 1')`, so the letter stays when you add or remove another detail. The letter is the next one no section or detail of the drawing has.
+
+### Change a detail
+
+- **Drag the detail** to move it anywhere on the sheet.
+- Pick the detail: its boundary on the parent gets handles. A circle has one at its centre, to move it, and one on its rim, to resize it. A rectangle has one at each corner. A filled handle is a point that follows the part; dragging it writes numbers instead.
+- Its properties have **Letter**, the **Centre** or the **Corners**, **Radius of the circle** and **Scale**, with the fields of a [view](/docs/drawings/views#view-properties).
+
+### Delete a detail
+
+Pick it and press <kbd>Delete</kbd>, or click **Delete** in its properties. Deleting a detail deletes the dimensions written on it. Deleting its parent deletes the detail: FluidCAD lists what goes and asks first.
+
+## In code
+
+`detailView(parent)` is imported from `fluidcad/drawing`. The parent is a view of the same sheet. One method states the boundary, and the others the detail's [scale, place and letter](#scale-place-and-letter).
 
 ## What it shows
 
@@ -58,38 +95,13 @@ The parent can be a section view. The detail is hatched as the section is, with 
 
 <ExplainedCode code={ofSection} fileName="detail-of-section.drawing.js" />
 
-The numbers of `.circle()` are in the section's own plane, which is not the plane of the view the section was cut from. Where the part lies in it depends on which way the section looks. Read the place off the sheet, use a reference, or place the circle with the mouse.
+The numbers of `.circle()` are in the section's own plane, which is not the plane of the view the section was cut from. Where the part lies in it depends on which way the section looks. Place the circle [with the mouse](#make-a-detail), use a reference, or read the place off the sheet.
 
 ## Dimensions on a detail
 
-A detail is a view: `b.feature('Bore').internalFaces()` names the bore as the detail shows it, and a dimension states the part's size, not the enlarged one. See [Dimensions](/docs/drawings/dimensions).
+A detail is a view, so it is dimensioned as any other: with the [Dimension tool](/docs/drawings/dimensions#with-the-mouse), or in code, where `b.feature('Bore').internalFaces()` names the bore as the detail shows it. A dimension states the part's size, not the enlarged one. See [Dimensions](/docs/drawings/dimensions).
 
 What lies outside the boundary is not in the detail. A dimension to it is [dangling](/docs/drawings/references#dangling): "… is not visible in this view".
-
-## With the mouse
-
-1. Click **Detail view** on the toolbar.
-2. Click the centre of the detail in a view. A centre or a midpoint snaps, and is written as a reference that follows the part.
-3. Move out to the size of the circle and click.
-4. Click where the detail goes on the sheet.
-
-Press <kbd>Tab</kbd> before the first click for a rectangle: click one corner, then the opposite one. <kbd>Esc</kbd> steps back.
-
-![The Detail view tool: the centre picked on the section of the flange, and the circle growing with the pointer](/img/docs/ui/drawing-detail-radius.png)
-
-![The detail being placed: its circle on the section, and a circle of the detail's size following the pointer on the sheet](/img/docs/ui/drawing-detail-place.png)
-
-![A rectangular detail: the first corner picked on the front view of the block and the rectangle following the pointer](/img/docs/ui/drawing-detail-rectangle.png)
-
-The tool writes the statement with a letter and a name of its own, `.label('C').name('Detail view 1')`.
-
-### Change a detail
-
-- **Drag the detail** to move it anywhere on the sheet.
-- Pick the detail: its boundary on the parent gets handles. A circle has one at its centre, to move it, and one on its rim, to resize it. A rectangle has one at each corner. A filled handle is a point that follows the part; dragging it writes numbers instead.
-- Its properties have **Letter**, the **Centre** or the **Corners**, **Radius of the circle** and **Scale**, with the fields of a [view](/docs/drawings/views#view-properties).
-
-Deleting a detail deletes the dimensions written on it. Deleting its parent deletes the detail: FluidCAD lists what goes and asks first.
 
 ## When a detail cannot be drawn
 

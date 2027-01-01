@@ -45,10 +45,13 @@ website/docs/
   drawings/          introduction (what a *.drawing.js file is, the sample, the drawing tab, Export drawing, the limits),
                      sheets (sizes, first and third angle, several sheets, border and title block),
                      views (orientation, .at(), scale, hidden lines, tangent edges, projected views, configurations, row errors),
-                     section-views (where it cuts, half / offset / unfolded, from the part's section(), hatch and letters, placement,
-                     dimensions on a section, the Section view tool and its properties, row errors, limits), detail-views (circle and
-                     rectangle, scale, a detail of a section, the Detail view tool), auxiliary-crop-break (auxiliaryView, .crop(),
-                     .break() and the dimension across a break, each with its mouse workflow),
+                     section-views (the Section view tool and a section's properties, then in code: where it cuts, half / offset /
+                     unfolded, from the part's section(), hatch and letters, placement, dimensions on a section, row errors, limits),
+                     detail-views (the Detail view tool, then in code: circle and rectangle, scale, a detail of a section),
+                     auxiliary-crop-break (auxiliary views, crops and breaks: each with its mouse workflow first, then auxiliaryView(),
+                     .crop() and .break(); the dimension across a break),
+                     These pages follow the rule like every other: the result and its accordion, `## With the mouse`, then `## In code`
+                     (on a page of several features, `### With the mouse` then `### In code` under each feature).
                      dimensions (the Dimension tool and what each pick makes, dragging a value, the properties, dimension / diameter /
                      radius / angle in code, the value, placement, row errors), references (view.feature / exposed / edges / faces,
                      what survives an edit, dangling, Re-attach, what a rename follows), centerlines (what a view draws by itself,

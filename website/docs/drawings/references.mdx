@@ -66,7 +66,7 @@ The same reference can be a line in one view and a circle in another: `front.fea
 
 ### In a section, a detail or an auxiliary view
 
-These are views, and a reference is made from them the same way: `a.feature('Bore').internalFaces()` for a section `a`. Two things differ:
+These are views. The Dimension, Centerline and Note tools pick in them as in any other, and in code a reference is made from them the same way: `a.feature('Bore').internalFaces()` for a section `a`. Two things differ:
 
 - **A cut makes geometry no feature owns.** The faces a section's cut leaves, their edges and their corners cannot be referenced. A reference goes through the part's own features: the bore, not the cut face beside it. The Dimension tool says so when you click a point the cut made, and writes nothing.
 - **A view that shows less holds less.** What a section's cut took away, what lies outside a detail's boundary or a crop, is not visible in that view, and a dimension to it is dangling.

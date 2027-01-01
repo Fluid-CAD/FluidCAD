@@ -17,30 +17,17 @@ Three ways to show a part that the six standard views do not show well:
 - A **cropped view** shows only what lies inside a rectangle or a circle.
 - A **broken view** leaves a strip out of a long part and closes the two sides up.
 
-An auxiliary view is a statement of its own, `auxiliaryView()`. A crop and a break are methods of any view: `.crop()` and `.break()`.
+An auxiliary view is made with a tool of its own and is a statement of its own, `auxiliaryView()`. A crop and a break are drawn on a view you already have, from its properties, and are methods of that view in code: `.crop()` and `.break()`.
 
 ## Auxiliary views
 
-`auxiliaryView(parent, edge)` is the parent view folded about a straight edge of it, as a [projected view](/docs/drawings/views#projected-views) is the parent folded about a side of the paper. A flat face that the parent sees edge-on, as a slanted line, is seen from the front in the auxiliary view.
+An auxiliary view is its parent view folded about a straight edge of it, as a [projected view](/docs/drawings/views#projected-views) is the parent folded about a side of the paper. A flat face that the parent sees edge-on, as a slanted line, is seen from the front in the auxiliary view. You make one with the **Auxiliary view** tool, or write it as `auxiliaryView(parent, edge)`.
 
 ![An A3 sheet: the front view of the block at the upper right, and below and to the left of it the auxiliary view that looks square at the ramp, with the ramp's width, 60](/img/docs/drawings/auxiliary.png)
 
 <ExplainedCode code={auxiliary} fileName="auxiliary.drawing.js" />
 
-The edge is one of two things:
-
-| You write | The edge |
-|---|---|
-| `auxiliaryView(front, ref)` | One [reference](/docs/drawings/references) to something straight in the parent: a straight edge, or a flat face seen edge-on. The view follows the part |
-| `auxiliaryView(front, a, b)` | Two points, each `[x, y]` in the parent's plane, in the part's unit, or a reference |
-
-- The view looks at the part from outside. For two points it looks to the left of the line from the first to the second. `.flip()` looks the other way.
-- It sits lined up with its parent, square to the edge, 20 mm from the parent's edge. The side follows from the sheet's [projection](/docs/drawings/sheets#first-and-third-angle): on a first angle sheet it lands on the far side of the parent from where it looks.
-- `.at(x, y)` moves it along that line only. `.aligned(false)` frees it.
-- It takes its parent's scale, hidden lines, tangent edges and centerlines unless it sets its own.
-- It draws the whole part. Use [`.crop()`](#cropped-views) to keep the face the view is for.
-
-The parent shows no arrow and no letter for an auxiliary view, and the view has no label.
+The parent shows no arrow and no letter for an auxiliary view, and the view has no label. The view draws the whole part: [crop](#cropped-views) it to keep the face it is for.
 
 ### With the mouse
 
@@ -53,23 +40,29 @@ The parent shows no arrow and no letter for an auxiliary view, and the view has 
 
 Drag the view to slide it along the line to its parent. Its properties have **Folded about**, which names the edge, **Flip the direction it is seen in** and **Aligned with parent**, with the fields of a [view](/docs/drawings/views#view-properties).
 
+### In code
+
+`auxiliaryView(parent, edge)` is imported from `fluidcad/drawing`. The edge is one of two things:
+
+| You write | The edge |
+|---|---|
+| `auxiliaryView(front, ref)` | One [reference](/docs/drawings/references) to something straight in the parent: a straight edge, or a flat face seen edge-on. The view follows the part |
+| `auxiliaryView(front, a, b)` | Two points, each `[x, y]` in the parent's plane, in the part's unit, or a reference |
+
+- The view looks at the part from outside. For two points it looks to the left of the line from the first to the second. `.flip()` looks the other way.
+- It sits lined up with its parent, square to the edge, 20 mm from the parent's edge. The side follows from the sheet's [projection](/docs/drawings/sheets#first-and-third-angle): on a first angle sheet it lands on the far side of the parent from where it looks.
+- `.at(x, y)` moves it along that line only. `.aligned(false)` frees it.
+- It takes its parent's scale, hidden lines, tangent edges and centerlines unless it sets its own.
+
 ## Cropped views
 
-`.crop(shape)` keeps what lies inside a shape of the view's plane. The lines are cut where they cross it, and a section's hatch with them.
-
-| You write | Keeps |
-|---|---|
-| `.crop({ from: [x, y], to: [x, y] })` | What lies inside a rectangle, by two opposite corners |
-| `.crop({ center: [x, y], radius })` | What lies inside a circle |
-| `.crop(shape, { boundary: true })` | The same, with a narrow line drawn round what is kept |
-
-The numbers are in the view's plane: lengths of the part, in the part's unit, from where the part's origin is seen in the view. No boundary is drawn unless you ask for one.
+A cropped view keeps what lies inside a rectangle or a circle. The lines are cut where they cross it, and a section's hatch with them. No boundary is drawn unless you ask for one. You draw the shape on the view, or write it as the view's `.crop(shape)`.
 
 ![The front view of the block, under it the top view cropped to its left half, and a top view cropped to a circle round the two holes with its boundary drawn](/img/docs/drawings/crop.png)
 
 <ExplainedCode code={crop} fileName="crop.drawing.js" />
 
-Any view can be cropped: a `view()`, a projected view, a section, a detail or an auxiliary view. In an auxiliary view the plane's `x` runs across the paper and `y` up it, not along the folded edge, so a crop there is easier to draw with the mouse than to write.
+Any view can be cropped: a `view()`, a projected view, a section, a detail or an auxiliary view.
 
 ### With the mouse
 
@@ -82,9 +75,23 @@ The properties then show the crop's shape and size, **Crop again…** to draw it
 
 ![The cropped auxiliary view picked: handles at the corners of its crop, and its properties with Crop, Crop again, Remove crop and Draw the boundary](/img/docs/ui/drawing-crop-picked.png)
 
+### In code
+
+`.crop(shape)` is a method of any view. The shape is in the view's plane:
+
+| You write | Keeps |
+|---|---|
+| `.crop({ from: [x, y], to: [x, y] })` | What lies inside a rectangle, by two opposite corners |
+| `.crop({ center: [x, y], radius })` | What lies inside a circle |
+| `.crop(shape, { boundary: true })` | The same, with a narrow line drawn round what is kept |
+
+The numbers are in the view's plane: lengths of the part, in the part's unit, from where the part's origin is seen in the view.
+
+In an auxiliary view the plane's `x` runs across the paper and `y` up it, not along the folded edge, so a crop there is easier to draw with the mouse than to write.
+
 ## Broken views
 
-`.break({ from, to })` leaves a strip of the view out and closes the two sides up to a gap, with a break line on either side. It is for a long part that would otherwise need a small scale.
+A broken view leaves a strip of the view out and closes the two sides up to a gap, with a break line on either side. It is for a long part that would otherwise need a small scale. You draw the strip on the view, or write it as the view's `.break({ from, to })`.
 
 ![An A4 sheet: the front view of a shaft, broken between its collar and its cross hole, with its length, 300, and the hole's distance, 280, dimensioned across the break](/img/docs/drawings/break.png)
 
@@ -92,15 +99,9 @@ The properties then show the crop's shape and size, **Crop again…** to draw it
 
 <ExplainedCode code={shaftPart} fileName="shaft.part.js" title="The part it draws" />
 
-| Key | What it is | When left out |
-|---|---|---|
-| `from`, `to` | Where the strip starts and ends: two coordinates of the view's plane, in the part's unit | Required |
-| `direction` | `'horizontal'`: the view gets shorter across the paper, and `from` and `to` are `x`. `'vertical'`: it gets shorter up the paper, and they are `y` | `'horizontal'` |
-| `gap` | The blank between the two sides, in millimetres of paper | The sheet's own, 6 |
-
 - **A dimension across a break states the part's length**, not the length on the paper. The shaft above is drawn 126 mm long and its dimension reads 300.
 - What lies in the strip is not drawn.
-- Several breaks are several `.break()` calls. Two along one direction may not overlap: that is an error on the view's row.
+- A view can have several breaks. Two along one direction may not overlap: that is an error on the view's row.
 - A section's hatch is cut at the break like the lines.
 
 :::note
@@ -121,6 +122,16 @@ The properties list each break with its **gap** and a **✕** to remove it. Whil
 The Dimension tool picks through a break: click the two ends of the shaft and the value is the part's length.
 
 ![The Dimension tool on the broken shaft: both ends picked and the length, 300, following the pointer under the view](/img/docs/ui/drawing-break-dimension.png)
+
+### In code
+
+`.break({ from, to })` is a method of any view. Several breaks are several `.break()` calls.
+
+| Key | What it is | When left out |
+|---|---|---|
+| `from`, `to` | Where the strip starts and ends: two coordinates of the view's plane, in the part's unit | Required |
+| `direction` | `'horizontal'`: the view gets shorter across the paper, and `from` and `to` are `x`. `'vertical'`: it gets shorter up the paper, and they are `y` | `'horizontal'` |
+| `gap` | The blank between the two sides, in millimetres of paper | The sheet's own, 6 |
 
 ## When they cannot be drawn
 

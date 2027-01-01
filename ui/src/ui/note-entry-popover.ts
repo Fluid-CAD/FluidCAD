@@ -28,7 +28,7 @@ export class NoteEntryPopover {
     card.innerHTML = `
       <div class="font-medium text-sm">Note</div>
       <textarea data-ref="text" rows="3" spellcheck="false" placeholder="What the note says" class="textarea textarea-sm textarea-bordered w-full leading-snug resize-y"></textarea>
-      <span class="text-[11px] leading-snug text-base-content/50">Enter adds it · Shift+Enter starts a new line</span>
+      <span class="text-[11px] leading-snug text-base-content/65">Enter adds it · Shift+Enter starts a new line</span>
       <div class="flex items-center justify-end gap-2">
         <button data-ref="cancel" type="button" class="btn btn-ghost btn-sm">Cancel</button>
         <button data-ref="ok" type="button" class="btn btn-primary btn-sm min-w-16">Add</button>

@@ -3,6 +3,7 @@ import { iconUrl } from '../../ui/icon-url';
 import { PanelShell } from '../create-feature/panel-controls';
 import { AnnotationRows } from './annotation-rows';
 import type { DrawingRow } from './drawing-payload';
+import { PanelClasses } from './panel-classes';
 
 export type AnnotationPropertiesEvents = {
   /** One property changed: what to write (null takes the statement's own call off, back to what it has without it). */
@@ -20,8 +21,7 @@ const ORIENTATIONS = [['aligned', 'Aligned'], ['horizontal', 'Horizontal'], ['ve
 /** The most decimals a value is stated to (`.precision()`). */
 const MOST_DECIMALS = 8;
 
-const LABEL = 'text-xs text-base-content/60';
-const INPUT = 'input input-sm input-bordered w-full';
+const C = PanelClasses;
 
 type Defaulted = 'precision' | 'orientation';
 
@@ -49,62 +49,69 @@ export class AnnotationPropertiesPanel {
 
   constructor(container: HTMLElement, private readonly events: AnnotationPropertiesEvents) {
     this.shell = new PanelShell(container, 'sheet-annotation-properties', 'Dimension', iconUrl('dimension'), 'inside');
-    this.shell.widen('wide');
+    this.shell.widen('wider');
     this.shell.onEscape = () => this.events.onClose();
     const defaulted = (key: Defaulted) => `
       <span class="flex items-center gap-1.5 min-w-0">
-        <span data-role="${key}-default" class="hidden truncate text-[11px] text-base-content/45">default</span>
-        <button type="button" data-role="${key}-reset" class="hidden link link-hover text-[11px] text-primary shrink-0">Use default</button>
+        <span data-role="${key}-default" class="hidden truncate ${C.NOTE}">default</span>
+        <button type="button" data-role="${key}-reset" class="hidden ${C.LINK}">Use default</button>
       </span>`;
     this.shell.body.insertAdjacentHTML('beforeend', `
-      <fieldset data-role="fields" class="flex flex-col gap-3 min-w-0 border-0 p-0 m-0 disabled:opacity-60">
-        <div data-role="dangling" hidden class="flex flex-col gap-2 rounded-md border border-error/40 bg-error/10 px-2.5 py-2">
-          <span data-role="dangling-reason" class="text-xs leading-snug text-error"></span>
+      <fieldset data-role="fields" class="${C.FIELDS}">
+        <div data-role="dangling" hidden class="flex flex-col gap-2 rounded-md border border-error/40 bg-error/10 px-3 py-2.5">
+          <span data-role="dangling-reason" class="text-xs leading-snug text-base-content"></span>
           <button type="button" data-role="reattach" class="btn btn-sm btn-error btn-outline self-start">Re-attach</button>
         </div>
-        <label class="flex flex-col gap-1">
-          <span class="${LABEL}">Name</span>
-          <input data-role="name" type="text" spellcheck="false" class="${INPUT}" />
-        </label>
-        <div data-role="view-row" class="flex items-baseline justify-between gap-2">
-          <span class="${LABEL}">View</span>
-          <span data-role="view" class="truncate text-base-content/85"></span>
-        </div>
-        <div data-role="value-row" class="flex items-baseline justify-between gap-2">
-          <span class="${LABEL}">Value</span>
-          <span data-role="value" class="truncate text-base-content/85 tabular-nums"></span>
-        </div>
-        <div data-role="orientation-row" class="flex flex-col gap-1">
-          <div class="flex items-center justify-between gap-2"><span class="${LABEL}">Measured</span>${defaulted('orientation')}</div>
-          <select data-role="orientation" class="select select-sm select-bordered w-full">
-            ${ORIENTATIONS.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}
-          </select>
-        </div>
-        <label data-role="supplement-row" class="flex items-center gap-2 cursor-pointer" title="Measure the angle beside the one that holds both lines: what is left of 180°.">
-          <input data-role="supplement" type="checkbox" class="checkbox checkbox-sm checkbox-primary" />
-          <span>Supplementary angle</span>
-        </label>
-        <div data-role="precision-row" class="flex flex-col gap-1">
-          <div class="flex items-center justify-between gap-2"><span class="${LABEL}">Decimals</span>${defaulted('precision')}</div>
-          <input data-role="precision" type="number" min="0" max="${MOST_DECIMALS}" step="1" inputmode="numeric" class="${INPUT}" />
-        </div>
-        <div data-role="affix-row" class="grid grid-cols-2 gap-2">
-          <label class="flex flex-col gap-1 min-w-0">
-            <span class="${LABEL}">Prefix</span>
-            <input data-role="prefix" type="text" spellcheck="false" placeholder="2× " class="${INPUT}" />
+        <div class="${C.FIRST_GROUP}">
+          <label class="${C.FIELD}">
+            <span class="${C.LABEL}">Name</span>
+            <input data-role="name" type="text" spellcheck="false" class="${C.INPUT}" />
           </label>
-          <label class="flex flex-col gap-1 min-w-0">
-            <span class="${LABEL}">Suffix</span>
-            <input data-role="suffix" type="text" spellcheck="false" placeholder=" H7" class="${INPUT}" />
+          <div data-role="view-row" class="flex items-baseline justify-between gap-3">
+            <span class="${C.LABEL}">View</span>
+            <span data-role="view" class="truncate"></span>
+          </div>
+          <label data-role="text-row" class="${C.FIELD}">
+            <span class="${C.LABEL}">Text</span>
+            <textarea data-role="text" rows="3" spellcheck="false" class="textarea textarea-sm textarea-bordered w-full leading-snug resize-y"></textarea>
           </label>
         </div>
-        <label data-role="text-row" class="flex flex-col gap-1">
-          <span class="${LABEL}">Text</span>
-          <textarea data-role="text" rows="3" spellcheck="false" class="textarea textarea-sm textarea-bordered w-full leading-snug resize-y"></textarea>
-        </label>
-        <div data-role="position-row" class="flex items-center justify-between gap-2">
-          <span data-role="position" class="min-w-0 truncate text-[11px] text-base-content/50 tabular-nums"></span>
-          <button type="button" data-role="reset-position" class="btn btn-xs btn-ghost shrink-0">Reset position</button>
+        <div data-role="value-group" class="${C.GROUP}">
+          <div class="flex items-baseline justify-between gap-3">
+            <span class="${C.HEADING}">Value</span>
+            <span data-role="value" class="truncate text-sm font-semibold tabular-nums"></span>
+          </div>
+          <div data-role="orientation-row" class="${C.FIELD}">
+            <div class="flex items-center justify-between gap-2"><span class="${C.LABEL}">Measured</span>${defaulted('orientation')}</div>
+            <select data-role="orientation" class="${C.SELECT}" aria-label="Measured">
+              ${ORIENTATIONS.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}
+            </select>
+          </div>
+          <label data-role="supplement-row" class="${C.TOGGLE_ROW} cursor-pointer" title="Measure the angle beside the one that holds both lines: what is left of 180°.">
+            <span class="${C.LABEL}">Supplementary angle</span>
+            <input data-role="supplement" type="checkbox" class="${C.TOGGLE}" />
+          </label>
+          <div data-role="precision-row" class="${C.FIELD}">
+            <div class="flex items-center justify-between gap-2"><span class="${C.LABEL}">Decimals</span>${defaulted('precision')}</div>
+            <input data-role="precision" type="number" min="0" max="${MOST_DECIMALS}" step="1" inputmode="numeric" class="${C.INPUT}" aria-label="Decimals" />
+          </div>
+          <div data-role="affix-row" class="${C.PAIR}">
+            <label class="${C.FIELD}">
+              <span class="${C.LABEL}">Prefix</span>
+              <input data-role="prefix" type="text" spellcheck="false" placeholder="2× " class="${C.INPUT}" />
+            </label>
+            <label class="${C.FIELD}">
+              <span class="${C.LABEL}">Suffix</span>
+              <input data-role="suffix" type="text" spellcheck="false" placeholder=" H7" class="${C.INPUT}" />
+            </label>
+          </div>
+        </div>
+        <div data-role="position-row" class="${C.GROUP}">
+          <div class="${C.GROUP_HEAD}">
+            <span class="${C.HEADING}">Position</span>
+            <button type="button" data-role="reset-position" class="btn btn-sm font-medium shrink-0">Reset</button>
+          </div>
+          <span data-role="position" class="${C.LABEL} tabular-nums"></span>
         </div>
       </fieldset>
     `);
@@ -231,7 +238,8 @@ export class AnnotationPropertiesPanel {
 
     this.toggle('view-row', viewName !== '');
     this.role('view').textContent = viewName;
-    this.toggle('value-row', dimension !== undefined && dimension.text !== null);
+    this.toggle('value-group', dimension !== undefined);
+    this.toggle('value', dimension !== undefined && dimension.text !== null);
     this.role('value').textContent = dimension?.text ?? '';
 
     const linear = dimension?.kind === 'linear';
@@ -259,7 +267,7 @@ export class AnnotationPropertiesPanel {
     const at = dimension ? dimension.labelAt : note ? note.at : null;
     this.toggle('position-row', dimension !== undefined || note !== undefined);
     this.role('position').textContent = at === null ? ''
-      : `${placed ? (note ? 'at' : 'value at') : 'placed by the sheet ·'} ${AnnotationPropertiesPanel.mm(at[0])}, ${AnnotationPropertiesPanel.mm(at[1])}`;
+      : `${placed ? 'Placed by hand at' : 'Placed by the sheet at'} ${AnnotationPropertiesPanel.mm(at[0])}, ${AnnotationPropertiesPanel.mm(at[1])}`;
     const reset = this.role<HTMLButtonElement>('reset-position');
     reset.disabled = !placed;
     reset.title = placed

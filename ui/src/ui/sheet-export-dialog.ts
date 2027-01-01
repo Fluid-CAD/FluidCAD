@@ -88,11 +88,11 @@ export class SheetExportDialog {
             <span class="[&>svg]:size-4">${ICON_CLOSE}</span>
           </button>
         </div>
-        <p class="text-xs text-base-content/60 -mt-2 mb-4">Each sheet as the page shows it: border, title block and every view at its place and scale.</p>
+        <p class="text-xs text-base-content/70 -mt-2 mb-4">Each sheet as the page shows it: border, title block and every view at its place and scale.</p>
 
         <div class="flex flex-col gap-3">
           <div>
-            <label class="text-xs text-base-content/60 mb-1.5 block">Format</label>
+            <label class="text-xs text-base-content/70 mb-1.5 block">Format</label>
             <div data-ref="format-pills" class="join w-full border border-base-content/10 rounded-lg">
               <input class="join-item btn btn-sm flex-1 border-0 border-r border-base-content/10 checked:btn-primary" type="radio" name="sheet-export-format" aria-label="SVG" data-format="svg" checked />
               <input class="join-item btn btn-sm flex-1 border-0 border-r border-base-content/10 checked:btn-primary" type="radio" name="sheet-export-format" aria-label="PNG" data-format="png" />
@@ -101,28 +101,28 @@ export class SheetExportDialog {
           </div>
 
           <div data-ref="sheet-section">
-            <label class="text-xs text-base-content/60 mb-1 block">Sheet</label>
+            <label class="text-xs text-base-content/70 mb-1 block">Sheet</label>
             <select data-ref="sheet" class="select select-sm select-bordered w-full"></select>
           </div>
 
           <div data-ref="dpi-section" class="hidden">
-            <label class="text-xs text-base-content/60 mb-1 block">Resolution</label>
+            <label class="text-xs text-base-content/70 mb-1 block">Resolution</label>
             <select data-ref="dpi" class="select select-sm select-bordered w-full">
               ${PNG_DPI.map(dpi => `<option value="${dpi}"${dpi === DEFAULT_DPI ? ' selected' : ''}>${dpi} dpi</option>`).join('')}
             </select>
           </div>
 
           <div data-ref="text-section" class="hidden">
-            <label class="text-xs text-base-content/60 mb-1 block">Text</label>
+            <label class="text-xs text-base-content/70 mb-1 block">Text</label>
             <select data-ref="text" class="select select-sm select-bordered w-full">
               <option value="text" selected>As text, in the sheet's font</option>
               <option value="outlines">As outlines, no font needed</option>
             </select>
-            <p class="text-xs text-base-content/50 mt-1">Text stays editable, and a program without the font draws it in another. Outlines look the same everywhere.</p>
+            <p class="text-xs leading-snug text-base-content/65 mt-1">Text stays editable, and a program without the font draws it in another. Outlines look the same everywhere.</p>
           </div>
 
           <div>
-            <label class="text-xs text-base-content/60 mb-1 block">Stroke width (mm)</label>
+            <label class="text-xs text-base-content/70 mb-1 block">Stroke width (mm)</label>
             <input data-ref="stroke-width" type="number" class="input input-sm input-bordered w-full" placeholder="The sheet's own line widths" min="${MIN_STROKE_WIDTH_MM}" step="0.05" />
           </div>
 

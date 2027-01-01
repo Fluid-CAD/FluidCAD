@@ -118,10 +118,10 @@ describe('AnnotationPropertiesPanel', () => {
     const { panel, role, onSet } = mount();
     panel.show(dimension(), 'Front');
     expect(role<HTMLButtonElement>('reset-position').disabled).toBe(true);
-    expect(role('position').textContent).toBe('placed by the sheet · 0, -20');
+    expect(role('position').textContent).toBe('Placed by the sheet at 0, -20');
     panel.show(dimension({ labelAt: [12, -30], own: { ...own, labelAt: true } }), 'Front');
     expect(role<HTMLButtonElement>('reset-position').disabled).toBe(false);
-    expect(role('position').textContent).toBe('value at 12, -30');
+    expect(role('position').textContent).toBe('Placed by hand at 12, -30');
     role('reset-position').click();
     expect(onSet).toHaveBeenCalledWith({ labelAt: null });
   });
@@ -153,8 +153,8 @@ describe('AnnotationPropertiesPanel', () => {
     panel.show(note(), '');
     expect(role('title').textContent).toBe('Note');
     expect(role<HTMLTextAreaElement>('text').value).toBe('BREAK ALL EDGES\n0.5 MAX');
-    expect(['view-row', 'value-row', 'orientation-row', 'precision-row', 'affix-row', 'supplement-row'].some(shown)).toBe(false);
-    expect(role('position').textContent).toBe('at 30, 30');
+    expect(['view-row', 'value-group', 'orientation-row', 'precision-row', 'affix-row', 'supplement-row'].some(shown)).toBe(false);
+    expect(role('position').textContent).toBe('Placed by hand at 30, 30');
     type('text', 'BREAK ALL EDGES\n0.3 MAX\n');
     expect(onSet).toHaveBeenLastCalledWith({ text: 'BREAK ALL EDGES\n0.3 MAX' });
     onSet.mockClear();
@@ -169,7 +169,7 @@ describe('AnnotationPropertiesPanel', () => {
     const { panel, role, shown } = mount();
     panel.show({ ...base, id: 'c', kind: 'center-mark', name: 'Corner centre', centerline: { view: 'top', dangling: false } } as unknown as DrawingRow, 'Top');
     expect(role('title').textContent).toBe('Center mark');
-    expect(['value-row', 'orientation-row', 'precision-row', 'affix-row', 'text-row', 'position-row', 'dangling'].some(shown)).toBe(false);
+    expect(['value-group', 'orientation-row', 'precision-row', 'affix-row', 'text-row', 'position-row', 'dangling'].some(shown)).toBe(false);
     panel.show({ ...base, id: 'c', kind: 'centerline', name: 'Symmetry', centerline: { view: 'top', dangling: false } } as unknown as DrawingRow, 'Top');
     expect(role('title').textContent).toBe('Centerline');
   });
@@ -179,7 +179,7 @@ describe('AnnotationPropertiesPanel', () => {
     panel.show(dimension({ dangling: true, text: null, value: null, labelAt: null }, { status: 'error', message: "'Block' has no feature 'Bore'." }), 'Front');
     expect(shown('dangling')).toBe(true);
     expect(role('dangling-reason').textContent).toBe("'Block' has no feature 'Bore'.");
-    expect(shown('value-row')).toBe(false);
+    expect(shown('value')).toBe(false);
     role('reattach').click();
     expect(onReattach).toHaveBeenCalledTimes(1);
   });

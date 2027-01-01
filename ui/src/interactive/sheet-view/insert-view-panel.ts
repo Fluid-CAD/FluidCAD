@@ -1,6 +1,7 @@
 import { iconUrl } from '../../ui/icon-url';
 import type { OptionButton } from '../../ui/controls';
 import { PanelShell } from '../create-feature/panel-controls';
+import { PanelClasses } from './panel-classes';
 import { PartChoices } from './part-choices';
 import { ScaleField, type ScaleValue } from './scale-field';
 import { ViewGhost } from './view-drag';
@@ -28,8 +29,7 @@ export type InsertViewEvents = {
   onCancel(): void;
 };
 
-const LABEL = 'text-xs text-base-content/60';
-const SELECT = 'select select-sm select-bordered w-full';
+const C = PanelClasses;
 
 /**
  * What the insert view tool asks while it is armed, docked where a
@@ -62,27 +62,27 @@ export class InsertViewPanel {
 
   constructor(container: HTMLElement, private readonly events: InsertViewEvents) {
     this.shell = new PanelShell(container, 'sheet-insert-view', 'Insert view', iconUrl('view'), 'inside');
-    this.shell.widen('wide');
+    this.shell.widen('wider');
     this.shell.onEscape = () => this.events.onCancel();
     this.shell.body.insertAdjacentHTML('beforeend', `
-      <div class="flex flex-col gap-1">
-        <span class="${LABEL}">Part</span>
+      <div class="${C.FIELD}">
+        <span class="${C.LABEL}">Part</span>
         <div data-role="part-host"></div>
       </div>
-      <label class="flex flex-col gap-1">
-        <span class="${LABEL}">Orientation</span>
-        <select data-role="orientation" class="${SELECT}">
+      <label class="${C.FIELD}">
+        <span class="${C.LABEL}">Orientation</span>
+        <select data-role="orientation" class="${C.SELECT}">
           ${ViewGhost.ORIENTATIONS.map(key => `<option value="${key}">${key === 'iso' ? 'Isometric' : `${key[0].toUpperCase()}${key.slice(1)}`}</option>`).join('')}
         </select>
       </label>
-      <div class="flex flex-col gap-1">
-        <span class="${LABEL}">Scale</span>
+      <div class="${C.FIELD}">
+        <span class="${C.LABEL}">Scale</span>
         <div data-role="scale-host"></div>
       </div>
-      <p data-role="status" class="text-[11px] leading-snug text-base-content/55"></p>
+      <p data-role="status" class="${C.NOTE}"></p>
     `);
     this.shell.footer.insertAdjacentHTML('beforeend', `
-      <span class="flex-1 min-w-0 text-[11px] text-base-content/55">Click on the sheet to place it.</span>
+      <span class="flex-1 min-w-0 ${C.NOTE}">Click on the sheet to place it.</span>
       <button data-role="cancel" type="button" class="btn btn-ghost btn-sm">Cancel</button>
     `);
     const role = <T extends HTMLElement>(name: string) => this.shell.body.querySelector<T>(`[data-role="${name}"]`)!;

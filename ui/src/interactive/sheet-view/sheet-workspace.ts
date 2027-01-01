@@ -8,6 +8,7 @@ const ICON_INSERT_VIEW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentCo
 const ICON_PROJECTED_VIEW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="5" width="5" height="6" rx="0.5"/><path d="M6.5 8h3" stroke-dasharray="1.2 1.2"/><rect x="9.5" y="5" width="5" height="6" rx="0.5" stroke-dasharray="2 1.4"/></svg>';
 const ICON_SECTION_VIEW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 2.5h13" stroke-dasharray="4 1.5 1 1.5"/><path d="M1.5 2.5v2.2M14.5 2.5v2.2"/><path d="M3 6.5h3.5v3.5h3V6.5H13v7H3z"/><path d="M3.4 12.6 6 10M5.6 13.2l3-3M8.6 13.2 12.8 9M11.4 13.2l1.4-1.4" stroke-width="1" stroke-opacity="0.7"/></svg>';
 const ICON_DETAIL_VIEW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="8" width="6" height="5.5" rx="0.5" stroke-opacity="0.55"/><circle cx="6.3" cy="9" r="1.9"/><path d="m7.8 7.8 1.5-1.4" stroke-dasharray="1.2 1.2"/><circle cx="11.3" cy="5.2" r="3.4"/></svg>';
+const ICON_AUXILIARY_VIEW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 13.5h7v-4l-4-4h-3z" stroke-opacity="0.55"/><path d="M4.5 5.5l4 4" /><path d="m7.6 4.4 3.2-3.2 3.7 3.7-3.2 3.2z" stroke-dasharray="2 1.4"/><path d="m6.9 7.1 1.6-1.6" stroke-dasharray="1.2 1.2"/></svg>';
 const ICON_DIMENSION = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3v7M13.5 3v7M2.5 5.5h11"/><path d="m4.5 4-2 1.5 2 1.5M11.5 4l2 1.5-2 1.5"/><rect x="2.5" y="11" width="11" height="2.5" rx="0.5" stroke-opacity="0.55"/></svg>';
 const ICON_CENTERLINE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="4.5" stroke-opacity="0.55"/><path d="M8 1.5v2.2M8 6.5v3M8 12.3v2.2M1.5 8h2.2M6.5 8h3M12.3 8h2.2"/></svg>';
 const ICON_NOTE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13.5 6.5 8H9"/><path d="m2 13.5 .6-2.4M2 13.5l2.4-.5"/><path d="M10.5 5.5h4M10.5 8h4M10.5 10.5h2.5"/></svg>';
@@ -20,7 +21,7 @@ const ICON_EXPORT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" 
  * file kind names it, `FileKinds.CORE`). It applies to drawing scenes only,
  * keeps the panel column on screen (the Sheets list and the timeline are a
  * drawing's own), and its buttons — Undo, Redo, Insert view, Projected
- * view, Section view, Detail view, Dimension, Centerline, Note, Fit, Export — are all the toolbar
+ * view, Section view, Detail view, Auxiliary view, Dimension, Centerline, Note, Fit, Export — are all the toolbar
  * shows meanwhile: a drawing has
  * none of the model's tools, and the page's own Undo and Redo are under the
  * workspace's buttons with the rest. Undo and Redo are always there, greyed
@@ -41,6 +42,7 @@ export const SHEET_WORKSPACE: WorkspaceSpec = {
     { id: 'projected-view', title: 'Project a view off the selected one: move to a side of it and click', label: 'Projected view', icon: ICON_PROJECTED_VIEW, toggle: true, keywords: ['view', 'projection'] },
     { id: 'section-view', title: 'Section view: click where the cut goes through a view, then beside the view to place the section', label: 'Section view', icon: ICON_SECTION_VIEW, toggle: true, keywords: ['section', 'cut', 'cutting line', 'hatch', 'view'] },
     { id: 'detail-view', title: 'Detail view: click the centre of the detail on a view, its size, then where it goes', label: 'Detail view', icon: ICON_DETAIL_VIEW, toggle: true, keywords: ['detail', 'enlarge', 'magnify', 'view'] },
+    { id: 'auxiliary-view', title: 'Auxiliary view: click a straight edge of a view to look square at it, then the side the view goes on', label: 'Auxiliary view', icon: ICON_AUXILIARY_VIEW, toggle: true, keywords: ['auxiliary', 'true size', 'slanted', 'fold', 'view'] },
     { id: 'dimension', title: 'Dimension: click an edge, a circle or two things of a view, then where its value goes', label: 'Dimension', icon: ICON_DIMENSION, toggle: true, shortcut: 'd', keywords: ['dimension', 'length', 'diameter', 'radius', 'angle', 'measure'] },
     { id: 'centerline', title: 'Center mark of a circle, or a centerline of a cylinder or between two edges', label: 'Centerline', icon: ICON_CENTERLINE, toggle: true, keywords: ['centerline', 'center mark', 'centre', 'axis', 'symmetry'] },
     { id: 'note', title: 'Note: click on the sheet to write one, or first on an edge for a leader', label: 'Note', icon: ICON_NOTE, toggle: true, keywords: ['note', 'text', 'leader', 'annotation'] },
@@ -56,7 +58,7 @@ export type SheetWorkspaceDeps = SheetPaneEvents & {
   onInsertTool?(): void;
   /** The Projected view button. */
   onProjectedTool?(): void;
-  /** The Section view and Detail view buttons. */
+  /** The Section view, Detail view and Auxiliary view buttons. */
   onSectionTool?(tool: SheetSectionTool): void;
   /** The Dimension, Centerline and Note buttons. */
   onAnnotationTool?(tool: SheetAnnotationTool): void;
@@ -66,9 +68,9 @@ export type SheetWorkspaceDeps = SheetPaneEvents & {
   onDangling?(): void;
 };
 
-/** The section and detail view tools of the sheet's toolbar, by their button's id. */
-export type SheetSectionTool = 'section-view' | 'detail-view';
-const SECTION_TOOLS: readonly SheetSectionTool[] = ['section-view', 'detail-view'];
+/** The section, detail and auxiliary view tools of the sheet's toolbar, by their button's id. */
+export type SheetSectionTool = 'section-view' | 'detail-view' | 'auxiliary-view';
+const SECTION_TOOLS: readonly SheetSectionTool[] = ['section-view', 'detail-view', 'auxiliary-view'];
 
 /** The annotation tools of the sheet's toolbar, by their button's id. */
 export type SheetAnnotationTool = 'dimension' | 'centerline' | 'note';
@@ -151,6 +153,11 @@ export class SheetWorkspace implements WorkspaceInstance {
       onNoteMove: deps.onNoteMove,
       onCutMove: deps.onCutMove,
       onCircleMove: deps.onCircleMove,
+      onCutAdd: deps.onCutAdd,
+      onRectangleMove: deps.onRectangleMove,
+      onCropMove: deps.onCropMove,
+      onBreakMove: deps.onBreakMove,
+      onToolBack: deps.onToolBack,
     });
     // The pane's room changes without the host laying anything out: the code
     // column sliding open moves its left edge, and the panel column with it.
@@ -179,6 +186,7 @@ export class SheetWorkspace implements WorkspaceInstance {
       'projected-view': workspace.command('projected-view'),
       'section-view': workspace.command('section-view'),
       'detail-view': workspace.command('detail-view'),
+      'auxiliary-view': workspace.command('auxiliary-view'),
       dimension: workspace.command('dimension'),
       centerline: workspace.command('centerline'),
       note: workspace.command('note'),

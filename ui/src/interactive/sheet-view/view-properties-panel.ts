@@ -10,6 +10,8 @@ export type ViewPropertiesEvents = {
   onSet(changes: DrawingViewPropertyChanges): void;
   /** "Aligned with parent" was switched. */
   onAlign(aligned: boolean): void;
+  /** "Crop…" or "Add a break…": the shape to keep, or the strip to leave out, is drawn on the view with the mouse. */
+  onTrim?(tool: 'crop' | 'break'): void;
   /** The name was changed. */
   onRename(name: string): void;
   onDelete(): void;
@@ -45,7 +47,22 @@ export type ViewPanelFields = {
   radius: boolean;
   /** Where a section cuts, or a detail's centre, in words; null for a view that has neither. */
   through: { title: string; text: string; hint: string } | null;
+  /** The kinds a section can be with the points its line has, its own among them; null for a view that is no section, and for one cut where the part's `section()` is. */
+  kinds: { value: SectionKind; label: string }[] | null;
+  /** Whether a half section says which half cuts. */
+  half: boolean;
+  /** Whether a section's line has points to take off: two or more of its own. */
+  points: boolean;
+  /** The part's `section()`s a section can cut along — those square to its parent; null when there is none to choose. */
+  named: string[] | null;
+  /** Whether the view can be cropped and broken: one that built. */
+  trim: boolean;
 };
+
+type SectionKind = 'full' | 'half' | 'offset' | 'unfolded';
+const KIND_LABELS: Record<SectionKind, string> = { full: 'Full', half: 'Half', offset: 'Offset (stepped)', unfolded: 'Unfolded (aligned)' };
+/** How many points of a cutting line each kind takes, at the least and at the most. */
+const KIND_POINTS: Record<SectionKind, [number, number]> = { full: [1, 2], half: [1, 2], offset: [2, Infinity], unfolded: [3, Infinity] };
 
 const LABEL = 'text-xs text-base-content/60';
 const SELECT = 'select select-sm select-bordered w-full';
@@ -58,8 +75,12 @@ const SELECT = 'select select-sm select-bordered w-full';
  * of its model's cylinders by itself, the turn on the paper and the
  * configuration (a `view()`), and whether a projected view is lined up with
  * its parent. A section view also has its letter, where it cuts, which way
- * a line through one point runs, the flip, its hatch and its alignment; a
- * detail view its letter and the radius of its circle. Which fields a view
+ * a line through one point runs, its kind (full, half, offset, unfolded),
+ * the part's `section()` it may cut along, the flip, its hatch and its
+ * alignment; a detail view its letter and the radius of its circle; an
+ * auxiliary view its flip and its alignment. Every view that built can be
+ * cropped and broken from here: the shape and the strip are drawn on the
+ * sheet, and the panel lists them, with each break's gap. Which fields a view
  * has is {@link ViewPropertiesPanel.fieldsOf}: one it does not have is not
  * shown.
  *
@@ -80,6 +101,8 @@ export class ViewPropertiesPanel {
   private readonly scale: ScaleField;
   private row: DrawingRow | null = null;
   private parentName = '';
+  /** The hatch each section stated before it was switched off here, by its statement: what switching it back on writes. Kept while the page lives. */
+  private readonly hatches = new Map<string, { angle: number; spacing: number }>();
 
   constructor(container: HTMLElement, private readonly events: ViewPropertiesEvents) {
     this.shell = new PanelShell(container, 'sheet-view-properties', 'View', iconUrl('view'), 'inside');
@@ -108,6 +131,25 @@ export class ViewPropertiesPanel {
           <span class="${LABEL} shrink-0" data-role="through-title">Cuts through</span>
           <span data-role="through" class="truncate text-base-content/85 text-right"></span>
         </div>
+        <div data-role="points-row" class="flex items-center justify-between gap-2 -mt-2">
+          <span class="text-[11px] text-base-content/45">Drag a point on the sheet, or the mark between two for one more.</span>
+          <button type="button" data-role="point-remove" class="link link-hover text-[11px] text-primary shrink-0" title="Take the last point of the cutting line off">Remove last</button>
+        </div>
+        <label data-role="named-row" class="flex flex-col gap-1" title="Cut where a section() statement of the part cuts, and follow it when the part moves it. Only the ones square to the parent view are listed.">
+          <span class="${LABEL}">From the part's section</span>
+          <select data-role="named" class="${SELECT}"></select>
+        </label>
+        <label data-role="kind-row" class="flex flex-col gap-1" title="What kind of cut the line makes. A full and a half section take a line through one point or two; an offset one is stepped through two points or more; an unfolded one follows a line with a bend, three points or more.">
+          <span class="${LABEL}">Kind</span>
+          <select data-role="kind" class="${SELECT}"></select>
+        </label>
+        <label data-role="half-row" class="flex flex-col gap-1">
+          <span class="${LABEL}">The half that is cut</span>
+          <select data-role="half" class="${SELECT}">
+            <option value="end">Towards the line's end</option>
+            <option value="start">Towards the line's start</option>
+          </select>
+        </label>
         <label data-role="direction-row" class="flex flex-col gap-1">
           <span class="${LABEL}">Cutting line</span>
           <select data-role="direction" class="${SELECT}">
@@ -185,6 +227,27 @@ export class ViewPropertiesPanel {
           <input data-role="aligned" type="checkbox" class="checkbox checkbox-sm checkbox-primary" />
           <span>Aligned with parent</span>
         </label>
+        <div data-role="crop-row" class="flex flex-col gap-1.5 border-t border-base-content/10 pt-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="${LABEL} shrink-0">Crop</span>
+            <span data-role="crop-text" class="truncate text-base-content/85 text-right"></span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button data-role="crop-draw" type="button" class="btn btn-sm flex-1" title="Draw what the view keeps: click two corners of a rectangle on it — Tab for a circle"></button>
+            <button data-role="crop-remove" type="button" class="btn btn-ghost btn-sm" title="Show the whole view again">Remove crop</button>
+          </div>
+          <label data-role="crop-boundary-row" class="flex items-center gap-2 cursor-pointer" title="Draw a narrow line round what the view keeps">
+            <input data-role="crop-boundary" type="checkbox" class="checkbox checkbox-sm checkbox-primary" />
+            <span>Draw the boundary</span>
+          </label>
+        </div>
+        <div data-role="breaks-row" class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="${LABEL} shrink-0">Breaks</span>
+            <button data-role="break-add" type="button" class="btn btn-sm" title="Leave a strip of the view out and close it up: click where the strip starts and where it ends — Tab to shorten the view up the sheet">Add a break…</button>
+          </div>
+          <div data-role="breaks" class="flex flex-col gap-1.5"></div>
+        </div>
       </fieldset>
     `);
     this.shell.footer.insertAdjacentHTML('beforeend', `
@@ -247,8 +310,75 @@ export class ViewPropertiesPanel {
     hatchAngle.addEventListener('change', hatchChanged);
     hatchSpacing.addEventListener('change', hatchChanged);
     this.role<HTMLInputElement>('hatch').addEventListener('change', (event) => {
-      // Off is said; on is the sheet's own hatch again, which no call says.
-      this.events.onSet({ hatch: (event.target as HTMLInputElement).checked ? null : false });
+      const on = (event.target as HTMLInputElement).checked;
+      const key = this.rowKey();
+      const section = this.row?.section;
+      if (!on) {
+        // A pattern the statement states goes with the call that stated it: kept here, for switching the hatch back on.
+        if (key && section?.ownHatch && section.hatch) {
+          this.hatches.set(key, { ...section.hatch });
+        }
+        this.events.onSet({ hatch: false });
+        return;
+      }
+      // On is the pattern it had before it was switched off here, else the sheet's own, which no call says.
+      const kept = key ? this.hatches.get(key) : undefined;
+      if (key) {
+        this.hatches.delete(key);
+      }
+      this.events.onSet({ hatch: kept ?? null });
+    });
+    this.role<HTMLSelectElement>('kind').addEventListener('change', (event) => {
+      this.events.onSet({ kind: (event.target as HTMLSelectElement).value as SectionKind });
+    });
+    this.role<HTMLSelectElement>('half').addEventListener('change', (event) => {
+      this.events.onSet({ half: (event.target as HTMLSelectElement).value as 'end' | 'start' });
+    });
+    this.role<HTMLSelectElement>('named').addEventListener('change', (event) => {
+      const value = (event.target as HTMLSelectElement).value;
+      this.events.onSet({ section: value === '' ? null : value });
+    });
+    this.role('point-remove').addEventListener('click', () => {
+      const count = this.row?.section?.through.length ?? 0;
+      if (count > 1) {
+        this.events.onSet({ removeThrough: count - 1 });
+      }
+    });
+    this.role('crop-draw').addEventListener('click', () => this.events.onTrim?.('crop'));
+    this.role('crop-remove').addEventListener('click', () => this.events.onSet({ crop: null }));
+    this.role<HTMLInputElement>('crop-boundary').addEventListener('change', (event) => {
+      this.events.onSet({ cropBoundary: (event.target as HTMLInputElement).checked });
+    });
+    this.role('break-add').addEventListener('click', () => this.events.onTrim?.('break'));
+    const breaks = this.role('breaks');
+    breaks.addEventListener('click', (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLElement>('[data-break-remove]');
+      if (button) {
+        this.events.onSet({ removeBreak: Number(button.dataset.breakRemove) });
+      }
+    });
+    breaks.addEventListener('change', (event) => {
+      const input = event.target as HTMLInputElement;
+      if (input.dataset.breakGap === undefined) {
+        return;
+      }
+      const index = Number(input.dataset.breakGap);
+      const was = this.row?.breaks?.[index];
+      const value = Number(input.value);
+      if (input.value.trim() === '') {
+        // Emptied: the sheet's own gap again.
+        this.events.onSet({ setBreak: { index, gap: null } });
+      } else if (Number.isFinite(value) && value >= 0 && value !== was?.gap) {
+        this.events.onSet({ setBreak: { index, gap: value } });
+      } else if (was) {
+        input.value = String(was.gap);
+      }
+    });
+    breaks.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+        event.preventDefault();
+        event.target.blur();
+      }
     });
     this.role<HTMLInputElement>('flip').addEventListener('change', (event) => {
       this.events.onSet({ flip: (event.target as HTMLInputElement).checked });
@@ -335,6 +465,28 @@ export class ViewPropertiesPanel {
     this.toggle('flip-row', fields.flip);
     this.toggle('hatch-row', fields.hatch);
     this.toggle('radius-row', fields.radius);
+    this.toggle('points-row', fields.points);
+    this.toggle('kind-row', fields.kinds !== null);
+    this.toggle('half-row', fields.half);
+    this.toggle('named-row', fields.named !== null);
+    this.toggle('crop-row', fields.trim);
+    this.toggle('breaks-row', fields.trim);
+    if (fields.kinds !== null) {
+      const kind = this.role<HTMLSelectElement>('kind');
+      kind.replaceChildren(...fields.kinds.map(({ value, label }) => new Option(label, value)));
+      kind.value = row.section!.kind;
+    }
+    if (fields.half) {
+      this.role<HTMLSelectElement>('half').value = row.section!.half ?? 'end';
+    }
+    if (fields.named !== null) {
+      const named = this.role<HTMLSelectElement>('named');
+      named.replaceChildren(new Option('No — a line of its own', ''), ...fields.named.map(name => new Option(name, name)));
+      named.value = row.section!.named ?? '';
+    }
+    if (fields.trim) {
+      this.showTrim(row, typing);
+    }
     if (fields.label) {
       const label = this.role<HTMLInputElement>('label');
       if (typing !== label) {
@@ -349,8 +501,10 @@ export class ViewPropertiesPanel {
     }
     if (row.section) {
       this.role<HTMLSelectElement>('direction').value = row.section.direction ?? 'vertical';
-      this.role<HTMLInputElement>('flip').checked = row.section.flip;
       this.showHatch(typing);
+    }
+    if (fields.flip) {
+      this.role<HTMLInputElement>('flip').checked = (row.section ?? row.auxiliary)!.flip;
     }
     if (fields.radius) {
       const radius = this.role<HTMLInputElement>('radius');
@@ -400,11 +554,50 @@ export class ViewPropertiesPanel {
       back.classList.toggle('hidden', !(projected && properties.own[key]));
     }
     // Where the statement's `.at()` is: the model's origin, or for a detail the centre of its circle.
-    const at = row.detail?.circle?.boundary.center ?? properties.at;
+    const square = row.detail?.rectangle?.boundary;
+    const at = row.detail?.circle?.boundary.center ?? (square ? [(square.from[0] + square.to[0]) / 2, (square.from[1] + square.to[1]) / 2] : properties.at);
     this.shell.footer.querySelector<HTMLElement>('[data-role="position"]')!.textContent = at ? `at ${ViewPropertiesPanel.mm(at[0])}, ${ViewPropertiesPanel.mm(at[1])}` : '';
     if (!this.shell.isVisible) {
       this.shell.show();
     }
+  }
+
+  /** The picked row's statement, as what is remembered of it is kept under; null for a row no statement is known of. */
+  private rowKey(): string | null {
+    const location = this.row?.sourceLocation;
+    return location ? `${location.filePath}:${location.line}` : null;
+  }
+
+  /** The view's crop and its breaks: what it is cut to in words, and each break with its gap. A gap being typed keeps what is typed. */
+  private showTrim(row: DrawingRow, typing: HTMLInputElement | null): void {
+    const crop = row.crop;
+    const mm = ViewPropertiesPanel.mm;
+    this.role('crop-text').textContent = !crop ? 'The whole view'
+      : crop.kind === 'circle' ? `Circle · radius ${mm(crop.radius)}`
+      : `Rectangle · ${mm(Math.abs(crop.to[0] - crop.from[0]))} × ${mm(Math.abs(crop.to[1] - crop.from[1]))}`;
+    this.role('crop-draw').textContent = crop ? 'Crop again…' : 'Crop…';
+    this.toggle('crop-remove', crop !== undefined);
+    this.toggle('crop-boundary-row', crop !== undefined);
+    this.role<HTMLInputElement>('crop-boundary').checked = crop?.boundary === true;
+    const list = this.role('breaks');
+    if (typing && list.contains(typing)) {
+      return;
+    }
+    list.replaceChildren(...(row.breaks ?? []).map((gone, index) => {
+      const item = document.createElement('div');
+      item.className = 'flex items-center gap-2';
+      item.dataset.break = String(index);
+      item.innerHTML = `
+        <span class="flex-1 min-w-0 truncate text-base-content/85" title="The strip left out, in the view's own coordinates. Drag its two lines on the sheet to move them."></span>
+        <label class="flex items-center gap-1 shrink-0" title="The blank left between the two sides, millimetres of paper. Empty: the sheet's own.">
+          <span class="${LABEL}">gap</span>
+          <input data-break-gap="${index}" type="number" step="any" min="0" inputmode="decimal" class="input input-xs input-bordered w-14" />
+        </label>
+        <button type="button" data-break-remove="${index}" class="btn btn-ghost btn-xs btn-square text-error shrink-0" title="Remove this break" aria-label="Remove this break">✕</button>`;
+      item.querySelector('span')!.textContent = `${gone.direction === 'horizontal' ? 'Across' : 'Up'} · ${mm(gone.from)} → ${mm(gone.to)}`;
+      item.querySelector<HTMLInputElement>('input')!.value = String(gone.gap);
+      return item;
+    }));
   }
 
   /** The hatch's controls as the picked section has it; a field being typed in keeps what is typed. */
@@ -431,33 +624,53 @@ export class ViewPropertiesPanel {
    */
   static fieldsOf(row: DrawingRow): ViewPanelFields {
     const properties = row.properties!;
-    const { section, detail } = row;
-    const root = properties.parent === null && !section && !detail;
-    const projected = !root && !section && !detail && properties.side !== null;
+    const { section, detail, auxiliary } = row;
+    const root = properties.parent === null && !section && !detail && !auxiliary;
+    const projected = !root && !section && !detail && !auxiliary && properties.side !== null;
     const point = (given: { kind: 'point'; at: [number, number] } | { kind: 'reference'; reference: string }): string =>
       (given.kind === 'point' ? `${ViewPropertiesPanel.mm(given.at[0])}, ${ViewPropertiesPanel.mm(given.at[1])}` : ViewPropertiesPanel.referenceName(given.reference));
     const anchored = (given: { kind: string }[]) => (given.some(one => one.kind === 'reference')
       ? 'A point named by the model follows it when the part changes. Drag it on the sheet to place it by hand instead.'
       : 'Placed by hand, in the parent view\'s plane. Drag it on the sheet to move it.');
+    const named = section?.named ?? null;
+    // The kinds the line's points allow, and the one it is whatever its points.
+    const count = section?.through.length ?? 0;
+    const kinds = section && named === null && count > 0
+      ? (Object.keys(KIND_LABELS) as SectionKind[])
+        .filter(kind => kind === section.kind || (count >= KIND_POINTS[kind][0] && count <= KIND_POINTS[kind][1]))
+        .map(kind => ({ value: kind, label: KIND_LABELS[kind] }))
+      : null;
+    const sections = section ? [...new Set([...(section.sections ?? []), ...(named !== null ? [named] : [])])] : [];
     return {
-      title: section ? 'Section view' : detail ? 'Detail view' : projected ? 'Projected view' : 'View',
-      icon: section ? 'section-view' : detail ? 'detail-view' : projected ? 'projected-view' : 'view',
+      title: section ? 'Section view' : detail ? 'Detail view' : auxiliary ? 'Auxiliary view' : projected ? 'Projected view' : 'View',
+      icon: section ? 'section-view' : detail ? 'detail-view' : auxiliary ? 'auxiliary-view' : projected ? 'projected-view' : 'view',
       orientation: root,
       rotate: root,
       configuration: root && properties.configurations.length > 1,
       side: projected,
-      aligned: projected || section !== undefined,
+      aligned: projected || section !== undefined || auxiliary !== undefined,
       label: section !== undefined || detail !== undefined,
       // A line through one point, and a stepped one, which runs one way and steps the other.
-      direction: section !== undefined && (section.through.length === 1 || (section as { stepped?: boolean }).stepped === true),
-      flip: section !== undefined,
+      direction: section !== undefined && named === null && (section.through.length === 1 || section.stepped === true),
+      flip: section !== undefined || auxiliary !== undefined,
       hatch: section !== undefined,
-      radius: detail !== undefined,
-      through: section && section.through.length > 0
-        ? { title: 'Cuts through', text: section.through.map(point).join(' → '), hint: anchored(section.through) }
-        : detail?.center
-          ? { title: 'Centre', text: point(detail.center), hint: anchored([detail.center]) }
-          : null,
+      radius: detail !== undefined && detail.shape !== 'rectangle',
+      through: section && named !== null
+        ? { title: 'Cuts along', text: `the part's section ${named}`, hint: 'Where the part\'s own section() cuts: it follows the part. Choose "a line of its own" below to move it by hand.' }
+        : section && section.through.length > 0
+          ? { title: 'Cuts through', text: section.through.map(point).join(' → '), hint: anchored(section.through) }
+          : detail?.corners
+            ? { title: 'Corners', text: detail.corners.map(point).join(' → '), hint: anchored(detail.corners) }
+            : detail?.center
+              ? { title: 'Centre', text: point(detail.center), hint: anchored([detail.center]) }
+              : auxiliary && auxiliary.edge.length > 0
+                ? { title: 'Folded about', text: auxiliary.edge.map(point).join(' → '), hint: 'The edge of the parent view this one looks square at.' }
+                : null,
+      kinds,
+      half: section !== undefined && section.kind === 'half',
+      points: section !== undefined && named === null && section.through.length > 1,
+      named: sections.length > 0 ? sections : null,
+      trim: row.status === 'ok' && row.view != null,
     };
   }
 

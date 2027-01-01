@@ -35,6 +35,8 @@ let relayed: any[];
 let asked: any[];
 let answer: (request: any) => any;
 let router: Router;
+/** What a test changes of the rows the stand-in engine answers with. */
+let patch: (rows: any[]) => void;
 
 function rows() {
   const at = (line: number) => ({ filePath: drawingFile, line, column: 3 });
@@ -86,6 +88,7 @@ beforeEach(() => {
   code = SAMPLE;
   relayed = [];
   asked = [];
+  patch = () => {};
   answer = () => ({
     ok: true,
     unit: 'mm',
@@ -95,7 +98,11 @@ beforeEach(() => {
   const fakeServer = {
     getCurrentFileName: () => drawingFile,
     getCurrentCode: () => code,
-    getCurrentDrawing: () => ({ name: 'Block', rows: rows(), drawing: { sheets: [] }, dangling: 0, cache: { projections: 0, hits: 0 }, warnings: [] }),
+    getCurrentDrawing: () => {
+      const all = rows();
+      patch(all);
+      return { name: 'Block', rows: all, drawing: { sheets: [{ views: [{ drawing: { bounds: { min: { x: 0, y: 0 }, max: { x: 100, y: 30 } } } }] }] }, dangling: 0, cache: { projections: 0, hits: 0 }, warnings: [] };
+    },
     getGeneratedRows: () => ({ refusal: (): null => null }),
     resolveDrawingPicks: (request: any) => {
       asked.push(request);
@@ -235,6 +242,18 @@ describe('the view routes on a section and a detail', () => {
       ['/drawing/view-properties', { sourceLocation: at(7), set: { through: 'here' } }],
       ['/drawing/view-properties', { sourceLocation: at(7), set: { through: [[0]] } }],
       ['/drawing/view-properties', { sourceLocation: at(8), set: { center: null } }],
+      ['/drawing/insert-section-view', { parent: at(6), through: [[0, 0], [1, 1], [2, 5]] }],
+      ['/drawing/insert-section-view', { parent: at(6), through: [[0, 0]], stepped: true }],
+      ['/drawing/insert-section-view', { parent: at(6), through: [[0, 0], [1, 1]], direction: 'vertical' }],
+      ['/drawing/insert-auxiliary-view', { parent: at(6), edge: [[0, 0]] }],
+      ['/drawing/insert-auxiliary-view', { parent: at(6), edge: [[0, 0], [1, 1], [2, 2]] }],
+      ['/drawing/insert-auxiliary-view', { parent: at(6), edge: [{ pick: PICK }], flip: 1 }],
+      ['/drawing/insert-detail-view', { parent: at(6), rectangle: [[0, 0]] }],
+      ['/drawing/insert-detail-view', { parent: at(6), rectangle: [[0, 0], [5, 5]], radius: 5 }],
+      ['/drawing/view-properties', { sourceLocation: at(8), set: { rectangle: [[0, 0]] } }],
+      ['/drawing/view-properties', { sourceLocation: at(7), set: { addThrough: [1, 2] } }],
+      ['/drawing/view-properties', { sourceLocation: at(6), set: { setBreak: { from: 1 } } }],
+      ['/drawing/view-properties', { sourceLocation: at(8), set: { center: [0, 0], rectangle: [[0, 0], [5, 5]] } }],
     ];
     for (const [route, body] of bad) {
       const res = await post(route, body);
@@ -243,3 +262,129 @@ describe('the view routes on a section and a detail', () => {
     expect(relayed).toEqual([]);
   });
 });
+
+describe('the kinds of section, by the routes', () => {
+  it('an offset section: three places it passes through, stepped, brought onto the line of sight its direction gives', async () => {
+    const res = await post('/drawing/insert-section-view', { parent: at(6), through: [{ pick: PICK, at: [20, 0] }, [80, 18], [90, -18]], stepped: true, direction: 'horizontal', at: [200, 120] });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ success: true, label: 'C' });
+    // Level: seen from above, looking down — the view is straight below or above its parent, whatever the points say.
+    expect((await written()).pop()).toBe(`const section1 = sectionView(front).through(front.feature('Bore').internalFaces(face().cylinder()), [80, 18], [90, -18]).stepped().horizontal().label('C').name('Section view 3').at(170, 120);`);
+  });
+
+  it('view-properties passes the kind, the half, a point added and one taken off', async () => {
+    let res = await post('/drawing/view-properties', { sourceLocation: at(7), set: { kind: 'half', half: 'start' } });
+    expect(res.status).toBe(200);
+    expect(await written()).toEqual([`const a = sectionView(front).through([20, 0]).vertical().half('start');`]);
+    relayed = [];
+    res = await post('/drawing/view-properties', { sourceLocation: at(9), set: { addThrough: { index: 1, point: { pick: PICK } } } });
+    expect(res.status).toBe(200);
+    expect(asked).toEqual([{ view: 'v1', picks: [PICK], purpose: 'leader' }]);
+    expect((await written())[1]).toBe(`const c = sectionView(front).through([0, 6], front.feature('Bore').internalFaces(face().cylinder()), [100, 6]).label('F').stepped();`);
+    relayed = [];
+    res = await post('/drawing/view-properties', { sourceLocation: at(9), set: { removeThrough: 0 } });
+    expect(await written()).toEqual([`const c = sectionView(front).through([100, 6]).label('F');`]);
+    relayed = [];
+    res = await post('/drawing/view-properties', { sourceLocation: at(7), set: { kind: 'unfolded' } });
+    expect(res.status).toBe(422);
+    expect(res.body.reason).toContain('three points or more');
+  });
+
+  it("cuts where the part's section() is; taken off it, the line is written where it is drawn, seen the same way", async () => {
+    let res = await post('/drawing/view-properties', { sourceLocation: at(7), set: { section: 'Middle' } });
+    expect(res.status).toBe(200);
+    expect(await written()).toEqual([`const a = sectionView(front).section('Middle');`]);
+    // The section as the render has it: its line from (20, -8) to (20, 38), seen towards -X — to the left of a line that runs up.
+    code = (await sent()).code;
+    relayed = [];
+    res = await post('/drawing/view-properties', { sourceLocation: at(7), set: { section: null } });
+    expect(res.status).toBe(200);
+    expect(await written()).toEqual([`const a = sectionView(front).through([20, -8], [20, 38]);`]);
+    // Seen the other way by the part's own section: the ends are written in the other order.
+    relayed = [];
+    patch = (all) => { all[2].section.sight = [1, 0]; };
+    res = await post('/drawing/view-properties', { sourceLocation: at(7), set: { section: null } });
+    expect(await written()).toEqual([`const a = sectionView(front).through([20, 38], [20, -8]);`]);
+  });
+});
+
+describe('POST /drawing/insert-auxiliary-view', () => {
+  const edge = { text: "feature('Body').sideFaces(3)", tier: 'bucket-index', source: PICK.sources[0], snap: null, feature: { name: 'Body', named: true }, anchor: { kind: 'line', a: { x: 58, y: 12 }, b: { x: 40, y: 30 } } };
+
+  it('one pick of something straight: read as a line, written as its reference, and placed square to it from outside', async () => {
+    answer = () => ({ ok: true, unit: 'mm', dimension: null, references: [edge] });
+    const res = await post('/drawing/insert-auxiliary-view', { parent: at(6), edge: [{ pick: PICK }], at: [240, 260] });
+    expect(res.status).toBe(200);
+    expect(asked).toEqual([{ view: 'v1', picks: [PICK], purpose: 'angle', ends: 2 }]);
+    expect(res.body.references).toMatchObject([{ text: "feature('Body').sideFaces(3)" }]);
+    const [line] = (await written()).slice(-1);
+    // The middle of the parent's picture is at (50, 15): the view looks back at it from beyond the ramp, along (-1, -1)/√2, and slides along that.
+    const placed = /\.at\(([\d.]+), ([\d.]+)\);$/.exec(line)!;
+    expect(line).toMatch(/^const auxiliary1 = auxiliaryView\(front, front\.feature\('Body'\)\.sideFaces\(3\)\)\.name\('Auxiliary view 1'\)\.at\(/);
+    expect(Number(placed[1]) - 170).toBeCloseTo(Number(placed[2]) - 210, 1);
+    expect(Number(placed[1])).toBeCloseTo(230, 1);
+  });
+
+  it('two points, flipped and freed', async () => {
+    const res = await post('/drawing/insert-auxiliary-view', { parent: at(6), edge: [[58, 12], [40, 30]], flip: true, aligned: false, at: [60, 90], name: 'Ramp' });
+    expect(res.status).toBe(200);
+    expect(asked).toEqual([]);
+    expect((await written()).pop()).toBe(`const auxiliary1 = auxiliaryView(front, [58, 12], [40, 30]).flip().name('Ramp').aligned(false).at(60, 90);`);
+  });
+
+  it('a pick that is a cylinder seen from the side, or a point, is refused', async () => {
+    answer = () => ({ ok: true, unit: 'mm', dimension: null, references: [{ ...edge, anchor: { kind: 'silhouettes', lines: [[{ x: 0, y: 0 }, { x: 1, y: 0 }], [{ x: 0, y: 2 }, { x: 1, y: 2 }]], diameter: 2 } }] });
+    const res = await post('/drawing/insert-auxiliary-view', { parent: at(6), edge: [{ pick: PICK }] });
+    expect(res.status).toBe(422);
+    expect(res.body.reason).toContain('folded about something straight');
+    expect(relayed).toEqual([]);
+  });
+});
+
+describe('crop, breaks and a rectangular detail, by the routes', () => {
+  it('a crop is set, its boundary switched, and taken off', async () => {
+    let res = await post('/drawing/view-properties', { sourceLocation: at(6), set: { crop: { from: [-12, -4], to: [66, 34], boundary: true } } });
+    expect(res.status).toBe(200);
+    expect(await written()).toEqual([`const front = view(block, 'front').at(170, 210).crop({ from: [-12, -4], to: [66, 34] }, { boundary: true });`]);
+    code = (await sent()).code;
+    relayed = [];
+    res = await post('/drawing/view-properties', { sourceLocation: at(6), set: { cropBoundary: false } });
+    expect(await written()).toEqual([`const front = view(block, 'front').at(170, 210).crop({ from: [-12, -4], to: [66, 34] });`]);
+    relayed = [];
+    res = await post('/drawing/view-properties', { sourceLocation: at(6), set: { crop: null } });
+    expect((await sent()).code).toBe(SAMPLE);
+  });
+
+  it('a break is added; one end of it dragged is written with the rest of it as the render has it', async () => {
+    let res = await post('/drawing/view-properties', { sourceLocation: at(6), set: { addBreak: { from: 30, to: 70, gap: 6 } } });
+    expect(res.status).toBe(200);
+    expect(await written()).toEqual([`const front = view(block, 'front').at(170, 210).break({ from: 30, to: 70, gap: 6 });`]);
+    code = (await sent()).code;
+    relayed = [];
+    patch = (all) => { all[1].breaks = [{ direction: 'horizontal', from: 30, to: 70, gap: 6, ownGap: true, paper: { from: 200, to: 206 } }]; };
+    res = await post('/drawing/view-properties', { sourceLocation: at(6), set: { setBreak: { index: 0, to: 82.5 } } });
+    expect(res.status).toBe(200);
+    expect(await written()).toEqual([`const front = view(block, 'front').at(170, 210).break({ from: 30, to: 82.5, gap: 6 });`]);
+    // The gap handed back to the sheet.
+    relayed = [];
+    res = await post('/drawing/view-properties', { sourceLocation: at(6), set: { setBreak: { index: 0, gap: null } } });
+    expect(await written()).toEqual([`const front = view(block, 'front').at(170, 210).break({ from: 30, to: 70 });`]);
+    relayed = [];
+    res = await post('/drawing/view-properties', { sourceLocation: at(6), set: { setBreak: { index: 1, to: 5 } } });
+    expect(res.status).toBe(422);
+    expect(res.body.reason).toContain('no break 2');
+    res = await post('/drawing/view-properties', { sourceLocation: at(6), set: { removeBreak: 0 } });
+    expect((await sent()).code).toBe(SAMPLE);
+  });
+
+  it('a rectangular detail is inserted by two corners, one of them a pick; a corner is moved', async () => {
+    let res = await post('/drawing/insert-detail-view', { parent: at(6), rectangle: [[34, 8], { pick: PICK }], at: [325, 130] });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ label: 'C' });
+    expect((await written()).pop()).toBe(`const detail1 = detailView(front).rectangle([34, 8], front.feature('Bore').internalFaces(face().cylinder())).label('C').name('Detail view 2').at(325, 130);`);
+    relayed = [];
+    res = await post('/drawing/view-properties', { sourceLocation: at(8), set: { rectangle: [[-10, 0], [10, 14]] } });
+    expect(await written()).toEqual([`const b = detailView(a).at(330, 150).rectangle([-10, 0], [10, 14]);`]);
+  });
+});
+

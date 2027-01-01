@@ -18,6 +18,7 @@ import { SheetFurniture } from "../../features/drawing/sheet-furniture.js";
 import type { DrawingRender } from "../../rendering/drawing-scene.js";
 import { SiteFonts } from "../io/drawing/site-fonts.js";
 import { ViewSession, curvesOf, entitiesOf, errorsOf, hatchesOf, pageOf, regionArea, rendered, rowNamed, sessionOf, textsOf, viewOf } from "./view-session.js";
+import { SectionLines } from "../../drafting/section-line.js";
 
 const fonts = new SiteFonts();
 const clock = SheetFurniture.today;
@@ -114,6 +115,12 @@ describe("an offset section — a stepped cutting line", () => {
     expect(row.section).toMatchObject({ kind: "offset", stepped: true, direction: "horizontal", through: [{ kind: "reference" }, { kind: "reference" }] });
     // The line runs to the left, past the outline at both ends, and steps halfway between the bore (X = 20) and the hole (X = 80).
     expect(row.section!.path!.model).toEqual([[108, 18], [50, 18], [50, 0], [-8, 0]]);
+    // Where the statement's own points are, in turn: what a page takes each by. And the very line the shared rule gives a page for them.
+    expect(row.section!.points!.model).toEqual([[20, 0], [80, 18]]);
+    expect(row.section!.points!.paper).toEqual([[260, 110], [320, 128]]);
+    expect(SectionLines.stepped([{ x: 20, y: 0 }, { x: 80, y: 18 }], "horizontal", { low: -108, high: 8 })).toEqual([{ x: 108, y: 18 }, { x: 50, y: 18 }, { x: 50, y: 0 }, { x: -8, y: 0 }]);
+    // The block saves no section(): there is none to cut along.
+    expect(row.section!.sections).toEqual([]);
 
     // The hole moved in the part file moves the step and the stretch through it.
     session.project.write("block.part.js", session.project.read("block.part.js").replace("circle([80, 18], 8);", "circle([70, 24], 8);"));
@@ -327,6 +334,9 @@ describe("a section taken from a section() of the part", () => {
     // The YZ plane through the bore and the hole at 90°.
     expect(regionArea(viewOf(drawing, "Named"))).toBeCloseTo(100 * 12 + 40 * 18 - 20 * 30 - 10 * 12, 6);
     expect(rowNamed(drawing, "Named").section).toMatchObject({ named: "Middle", kind: "full", through: [], sight: [-1, 0], line: { model: [[0, -58], [0, 58]] } });
+    // The rows of a section say which of the part's section()s its parent sees edge-on: Middle from above, none from the side it is seen flat from. A named cut has no points of its own.
+    expect(rowNamed(drawing, "Named").section).toMatchObject({ sections: ["Middle"], points: null });
+    expect(rowNamed(drawing, "Skew").section!.sections).toEqual([]);
     expect(rowNamed(drawing, "Bore").dimension).toMatchObject({ value: 20 });
   });
 

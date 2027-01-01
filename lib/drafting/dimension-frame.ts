@@ -18,9 +18,10 @@ import { angleWithinSweep } from './arc-sweep.js';
 import type { AngularFrame, RadialFrame, SpanFrame } from './dimension-label.js';
 import type { InferenceAnchor, InferencePoint, InferredOrientation } from './dimension-inference.js';
 import type { Vec2 } from './vec2.js';
+import { ViewMapping, type MapBreak } from './view-mapping.js';
 
-/** Where a view's drawing lies on the paper: its origin, and the paper millimetres one unit of it is drawn as. */
-export type FramePlacement = { at: InferencePoint; factor: number };
+/** Where a view's drawing lies on the paper: its origin, the paper millimetres one unit of it is drawn as, and — for a broken view — the strips it leaves out. */
+export type FramePlacement = { at: InferencePoint; factor: number; breaks?: readonly MapBreak[] };
 
 /** The dimension to frame: what the rule made of the anchors (`DimensionInference`), and for an angle which sector. */
 export type FramedKind = {
@@ -55,7 +56,11 @@ export class DimensionFrames {
     if (!first) {
       return null;
     }
-    const paper = (point: InferencePoint): Vec2 => [placement.at.x + placement.factor * point.x, placement.at.y + placement.factor * point.y];
+    // Through the view's breaks, as the build places an anchor: a span across a break is as long as it is drawn.
+    const paper = (point: InferencePoint): Vec2 => {
+      const at = ViewMapping.toPaper(placement, point);
+      return [at.x, at.y];
+    };
     if (dimension.kind === 'angle') {
       return second ? DimensionFrames.angular(DimensionFrames.plain(first), DimensionFrames.plain(second), dimension.supplement === true, paper) : null;
     }

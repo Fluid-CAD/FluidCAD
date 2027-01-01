@@ -90,6 +90,69 @@ export class SectionLines {
   }
 
   /**
+   * The stepped line of an offset section through `points` (`.stepped()`):
+   * it runs up the paper (the default) or across it, passes through each
+   * point in turn and steps sideways halfway between one and the next.
+   * `reach` is how far the line is to run at the least along itself — past
+   * the parent's outline at both ends — as the two coordinates along its
+   * run (see {@link run}); the ends go no nearer than the first and the
+   * last point. Null for points that do not follow one another along the
+   * line, which is then no stepped line.
+   */
+  static stepped(points: readonly LinePoint[], direction: SectionDirection | null, reach: { low: number; high: number } | null = null): LinePoint[] | null {
+    if (points.length === 0) {
+      return null;
+    }
+    const sight = SectionLines.sight([points[0]], direction, false)!;
+    const run = SectionLines.run(direction);
+    // Each point by how far along the line it is, and how far to the side.
+    const placed = points.map((point) => ({ along: point.x * run.x + point.y * run.y, across: -(point.x * sight.x + point.y * sight.y) }));
+    const rising = placed.every((point, index) => index === 0 || point.along > placed[index - 1].along + SAME_POINT);
+    const falling = placed.every((point, index) => index === 0 || point.along < placed[index - 1].along - SAME_POINT);
+    if (!rising && !falling) {
+      return null;
+    }
+    const ordered = rising ? placed : [...placed].reverse();
+    const at = (along: number, across: number): LinePoint => ({ x: run.x * along - sight.x * across + 0, y: run.y * along - sight.y * across + 0 });
+    const line: LinePoint[] = [at(Math.min(ordered[0].along, reach?.low ?? Infinity), ordered[0].across)];
+    ordered.slice(1).forEach((point, index) => {
+      const before = ordered[index];
+      if (Math.abs(point.across - before.across) > SAME_POINT) {
+        const step = (before.along + point.along) / 2;
+        line.push(at(step, before.across), at(step, point.across));
+      }
+    });
+    const last = ordered[ordered.length - 1];
+    line.push(at(Math.max(last.along, reach?.high ?? -Infinity), last.across));
+    return line;
+  }
+
+  /** The way a line through one point, and a stepped line, runs: up the paper unless `direction` says across it, with the sight to its left. */
+  static run(direction: SectionDirection | null): LinePoint {
+    const sight = direction === 'horizontal' ? { x: 0, y: -1 } : { x: -1, y: 0 };
+    return { x: sight.y + 0, y: -sight.x + 0 };
+  }
+
+  /**
+   * The direction an auxiliary view folded about the edge from `a` to `b`
+   * is seen in when nothing says: square to the edge, from outside — the
+   * viewer stands on the side of the edge away from `middle`, the middle of
+   * the parent's picture, and looks back at it. Null for an edge of no
+   * length.
+   */
+  static outside(a: LinePoint, b: LinePoint, middle: LinePoint | null): LinePoint | null {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!(length > SAME_POINT)) {
+      return null;
+    }
+    const sight = { x: -(b.y - a.y) / length + 0, y: (b.x - a.x) / length + 0 };
+    if (middle && (middle.x - a.x) * sight.x + (middle.y - a.y) * sight.y < -SAME_POINT) {
+      return { x: -sight.x + 0, y: -sight.y + 0 };
+    }
+    return sight;
+  }
+
+  /**
    * The side of its parent a section seen along `sight` sits on: where the
    * arrows point on a first angle sheet, behind them on a third angle one.
    */

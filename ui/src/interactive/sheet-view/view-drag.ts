@@ -1,5 +1,6 @@
 import { Curves } from '../../../../lib/io/drawing/drawing';
 import { MM_PER_UNIT } from '../../../../lib/units/units';
+import { ViewMapping } from '../../../../lib/drafting/view-mapping';
 import type { DrawingRow, Sheet } from './drawing-payload';
 
 type SheetView = Sheet['views'][number];
@@ -17,7 +18,7 @@ export type ViewSide = 'above' | 'below' | 'left' | 'right';
 export type SnapGuide = { axis: 'x' | 'y'; at: number };
 
 /** Just the part of a row a drag reads. */
-type DragRow = Pick<DrawingRow, 'id' | 'kind' | 'properties'> & Partial<Pick<DrawingRow, 'section' | 'detail'>>;
+type DragRow = Pick<DrawingRow, 'id' | 'kind' | 'properties'> & Partial<Pick<DrawingRow, 'section' | 'detail' | 'auxiliary'>>;
 
 /** Below this a component of a direction is none: the direction is level or upright. */
 const SQUARE = 1e-9;
@@ -57,7 +58,8 @@ export class ViewDrag {
     if (properties.side !== null) {
       return properties.side === 'left' || properties.side === 'right' ? { x: 1, y: 0 } : { x: 0, y: 1 };
     }
-    const sight = row?.section?.sight;
+    // A section and an auxiliary view slide the way they are seen.
+    const sight = row?.section?.sight ?? row?.auxiliary?.sight;
     const length = sight ? Math.hypot(sight[0], sight[1]) : 0;
     return length > SQUARE ? { x: sight![0] / length + 0, y: sight![1] / length + 0 } : null;
   }
@@ -262,10 +264,8 @@ export class ViewGhost {
     if (!bounds || !(factor > 0)) {
       return null;
     }
-    return {
-      min: { x: view.at.x + factor * bounds.min.x, y: view.at.y + factor * bounds.min.y },
-      max: { x: view.at.x + factor * bounds.max.x, y: view.at.y + factor * bounds.max.y },
-    };
+    const placement = { at: view.at, factor, ...(view.breaks?.length ? { breaks: view.breaks } : {}) };
+    return { min: ViewMapping.toPaper(placement, bounds.min), max: ViewMapping.toPaper(placement, bounds.max) };
   }
 
   /**

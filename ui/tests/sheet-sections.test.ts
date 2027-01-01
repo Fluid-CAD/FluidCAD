@@ -3,7 +3,8 @@ import { SectionLines } from '../../lib/drafting/section-line';
 import type { DrawingRow, Sheet } from '../src/interactive/sheet-view/drawing-payload';
 import { AnnotationRows } from '../src/interactive/sheet-view/annotation-rows';
 import { DrawingRail } from '../src/interactive/sheet-view/drawing-rail';
-import { DetailTool, SectionDrag, SectionTool, ToolPoints, type ToolSheet, type ToolView } from '../src/interactive/sheet-view/section-drag';
+import { AuxiliaryTool, BreakTool, CropTool, DetailTool, SectionDrag, SectionTool, ToolPoints, type ToolSheet, type ToolView } from '../src/interactive/sheet-view/section-drag';
+import { ViewMapping } from '../../lib/drafting/view-mapping';
 import { SheetPage } from '../src/interactive/sheet-view/sheet-page';
 import { SheetPicking, type SheetHit } from '../src/interactive/sheet-view/sheet-picking';
 import { SheetSections, type SheetSectionsDeps } from '../src/interactive/sheet-view/sheet-sections';
@@ -256,7 +257,7 @@ function toolSheet(projection: 'first' | 'third' = 'first'): ToolSheet {
   const toolView = (id: string): ToolView | null => {
     const view = views.find(candidate => candidate.id === id);
     const box = view ? ViewGhost.boxOf(view) : null;
-    return view && box ? { id, at: { ...view.at }, factor: 1, box, frame: view.view, scale: [1, 1] } : null;
+    return view && box ? { id, at: { ...view.at }, factor: 1, box, frame: view.view, scale: [1, 1], extents: view.drawing.bounds! } : null;
   };
   return {
     projection,
@@ -349,8 +350,6 @@ describe('SectionTool: click by click', () => {
     expect(tool.click({ x: 260, y: 216 }, null, true)).toBeNull();
     expect(tool.step).toBe('place');
     expect(tool.points.map(point => point.given)).toEqual([[10, 4], [90, 4]]);
-    // Tab turns nothing now: two points say which way the line runs.
-    tool.toggleDirection();
     const made = tool.click({ x: 200, y: 280 }, null, true)!;
     // From left to right the line is seen looking up: the section above it is not flipped.
     expect(made).toMatchObject({ parentId: 'front', through: [[10, 4], [90, 4]], flip: false });
@@ -523,10 +522,10 @@ describe('ViewPropertiesPanel: which fields a view has', () => {
 
   it('a section: its letter, its line, a direction while the line goes through one point, a flip, a hatch and an alignment', () => {
     expect(shown(sectionRow())).toEqual({
-      title: 'Section view', icon: 'section-view', through: 'Bore (follows the model)', fields: ['aligned', 'direction', 'flip', 'hatch', 'label'],
+      title: 'Section view', icon: 'section-view', through: 'Bore (follows the model)', fields: ['aligned', 'direction', 'flip', 'hatch', 'kinds', 'label'],
     });
     const two = sectionRow({ direction: null, through: [{ kind: 'point', at: [-40, 10] }, { kind: 'point', at: [40, 10.25] }] });
-    expect(shown(two)).toMatchObject({ through: '-40, 10 → 40, 10.3', fields: ['aligned', 'flip', 'hatch', 'label'] });
+    expect(shown(two)).toMatchObject({ through: '-40, 10 → 40, 10.3', fields: ['aligned', 'flip', 'hatch', 'kinds', 'label', 'points'] });
     expect(ViewPropertiesPanel.fieldsOf(sectionRow()).through!.hint).toContain('follows it when the part changes');
     expect(ViewPropertiesPanel.fieldsOf(two).through!.hint).toContain('Placed by hand');
   });
@@ -537,7 +536,7 @@ describe('ViewPropertiesPanel: which fields a view has', () => {
   });
 
   it('a view of a kind it does not know has what every view has', () => {
-    const future = { ...base('x', 'auxiliary-view' as DrawingRow['kind'], 20), properties: properties({ parent: 'front' }) } as DrawingRow;
+    const future = { ...base('x', 'broken-out-view' as DrawingRow['kind'], 20), properties: properties({ parent: 'front' }) } as DrawingRow;
     expect(shown(future)).toEqual({ title: 'View', icon: 'view', through: null, fields: [] });
   });
 
@@ -566,11 +565,12 @@ describe('SheetSections: the tools and the drops, between the pane and the serve
     const sheet = toolSheet();
     const pane = {
       ...sheet,
-      armPick: vi.fn(), setPickHint: vi.fn(), setPreview: vi.fn(), disarm: vi.fn(), focus: vi.fn(), resetPreview: vi.fn(),
+      armPick: vi.fn(), setPickHint: vi.fn(), setPreview: vi.fn(), setPicked: vi.fn(), disarm: vi.fn(), focus: vi.fn(), resetPreview: vi.fn(),
     };
     const api = {
       insertDrawingSectionView: vi.fn(async () => answer),
       insertDrawingDetailView: vi.fn(async () => answer),
+      insertDrawingAuxiliaryView: vi.fn(async () => answer),
       setDrawingViewProperties: vi.fn(async () => answer),
     };
     const drawing = {
@@ -673,3 +673,538 @@ describe('SheetSections: the tools and the drops, between the pane and the serve
     expect(told.deps.toast.mock.lastCall![0]).toContain('written as numbers and will not follow the model');
   });
 });
+
+// --- the other kinds: offset, half and unfolded sections, auxiliary views, crops, breaks, rectangular details ---
+
+describe('SectionLines: a stepped line, and the side an auxiliary view is seen from', () => {
+  it('passes through each point and steps halfway between one and the next, upright or level', () => {
+    // Level: the line runs from right to left, so the points come out in that order.
+    expect(SectionLines.stepped([{ x: 20, y: 0 }, { x: 80, y: 18 }], 'horizontal', { low: -108, high: 8 }))
+      .toEqual([{ x: 108, y: 18 }, { x: 50, y: 18 }, { x: 50, y: 0 }, { x: -8, y: 0 }]);
+    // Upright, three points, the last two in line: one step.
+    expect(SectionLines.stepped([{ x: 0, y: 0 }, { x: 10, y: 20 }, { x: 10, y: 50 }], 'vertical'))
+      .toEqual([{ x: 0, y: 0 }, { x: 0, y: 10 }, { x: 10, y: 10 }, { x: 10, y: 50 }]);
+    // Without a reach the line ends on its first and last points; one point is a point.
+    expect(SectionLines.stepped([{ x: 5, y: 5 }], null)).toEqual([{ x: 5, y: 5 }, { x: 5, y: 5 }]);
+  });
+
+  it('is none for points that do not follow one another the way the line runs', () => {
+    expect(SectionLines.stepped([{ x: 20, y: 0 }, { x: 20, y: 18 }], 'horizontal')).toBeNull();
+    expect(SectionLines.stepped([{ x: 0, y: 0 }, { x: 10, y: 20 }, { x: 20, y: 5 }], 'vertical')).toBeNull();
+    expect(SectionLines.stepped([], 'vertical')).toBeNull();
+  });
+
+  it('an auxiliary view looks back at the middle of its parent from beyond the edge', () => {
+    // The block's ramp, from (58, 12) up to (40, 30); the middle of the front view is at (50, 15).
+    const sight = SectionLines.outside({ x: 58, y: 12 }, { x: 40, y: 30 }, { x: 50, y: 15 })!;
+    expect(sight.x).toBeCloseTo(-Math.SQRT1_2, 12);
+    expect(sight.y).toBeCloseTo(-Math.SQRT1_2, 12);
+    // The same edge named the other way round is seen the same way; with no middle told, from the left of the line.
+    expect(SectionLines.outside({ x: 40, y: 30 }, { x: 58, y: 12 }, { x: 50, y: 15 })!.x).toBeCloseTo(-Math.SQRT1_2, 12);
+    expect(SectionLines.outside({ x: 0, y: 0 }, { x: 10, y: 0 }, null)).toEqual({ x: 0, y: 1 });
+    expect(SectionLines.outside({ x: 1, y: 1 }, { x: 1, y: 1 }, null)).toBeNull();
+  });
+});
+
+describe('SectionTool: more points', () => {
+  it('a third click in the view makes an offset section, stepped through the three and sent so', () => {
+    const tool = new SectionTool(toolSheet());
+    tool.click({ x: 180, y: 214 }, null, true);
+    tool.click({ x: 220, y: 230 }, null, true);
+    expect(tool.stepped).toBe(false);
+    tool.click({ x: 260, y: 220 }, null, true);
+    expect(tool.stepped).toBe(true);
+    expect(tool.step).toBe('place');
+    // The points follow one another across the sheet, not up it: the line runs level by itself.
+    expect(tool.lineDirection).toBe('horizontal');
+    expect(tool.hint()).toContain('Offset section, stepped across the sheet');
+    // Drawn as the engine will cut it: two steps, four corners and the two ends past the view.
+    const shapes = tool.preview({ x: 200, y: 280 }, null, true);
+    expect(shapes.filter(shape => shape.kind === 'line')).toHaveLength(5 + 2 + 4);
+    const made = tool.click({ x: 200, y: 280 }, null, true)!;
+    expect(made).toMatchObject({ parentId: 'front', through: [[10, 4], [50, 20], [90, 10]], direction: 'horizontal', stepped: true });
+    // Level: seen from above, looking down; placed above on a first angle sheet it is flipped.
+    expect(made.flip).toBe(true);
+    expect(tool.click({ x: 200, y: 150 }, null, true)).toMatchObject({ flip: false });
+  });
+
+  it('Tab takes two points round: the line between them, stepped upright, stepped level', () => {
+    const tool = new SectionTool(toolSheet());
+    tool.click({ x: 180, y: 214 }, null, true);
+    tool.click({ x: 220, y: 230 }, null, true);
+    expect(tool.hint()).toContain('Section along the line');
+    tool.toggleDirection();
+    expect([tool.stepped, tool.lineDirection]).toEqual([true, 'vertical']);
+    tool.toggleDirection();
+    expect([tool.stepped, tool.lineDirection]).toEqual([true, 'horizontal']);
+    expect(tool.click({ x: 200, y: 280 }, null, true)).toMatchObject({ through: [[10, 4], [50, 20]], direction: 'horizontal', stepped: true });
+    tool.toggleDirection();
+    expect(tool.stepped).toBe(false);
+    const line = tool.click({ x: 200, y: 280 }, null, true)!;
+    expect(line.stepped).toBeUndefined();
+    expect(line.direction).toBeUndefined();
+  });
+
+  it('Backspace takes the last point off, down to none; Escape does the same and then puts the tool down', () => {
+    const tool = new SectionTool(toolSheet());
+    expect(tool.removeLast()).toBe(false);
+    tool.click({ x: 180, y: 214 }, null, true);
+    tool.click({ x: 220, y: 230 }, null, true);
+    tool.click({ x: 260, y: 220 }, null, true);
+    expect(tool.removeLast()).toBe(true);
+    expect(tool.points).toHaveLength(2);
+    expect(tool.stepped).toBe(false);
+    expect(tool.removeLast()).toBe(true);
+    expect(tool.step).toBe('line');
+    expect(tool.back()).toBe(true);
+    expect(tool.step).toBe('first');
+    expect(tool.back()).toBe(false);
+  });
+});
+
+describe('AuxiliaryTool: an edge, then a side', () => {
+  /** The front view with the block's ramp in it, as a line of an edge. */
+  const withRamp = (): ToolSheet => {
+    const sheet = toolSheet();
+    return sheet;
+  };
+  const ramp: SheetHit = { viewId: 'front', view: 0, entity: 7, layer: 'sharp', sources: [{ body: 0, sub: { type: 'edge', index: 2 } }], curve: { kind: 'line', a: { x: 40, y: 30 }, b: { x: 58, y: 12 } } };
+
+  it('takes a straight line only, whole; then places the view on the side the pointer is on', () => {
+    const tool = new AuxiliaryTool(withRamp());
+    expect(tool.snaps).toBe(false);
+    expect(tool.click({ x: 190, y: 210 }, hitOf(1, 0))).toBeNull();
+    expect(tool.step).toBe('edge');
+    tool.click({ x: 219, y: 231 }, { ...ramp, snap: { kind: 'center', point: [49, 21], at: { x: 219, y: 231 } } });
+    expect(tool.step).toBe('place');
+    expect(tool.picked).toMatchObject({ entity: 7 });
+    expect(tool.picked!.snap).toBeUndefined();
+    // Down and to the left: where a view seen from outside the part sits on a first angle sheet — not flipped.
+    const made = tool.click({ x: 120, y: 160 }, null)!;
+    expect(made).toMatchObject({ parentId: 'front', flip: false, edge: [{ pick: { entity: 7, sources: ramp.sources } }] });
+    expect((made.edge[0] as { pick: { snap?: string } }).pick.snap).toBeUndefined();
+    // Lined up square to the ramp: the origin on the 45° line through the parent's.
+    expect(made.at[0] - 170).toBeCloseTo(made.at[1] - 210, 0);
+    // The other side is the view flipped.
+    expect(tool.click({ x: 260, y: 280 }, null)).toMatchObject({ flip: true });
+    expect(tool.preview({ x: 120, y: 160 }).length).toBeGreaterThan(4);
+    expect(tool.back()).toBe(true);
+    expect(tool.back()).toBe(false);
+  });
+
+  it('on a third angle sheet the sides change places', () => {
+    const tool = new AuxiliaryTool(toolSheet('third'));
+    tool.click({ x: 219, y: 231 }, ramp);
+    expect(tool.click({ x: 120, y: 160 }, null)).toMatchObject({ flip: true });
+  });
+});
+
+describe('DetailTool: a rectangle', () => {
+  it('Tab makes it a rectangle: two corners, then its place', () => {
+    const tool = new DetailTool(toolSheet());
+    tool.toggleShape();
+    expect(tool.shape).toBe('rectangle');
+    expect(tool.hint()).toContain('one corner');
+    tool.click({ x: 204, y: 218 }, null, true);
+    // Two corners in one line span nothing.
+    expect(tool.click({ x: 204, y: 240 }, null, true)).toBeNull();
+    expect(tool.step).toBe('radius');
+    expect(tool.preview({ x: 234, y: 244 }, true)).toHaveLength(4);
+    tool.click({ x: 234, y: 244 }, null, true);
+    expect(tool.step).toBe('place');
+    // The shape is settled once drawn.
+    tool.toggleShape();
+    expect(tool.shape).toBe('rectangle');
+    expect(tool.preview({ x: 330, y: 130 }, true)).toHaveLength(8);
+    expect(tool.click({ x: 330.2, y: 130.4 }, null, true)).toEqual({ parentId: 'front', rectangle: [[34, 8], [64, 34]], at: [330, 130] });
+  });
+});
+
+describe('CropTool and BreakTool: drawn on the view itself', () => {
+  const view = (): ToolView => toolSheet().toolView('front')!;
+
+  it('a crop is two corners, or a centre and a point of the rim', () => {
+    const tool = new CropTool(view());
+    expect(tool.hint()).toContain('one corner');
+    expect(tool.click({ x: 158.2, y: 202.1 }, true)).toBeNull();
+    expect(tool.preview({ x: 236, y: 244 }, true)).toHaveLength(4);
+    expect(tool.click({ x: 236, y: 244 }, true)).toEqual({ viewId: 'front', crop: { from: [-12, -8], to: [66, 34] } });
+    const round = new CropTool(view());
+    round.toggleShape();
+    expect(round.shape).toBe('circle');
+    round.click({ x: 190, y: 210 }, true);
+    expect(round.preview({ x: 190, y: 234 }, true)).toEqual([{ kind: 'arc', arc: { center: [190, 210], radius: 24, a0: 0, sweep: 2 * Math.PI } }]);
+    expect(round.click({ x: 190, y: 234 }, true)).toEqual({ viewId: 'front', crop: { center: [20, 0], radius: 24 } });
+    // A shape of no size is none.
+    const none = new CropTool(view());
+    none.click({ x: 190, y: 210 }, true);
+    expect(none.click({ x: 190, y: 240 }, true)).toBeNull();
+    expect(none.back()).toBe(true);
+    expect(none.back()).toBe(false);
+  });
+
+  it('a break is the two ends of a strip, across the sheet or up it, read through the breaks the view has', () => {
+    const tool = new BreakTool(view());
+    expect(tool.click({ x: 230, y: 215 }, true)).toBeNull();
+    expect(tool.preview({ x: 200, y: 220 }, true)).toHaveLength(2);
+    expect(tool.click({ x: 200, y: 220 }, true)).toEqual({ viewId: 'front', break: { from: 30, to: 60, direction: 'horizontal' } });
+    const up = new BreakTool(view());
+    up.toggleDirection();
+    up.click({ x: 200, y: 215 }, true);
+    expect(up.click({ x: 200, y: 230 }, true)).toEqual({ viewId: 'front', break: { from: 5, to: 20, direction: 'vertical' } });
+    // A view broken from 30 to 70 already, its gap 6: past it the paper is 34 nearer than the drawing.
+    const broken = new BreakTool({ ...view(), breaks: [{ axis: 'x', from: 30, to: 70, gap: 6 }] });
+    broken.click({ x: 170 + 80 - 34, y: 215 }, true);
+    expect(broken.click({ x: 170 + 95 - 34, y: 215 }, true)).toEqual({ viewId: 'front', break: { from: 80, to: 95, direction: 'horizontal' } });
+  });
+});
+
+describe('SectionDrag: the points of a stepped, a half and an unfolded line', () => {
+  const parent = { at: { x: 170, y: 210 }, factor: 1 };
+  /** An offset section stepped level through (20, 0) — a reference — and (80, 18), as the engine tells it. */
+  const stepped = () => section({
+    kind: 'offset', stepped: true, direction: 'horizontal', half: null, named: null,
+    through: [{ kind: 'reference', reference: "feature('Bore').internalFaces()" }, { kind: 'point', at: [80, 18] }],
+    line: { model: [[108, 18], [-8, 0]], paper: [[278, 228], [162, 210]] },
+    path: { model: [[108, 18], [50, 18], [50, 0], [-8, 0]], paper: [[278, 228], [220, 228], [220, 210], [162, 210]] },
+    points: { model: [[20, 0], [80, 18]], paper: [[190, 210], [250, 228]] },
+    sight: [0, -1],
+  } as Partial<Section>);
+
+  it('each point of the statement is taken by itself, wherever the drawn line has its corners', () => {
+    expect(SectionDrag.hasEnds(stepped())).toBe(true);
+    expect(SectionDrag.movable(stepped())).toBe(true);
+    const moved = SectionDrag.moveEnd(stepped(), 1, { x: 260, y: 234 }, parent.at, 1, true)!;
+    expect(moved.through).toEqual([null, [90, 24]]);
+    // Redrawn by the shared rule, between the ends the line has now: the step moves to halfway.
+    expect(moved.paper).toEqual([{ x: 278, y: 234 }, { x: 225, y: 234 }, { x: 225, y: 210 }, { x: 162, y: 210 }]);
+    // Dragged to where the points no longer follow one another: shown point to point, and still sent — the server says why it is no line.
+    const crossed = SectionDrag.moveEnd(stepped(), 1, { x: 190, y: 234 }, parent.at, 1, true)!;
+    expect(crossed.through).toEqual([null, [20, 24]]);
+    expect(crossed.paper).toEqual([{ x: 190, y: 210 }, { x: 190, y: 234 }]);
+  });
+
+  it('the whole line moves with all its points, each written as numbers', () => {
+    const moved = SectionDrag.moveLine(stepped(), { dx: 4, dy: -2 }, 1)!;
+    expect(moved.through).toEqual([[24, -2], [84, 16]]);
+    expect(moved.paper[0]).toEqual({ x: 282, y: 226 });
+    expect(moved.paper).toHaveLength(4);
+  });
+
+  it('the mark between two points drawn out is one more point, at its place among them', () => {
+    const added = SectionDrag.addPoint(stepped(), 1, { x: 220, y: 240 }, parent)!;
+    expect(added).toMatchObject({ index: 1, point: [50, 30] });
+    // Three points stepped through: two steps.
+    expect(added.paper).toHaveLength(6);
+    expect(SectionDrag.addPoint(stepped(), 0, { x: 220, y: 240 }, parent)).toBeNull();
+    expect(SectionDrag.addPoint(section(), 1, { x: 220, y: 240 }, parent)).toBeNull();
+  });
+
+  it('a half section is taken by the two points its statement gives, and drawn from their middle', () => {
+    const half = section({
+      kind: 'half', half: 'end', stepped: false, named: null, direction: null,
+      through: [{ kind: 'point', at: [0, 10] }, { kind: 'point', at: [100, 10] }],
+      line: { model: [[50, 10], [100, 10]], paper: [[220, 220], [270, 220]] },
+      path: { model: [[50, 10], [100, 10]], paper: [[220, 220], [270, 220]] },
+      points: { model: [[0, 10], [100, 10]], paper: [[170, 220], [270, 220]] },
+    } as Partial<Section>);
+    expect(SectionDrag.hasEnds(half)).toBe(true);
+    const moved = SectionDrag.moveEnd(half, 0, { x: 190, y: 221 }, parent.at, 1, true)!;
+    // Squared to its neighbour, as the end of a line between two points is.
+    expect(moved.through).toEqual([[20, 10], null]);
+    expect(moved.paper).toEqual([{ x: 230, y: 220 }, { x: 270, y: 220 }]);
+  });
+
+  it('a section cut where the part\'s section() is has no point to take and is not dragged', () => {
+    const named = section({ named: 'Middle', through: [], points: null, path: { model: [[0, -58], [0, 58]], paper: [[170, 152], [170, 268]] }, line: { model: [[0, -58], [0, 58]], paper: [[170, 152], [170, 268]] } } as Partial<Section>);
+    expect(SectionDrag.movable(named)).toBe(false);
+    expect(SectionDrag.hasEnds(named)).toBe(false);
+    expect(SectionDrag.moveLine(named, { dx: 5, dy: 0 }, 1)).toBeNull();
+  });
+
+  it('on a broken parent a point dropped past the break is read through it', () => {
+    const breaks = [{ axis: 'x' as const, from: 30, to: 70, gap: 6 }];
+    const line = section({
+      direction: null, kind: 'full', stepped: false, half: null, named: null,
+      through: [{ kind: 'point', at: [10, 5] }, { kind: 'point', at: [90, 5] }],
+      line: { model: [[10, 5], [90, 5]], paper: [[180, 215], [226, 215]] },
+      points: { model: [[10, 5], [90, 5]], paper: [[180, 215], [226, 215]] },
+    } as Partial<Section>);
+    const moved = SectionDrag.moveEnd(line, 1, { x: 231, y: 215 }, parent.at, 1, false, breaks)!;
+    expect(moved.through).toEqual([null, [95, 5]]);
+    expect(SectionDrag.moveLine(line, { dx: 0, dy: 3 }, { ...parent, breaks })!.through).toEqual([[10, 8], [90, 8]]);
+  });
+});
+
+describe('SectionDrag: a rectangle, a crop and a break line dragged', () => {
+  const parent = { at: { x: 170, y: 210 }, factor: 1 };
+  const square = () => detail({
+    center: null, radius: null, circle: null, shape: 'rectangle',
+    corners: [{ kind: 'point', at: [34, 8] }, { kind: 'point', at: [64, 34] }],
+    rectangle: { model: { from: [34, 8], to: [64, 34] }, paper: { from: [204, 218], to: [234, 244] }, boundary: { from: [300, 104], to: [360, 156] } },
+  } as Partial<Detail>);
+
+  it('a detail\'s rectangle moves whole, or by one corner with the opposite one held', () => {
+    expect(SectionDrag.moveRectangle(square(), null, { dx: 5, dy: -3 }, parent)).toEqual({
+      corners: [[39, 5], [69, 31]], paper: { min: { x: 209, y: 215 }, max: { x: 239, y: 241 } },
+    });
+    // Corner 2 is the upper right; corner 3 the upper left: its x is the box's left, its y the top.
+    expect(SectionDrag.moveRectangle(square(), 2, { x: 240, y: 248 }, parent)!.corners).toEqual([[34, 8], [70, 38]]);
+    expect(SectionDrag.moveRectangle(square(), 3, { x: 200, y: 250 }, parent)!.corners).toEqual([[30, 8], [64, 40]]);
+    // Dragged through the opposite corner the box turns over; onto it there is none.
+    expect(SectionDrag.moveRectangle(square(), 2, { x: 194, y: 210 }, parent)!.corners).toEqual([[24, 0], [34, 8]]);
+    expect(SectionDrag.moveRectangle(square(), 2, { x: 204, y: 230 }, parent)).toBeNull();
+    expect(SectionDrag.moveRectangle(detail(), null, { dx: 1, dy: 1 }, parent)).toBeNull();
+  });
+
+  it('a crop moves, a rectangle\'s corner and a circle\'s rim resize it', () => {
+    const box = { kind: 'rectangle', from: [-12, -8], to: [66, 34], boundary: false, paper: { from: [158, 202], to: [236, 244] } } as NonNullable<DrawingRow['crop']>;
+    expect(SectionDrag.moveCrop(box, 'move', { dx: 2, dy: 2 }, parent)!.crop).toEqual({ from: [-10, -6], to: [68, 36] });
+    expect(SectionDrag.moveCrop(box, 2, { x: 230, y: 240 }, parent)!.crop).toEqual({ from: [-12, -8], to: [60, 30] });
+    expect(SectionDrag.moveCrop(box, 'radius', { x: 230, y: 240 }, parent)).toBeNull();
+    const round = { kind: 'circle', center: [20, 0], radius: 24, boundary: true, paper: { center: [190, 210], radius: 24 } } as NonNullable<DrawingRow['crop']>;
+    expect(SectionDrag.moveCrop(round, 'move', { dx: -5, dy: 1 }, parent)).toEqual({ crop: { center: [15, 1], radius: 24 }, paper: { center: { x: 185, y: 211 }, radius: 24 } });
+    expect(SectionDrag.moveCrop(round, 'radius', { x: 190, y: 240.4 }, parent, true)!.crop).toEqual({ center: [20, 0], radius: 30 });
+    // At a scale of 1:2 the radius written is the model's.
+    expect(SectionDrag.moveCrop({ ...round, paper: { center: [190, 210], radius: 12 } }, 'radius', { x: 190, y: 230 }, { ...parent, factor: 0.5 })!.crop).toEqual({ center: [20, 0], radius: 40 });
+    expect(SectionDrag.moveCrop({ ...round, paper: null }, 'move', { dx: 1, dy: 1 }, parent)).toBeNull();
+  });
+
+  it('a break line moves the end of the strip it stands at, and never past the other', () => {
+    const gone = { direction: 'horizontal', from: 60, to: 240, gap: 6, ownGap: false, paper: { from: 110, to: 116 } } as NonNullable<DrawingRow['breaks']>[number];
+    expect(SectionDrag.moveBreak(gone, 0, 'to', 126, 1)).toEqual({ index: 0, to: 250, paper: 126 });
+    expect(SectionDrag.moveBreak(gone, 0, 'from', 100, 1)).toEqual({ index: 0, from: 50, paper: 100 });
+    expect(SectionDrag.moveBreak(gone, 0, 'from', 300, 1)).toBeNull();
+    expect(SectionDrag.moveBreak(gone, 1, 'to', 121, 0.5)).toEqual({ index: 1, to: 250, paper: 121 });
+  });
+});
+
+describe('SheetPage: the handles of the other kinds', () => {
+  const shown = { size: { width: 420, height: 297 }, views: sheetViews() } as unknown as Sheet;
+
+  it('a stepped line is taken by its statement\'s points, with a mark between each two to draw one more out of', () => {
+    const row = sectionRow({
+      kind: 'offset', stepped: true, direction: 'horizontal', named: null,
+      through: [{ kind: 'reference', reference: "feature('Bore').internalFaces()" }, { kind: 'point', at: [80, 18] }],
+      line: { model: [[108, 18], [-8, 0]], paper: [[278, 228], [162, 210]] },
+      path: { model: [[108, 18], [50, 18], [50, 0], [-8, 0]], paper: [[278, 228], [220, 228], [220, 210], [162, 210]] },
+      points: { model: [[20, 0], [80, 18]], paper: [[190, 210], [250, 228]] },
+    } as Partial<Section>);
+    const [handle] = SheetPage.handlesOf([row], 0, shown);
+    expect(handle).toMatchObject({ kind: 'cut', ends: true, anchored: [true, false], marks: [[190, 210], [250, 228]] });
+    expect((handle as { points: unknown[] }).points).toHaveLength(4);
+    const markup = SheetPage.handles([handle], 297);
+    expect(markup).toContain('points="278,69 220,69 220,87 162,87"');
+    expect(markup).toContain('data-region="cut-end:0" data-handle="end" data-anchored="" cx="190" cy="87"');
+    expect(markup).toContain('data-region="cut-end:1" data-handle="end" cx="250" cy="69"');
+    expect(markup).toContain('data-region="cut-add:1" data-handle="add" cx="220" cy="78"');
+    // One cut where the part's section() is: picked by its line, with nothing to drag.
+    const named = SheetPage.handlesOf([sectionRow({ named: 'Middle', through: [], points: null } as Partial<Section>)], 0, shown);
+    expect(named[0]).toMatchObject({ kind: 'cut', fixed: true });
+    expect(SheetPage.handles(named, 297)).not.toContain('sheet-handle');
+  });
+
+  it('a detail\'s rectangle, a crop, a break and a fold edge each have theirs', () => {
+    const rows = [
+      { ...detailRow({ center: null, radius: null, circle: null, shape: 'rectangle', corners: [{ kind: 'point', at: [34, 8] }, { kind: 'point', at: [64, 34] }], rectangle: { model: { from: [34, 8], to: [64, 34] }, paper: { from: [204, 218], to: [234, 244] }, boundary: { from: [300, 104], to: [360, 156] } } } as Partial<Detail>) },
+      { ...front(), crop: { kind: 'circle', center: [20, 0], radius: 24, boundary: false, paper: { center: [190, 210], radius: 24 } }, breaks: [{ direction: 'horizontal', from: 30, to: 70, gap: 6, ownGap: false, paper: { from: 200, to: 206 } }] },
+      { ...base('aux', 'auxiliary-view', 20), properties: properties({ parent: 'front', aligned: true }), auxiliary: { parent: 'front', edge: [{ kind: 'reference', reference: 'x' }], flip: false, line: { model: [[58, 12], [40, 30]], paper: [[228, 222], [210, 240]] }, sight: [-0.7, -0.7] } },
+    ] as unknown as DrawingRow[];
+    const handles = SheetPage.handlesOf(rows, 0, shown);
+    expect(handles.map(handle => `${handle.kind}:${handle.id}>${handle.owner}`)).toEqual(['rectangle:b>a', 'crop:front>front', 'break:front>front', 'fold:aux>front']);
+    const markup = SheetPage.handles(handles, 297);
+    expect(markup).toContain('class="sheet-circle-hit" data-region="detail-rect" x="204" y="53" width="30" height="26"');
+    for (const corner of [0, 1, 2, 3]) {
+      expect(markup).toContain(`data-region="detail-corner:${corner}"`);
+    }
+    expect(markup).toContain('class="sheet-crop-hit" data-region="crop-move" cx="190" cy="87" r="24"');
+    expect(markup).toContain('data-region="crop-radius" data-handle="radius"');
+    // The break's two lines run across the view's frame; the view's box is 100 × 30 at (170, 210), but for the 34 mm the break closed up.
+    expect(markup).toContain('class="sheet-break-hit" data-region="break:0:from" data-axis="x" x1="200" y1="90" x2="200" y2="54"');
+    expect(markup).toContain('data-region="break:0:to" data-handle="break-x" cx="206" cy="72"');
+    expect(markup).toContain('class="sheet-fold-edge" points="228,75 210,57" data-id="aux" data-owner="front"');
+  });
+});
+
+describe('a broken view on the page: picking, snapping and its frame go by the engine\'s rule', () => {
+  /** The front view broken from 30 to 70 with a gap of 6: what lay past the strip is drawn 34 mm nearer. */
+  const broken = (): Sheet => {
+    const [view, top] = sheetViews();
+    const line = (ax: number, ay: number, bx: number, by: number, index: number) => ({ layer: 'sharp', curve: { kind: 'line', a: { x: ax, y: ay }, b: { x: bx, y: by } }, sources: [{ body: 0, sub: { type: 'edge', index } }] });
+    const drawing = { unit: 'mm', bounds: { min: { x: 0, y: 0 }, max: { x: 100, y: 30 } }, entities: [line(0, 0, 30, 0, 3), line(70, 0, 100, 0, 3), line(100, 0, 100, 30, 5), line(20, 0, 20, 30, 6)] };
+    return { size: { width: 420, height: 297 }, views: [{ ...view, drawing, breaks: [{ axis: 'x', from: 30, to: 70, gap: 6 }] }, top] } as unknown as Sheet;
+  };
+
+  it('the frame is the broken view\'s: shorter by what the break closed up', () => {
+    const [box] = SheetPage.views(broken());
+    expect(box).toEqual({ id: 'front', x: 167, y: 297 - 240 - 3, width: 66 + 6, height: 36 });
+    expect(ViewGhost.boxOf(broken().views[0])).toEqual({ min: { x: 170, y: 210 }, max: { x: 236, y: 240 } });
+  });
+
+  it('a curve past the break is under the pointer where it is drawn, and its points snap there', () => {
+    const sheet = broken();
+    // The right end of the part, at x = 100 of the model: drawn at 170 + 66.
+    const hit = SheetPicking.hit(sheet, { x: 236.5, y: 225 }, 2)!;
+    expect(hit).toMatchObject({ viewId: 'front', entity: 2 });
+    expect(SheetPicking.hit(sheet, { x: 270, y: 225 }, 2)).toBeNull();
+    const snapped = SheetPicking.hit(sheet, { x: 236.4, y: 239.6 }, 2, { snaps: true })!;
+    expect(snapped.snap).toMatchObject({ kind: 'end', point: [100, 30], at: { x: 236, y: 240 } });
+    // Before the break nothing moved; the two stretches of the base line are no one line across the gap.
+    expect(SheetPicking.hit(sheet, { x: 190, y: 220 }, 2)).toMatchObject({ entity: 3 });
+    expect(SheetPicking.snapsOf(sheet.views[0], 1).map(snap => snap.at.x)).toEqual([206, 236, 221]);
+    expect(SheetPicking.snapsOf(sheet.views[0], 0).map(snap => snap.at.x)).toEqual([170, 200, 185]);
+    // There and back is the shared rule's.
+    const placement = SheetPicking.placementOf(sheet.views[0]);
+    expect(placement).toEqual({ at: { x: 170, y: 210 }, factor: 1, breaks: [{ axis: 'x', from: 30, to: 70, gap: 6 }] });
+    expect(SheetPicking.toView(sheet.views[0], { x: 236, y: 240 })).toEqual(ViewMapping.toDrawing(placement, { x: 236, y: 240 }));
+    expect(SheetPicking.toPaper(sheet.views[0], { x: 100, y: 30 })).toEqual({ x: 236, y: 240 });
+  });
+
+  it('a point taken by a tool on it is written in the model\'s own coordinates', () => {
+    const view: ToolView = { ...toolSheet().toolView('front')!, breaks: [{ axis: 'x', from: 30, to: 70, gap: 6 }] };
+    expect(ToolPoints.of(view, null, { x: 231, y: 215 }, true)).toMatchObject({ model: { x: 95, y: 5 }, paper: { x: 231, y: 215 }, given: [95, 5] });
+  });
+});
+
+describe('ViewPropertiesPanel: the fields of the other kinds', () => {
+  const kinds = (row: DrawingRow) => ViewPropertiesPanel.fieldsOf(row).kinds?.map(kind => kind.value) ?? null;
+  const points = (count: number) => Array.from({ length: count }, (_, index) => ({ kind: 'point' as const, at: [index * 10, index] as [number, number] }));
+
+  it('a section is offered the kinds its points allow, and always the one it is', () => {
+    expect(kinds(sectionRow({ kind: 'full' } as Partial<Section>))).toEqual(['full', 'half']);
+    expect(kinds(sectionRow({ kind: 'full', through: points(2), direction: null } as Partial<Section>))).toEqual(['full', 'half', 'offset']);
+    expect(kinds(sectionRow({ kind: 'offset', stepped: true, through: points(3) } as Partial<Section>))).toEqual(['offset', 'unfolded']);
+    expect(kinds(sectionRow({ kind: 'unfolded', through: points(3), direction: null } as Partial<Section>))).toEqual(['offset', 'unfolded']);
+    // A stepped line keeps its direction field; a half section says which half.
+    expect(ViewPropertiesPanel.fieldsOf(sectionRow({ kind: 'offset', stepped: true, through: points(3) } as Partial<Section>))).toMatchObject({ direction: true, points: true, half: false });
+    expect(ViewPropertiesPanel.fieldsOf(sectionRow({ kind: 'half', half: 'end' } as Partial<Section>))).toMatchObject({ half: true, points: false });
+  });
+
+  it('the part\'s sections square to the parent are offered; one cut along one has no line, kind or direction of its own', () => {
+    expect(ViewPropertiesPanel.fieldsOf(sectionRow({ sections: ['Middle'] } as Partial<Section>)).named).toEqual(['Middle']);
+    expect(ViewPropertiesPanel.fieldsOf(sectionRow()).named).toBeNull();
+    const named = ViewPropertiesPanel.fieldsOf(sectionRow({ named: 'Middle', sections: ['Middle'], through: [], direction: null, kind: 'full' } as Partial<Section>));
+    expect(named).toMatchObject({ named: ['Middle'], kinds: null, direction: false, points: false, flip: true, hatch: true });
+    expect(named.through).toMatchObject({ title: 'Cuts along', text: "the part's section Middle" });
+  });
+
+  it('an auxiliary view has its edge, a flip and an alignment; a rectangular detail its corners and no radius', () => {
+    const aux = { ...base('aux', 'auxiliary-view', 20), view: 2, properties: properties({ parent: 'front', aligned: true }), auxiliary: { parent: 'front', edge: [{ kind: 'reference', reference: "feature('Body').sideFaces(3)" }], flip: true, line: null, sight: null } } as unknown as DrawingRow;
+    expect(ViewPropertiesPanel.fieldsOf(aux)).toMatchObject({
+      title: 'Auxiliary view', icon: 'auxiliary-view', flip: true, aligned: true, side: false, orientation: false, label: false, hatch: false, trim: true,
+      through: { title: 'Folded about', text: 'Body (follows the model)' },
+    });
+    const square = detailRow({ center: null, radius: null, circle: null, shape: 'rectangle', corners: [{ kind: 'point', at: [34, 8] }, { kind: 'point', at: [64, 34] }] } as Partial<Detail>);
+    expect(ViewPropertiesPanel.fieldsOf(square)).toMatchObject({ radius: false, through: { title: 'Corners', text: '34, 8 → 64, 34' } });
+    // A view that did not build is not cropped or broken from here.
+    expect(ViewPropertiesPanel.fieldsOf({ ...aux, status: 'error' } as DrawingRow).trim).toBe(false);
+  });
+});
+
+describe('SheetSections: the other tools and drops', () => {
+  function mount(answer: Record<string, unknown> = { success: true, line: 14 }) {
+    const rows = [{ ...front(), view: 0 } as DrawingRow, sectionRow(), detailRow()];
+    const pane = {
+      ...toolSheet(),
+      armPick: vi.fn(), setPickHint: vi.fn(), setPreview: vi.fn(), setPicked: vi.fn(), disarm: vi.fn(), focus: vi.fn(), resetPreview: vi.fn(),
+    };
+    const api = {
+      insertDrawingSectionView: vi.fn(async () => answer),
+      insertDrawingDetailView: vi.fn(async () => answer),
+      insertDrawingAuxiliaryView: vi.fn(async () => answer),
+      setDrawingViewProperties: vi.fn(async () => answer),
+    };
+    const drawing = {
+      active: true, renders: 3, sheetRow: { ...base('s', 'sheet', 9) } as DrawingRow,
+      row: (id: string) => rows.find(row => row.id === id) ?? null,
+      keepSelection: vi.fn(),
+    };
+    const deps = {
+      api, drawing, pane: () => pane, toast: vi.fn(), setToolPressed: vi.fn(), hidePanels: vi.fn(), showPanels: vi.fn(),
+      rowAtLine: (line: number) => rows.find(row => row.sourceLocation?.line === line) ?? null,
+    };
+    return { sections: new SheetSections(deps as unknown as SheetSectionsDeps), pane, api, drawing, deps };
+  }
+  const FRONT = { filePath: '/ws/block.drawing.js', line: 10 };
+
+  it('three clicks and a place are one request for a stepped section; Backspace takes a point back', async () => {
+    const { sections, api, pane } = mount();
+    sections.toggle('section-view');
+    await sections.pickClick(null, { x: 180, y: 214 }, { snap: true });
+    await sections.pickClick(null, { x: 220, y: 230 }, { snap: true });
+    await sections.pickClick(null, { x: 250, y: 225 }, { snap: true });
+    sections.backspace();
+    expect(pane.setPickHint).toHaveBeenLastCalledWith(expect.stringContaining('Section along the line'));
+    await sections.pickClick(null, { x: 260, y: 220 }, { snap: true });
+    await sections.pickClick(null, { x: 200, y: 150 }, { snap: true });
+    expect(api.insertDrawingSectionView).toHaveBeenCalledTimes(1);
+    expect(api.insertDrawingSectionView).toHaveBeenCalledWith({ parent: FRONT, through: [[10, 4], [50, 20], [90, 10]], direction: 'horizontal', stepped: true, at: expect.any(Array) });
+    expect(sections.armed).toBeNull();
+  });
+
+  it('the auxiliary tool picks an edge without its points, keeps it lit, and sends the pick', async () => {
+    const { sections, api, pane, deps } = mount();
+    const ramp: SheetHit = { viewId: 'front', view: 0, entity: 7, layer: 'sharp', sources: [{ body: 0, sub: { type: 'edge', index: 2 } }], curve: { kind: 'line', a: { x: 40, y: 30 }, b: { x: 58, y: 12 } } };
+    sections.toggle('auxiliary-view');
+    expect(pane.armPick).toHaveBeenCalledWith({ hint: expect.stringContaining('Auxiliary view: click a straight edge'), snaps: false });
+    expect(deps.setToolPressed).toHaveBeenLastCalledWith('auxiliary-view', true);
+    await sections.pickClick(ramp, { x: 219, y: 231 }, { snap: true });
+    expect(pane.setPicked).toHaveBeenLastCalledWith([expect.objectContaining({ entity: 7 })]);
+    await sections.pickClick(null, { x: 120, y: 160 }, { snap: true });
+    expect(api.insertDrawingAuxiliaryView).toHaveBeenCalledWith({ parent: FRONT, edge: [{ pick: { entity: 7, sources: ramp.sources } }], at: expect.any(Array) });
+    expect(deps.setToolPressed).toHaveBeenLastCalledWith('auxiliary-view', false);
+  });
+
+  it('the detail tool with Tab sends a rectangle', async () => {
+    const { sections, api } = mount();
+    sections.toggle('detail-view');
+    sections.next();
+    await sections.pickClick(null, { x: 204, y: 218 }, { snap: true });
+    await sections.pickClick(null, { x: 234, y: 244 }, { snap: true });
+    await sections.pickClick(null, { x: 330, y: 130 }, { snap: true });
+    expect(api.insertDrawingDetailView).toHaveBeenCalledWith({ parent: FRONT, rectangle: [[34, 8], [64, 34]], at: [330, 130] });
+  });
+
+  it('Crop and Break of a view arm a tool on it — no button is pressed — and each is one change of its properties', async () => {
+    const { sections, api, pane, deps } = mount();
+    sections.startTrim('crop', 'front');
+    expect(sections.armed).toBe('crop');
+    expect(pane.armPick).toHaveBeenCalledWith({ hint: expect.stringContaining('Crop: click one corner'), snaps: false });
+    expect(deps.setToolPressed).not.toHaveBeenCalled();
+    sections.next();
+    expect(pane.setPickHint).toHaveBeenLastCalledWith(expect.stringContaining('click the centre'));
+    await sections.pickClick(null, { x: 190, y: 210 }, { snap: true });
+    await sections.pickClick(null, { x: 190, y: 234 }, { snap: true });
+    expect(api.setDrawingViewProperties).toHaveBeenLastCalledWith(FRONT, { crop: { center: [20, 0], radius: 24 } });
+    expect(sections.armed).toBeNull();
+    sections.startTrim('break', 'front');
+    await sections.pickClick(null, { x: 200, y: 215 }, { snap: true });
+    // A render meanwhile: the tool is on the view's new row, and starts over.
+    (deps.drawing as { renders: number }).renders = 4;
+    sections.changed();
+    expect(sections.armed).toBe('break');
+    await sections.pickClick(null, { x: 200, y: 215 }, { snap: true });
+    await sections.pickClick(null, { x: 230, y: 215 }, { snap: true });
+    expect(api.setDrawingViewProperties).toHaveBeenLastCalledWith(FRONT, { addBreak: { from: 30, to: 60, direction: 'horizontal' } });
+    // Asked for again on the same view while armed: put down.
+    sections.startTrim('break', 'front');
+    sections.startTrim('break', 'front');
+    expect(sections.armed).toBeNull();
+    // A view that draws nothing on this sheet has nothing to cut down.
+    sections.startTrim('crop', 'a');
+    expect(deps.toast).toHaveBeenLastCalledWith(expect.stringContaining('draws nothing to crop'));
+  });
+
+  it('the drops of the other handles are one change each', async () => {
+    const { sections, api } = mount();
+    await sections.moveRectangle('b', [[34, 8], null]);
+    expect(api.setDrawingViewProperties).toHaveBeenLastCalledWith({ filePath: '/ws/block.drawing.js', line: 17 }, { rectangle: [[34, 8], null] });
+    await sections.moveCrop('front', { from: [0, 0], to: [10, 10] });
+    expect(api.setDrawingViewProperties).toHaveBeenLastCalledWith(FRONT, { crop: { from: [0, 0], to: [10, 10] } });
+    await sections.moveBreak('front', { index: 0, to: 250 });
+    expect(api.setDrawingViewProperties).toHaveBeenLastCalledWith(FRONT, { setBreak: { index: 0, to: 250 } });
+    await sections.addCutPoint('a', 1, [50, 30]);
+    expect(api.setDrawingViewProperties).toHaveBeenLastCalledWith({ filePath: '/ws/block.drawing.js', line: 13 }, { addThrough: { index: 1, point: [50, 30] } });
+  });
+});
+

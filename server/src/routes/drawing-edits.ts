@@ -278,7 +278,8 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
       return at;
     }
     const parentAt = found.rows.find((row) => row.id === properties.parent)?.properties?.at;
-    const sight = found.row.section?.sight;
+    // A section and an auxiliary view slide along the way they are seen.
+    const sight = found.row.section?.sight ?? found.row.auxiliary?.sight;
     if (sight && parentAt) {
       return SectionLines.aligned(at, parentAt, { x: sight[0], y: sight[1] });
     }
@@ -323,7 +324,7 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
     let written: [number, number] | undefined = at ?? properties?.at ?? undefined;
     if (aligned && written && properties) {
       const parentAt = found!.rows.find((row) => row.id === properties.parent)?.properties?.at;
-      const sight = found!.row.section?.sight;
+      const sight = found!.row.section?.sight ?? found!.row.auxiliary?.sight;
       written = sight && parentAt
         ? SectionLines.aligned(written, parentAt, { x: sight[0], y: sight[1] })
         : alongParent(written, properties.side, parentAt);
@@ -333,71 +334,130 @@ export function createDrawingEditsRouter(deps: DrawingEditsRouterDeps): Router {
     });
   });
 
-  // The properties panel, and a cutting line or a detail's circle dragged
-  // on the parent: `set` names what changes (`ViewPropertyChanges`). A point
-  // — of a section's `through`, a detail's `center` — is two numbers in the
+  // The properties panel, and what is dragged on the sheet — a cutting line,
+  // a detail's circle or rectangle, a crop, a break line: `set` names what
+  // changes (`ViewPropertyChanges`). A point — of a section's `through` or
+  // `addThrough`, a detail's `center` or `rectangle` — is two numbers in the
   // parent's plane or a pick of the parent view, as the insert routes take
-  // it (`ViewPointInputs`); null in `through` leaves a point as written.
+  // it (`ViewPointInputs`); null in `through` and `rectangle` leaves a point
+  // as written. `setBreak` names a break by its place and the values of it
+  // that change; the others are the row's. `section: null` takes a section
+  // off the part's `section()`: its line is then written where it is drawn.
   router.post('/drawing/view-properties', async (req, res) => {
     const location = DrawingEdits.location(req.body?.sourceLocation);
     const set = req.body?.set;
     const point = (value: unknown) => ViewPointInputs.is(value);
+    const points = (value: unknown, least: number) => Array.isArray(value) && value.length >= least && value.every((one: unknown) => one === null || point(one));
     if (!location || !set || typeof set !== 'object' || Array.isArray(set)
-      || (set.through !== undefined && (!Array.isArray(set.through) || set.through.length < 1 || !set.through.every((value: unknown) => value === null || point(value))))
-      || (set.center !== undefined && !point(set.center))) {
-      res.status(400).json({ error: `Invalid request body: { sourceLocation: { filePath, line }, set: { scale?, hiddenLines?, tangentEdges?, centerlines?, rotate?, configuration?, orientation?, side?, label?, flip?, direction?: 'vertical' | 'horizontal' | null, hatch?: false | true | null | { angle?, spacing? }, through?: [point | null], center?: point, radius? } } — point: ${VIEW_POINT_SHAPE}` });
+      || (set.through !== undefined && !points(set.through, 1))
+      || (set.center !== undefined && !point(set.center))
+      || (set.rectangle !== undefined && !(points(set.rectangle, 2) && set.rectangle.length === 2))
+      || (set.addThrough !== undefined && !(set.addThrough && typeof set.addThrough === 'object' && point(set.addThrough.point)))
+      || (set.setBreak !== undefined && !(set.setBreak && typeof set.setBreak === 'object' && Number.isInteger(set.setBreak.index) && set.setBreak.index >= 0))) {
+      res.status(400).json({ error: `Invalid request body: { sourceLocation: { filePath, line }, set: { scale?, hiddenLines?, tangentEdges?, centerlines?, rotate?, configuration?, orientation?, side?, label?, flip?, direction?: 'vertical' | 'horizontal' | null, hatch?: false | true | null | { angle?, spacing? }, through?: [point | null], addThrough?: { index?, point }, removeThrough?: index, kind?: 'full' | 'half' | 'offset' | 'unfolded', half?: 'end' | 'start', section?: name | null, center?: point, radius?, rectangle?: [point | null, point | null], crop?: { center: [x, y], radius, boundary? } | { from: [x, y], to: [x, y], boundary? } | null, cropBoundary?: boolean, addBreak?: { from, to, direction?, gap? }, setBreak?: { index, from?, to?, direction?, gap?: number | null }, removeBreak?: index } } — point: ${VIEW_POINT_SHAPE}` });
       return;
     }
     if (refused(res, location.filePath)) {
       return;
     }
-    const known: (keyof ViewPropertyChanges)[] = ['scale', 'hiddenLines', 'tangentEdges', 'centerlines', 'rotate', 'configuration', 'orientation', 'side', 'flip', 'label', 'direction', 'hatch', 'radius'];
+    const known: (keyof ViewPropertyChanges)[] = [
+      'scale', 'hiddenLines', 'tangentEdges', 'centerlines', 'rotate', 'configuration', 'orientation', 'side', 'flip', 'label', 'direction', 'hatch', 'radius',
+      'kind', 'half', 'section', 'removeThrough', 'crop', 'cropBoundary', 'addBreak', 'removeBreak',
+    ];
     const changes: Record<string, unknown> = {};
     for (const key of known) {
       if (set[key] !== undefined) {
         changes[key] = set[key];
       }
     }
-    const given: (ViewPointInput | null)[] | null = set.through !== undefined ? set.through : set.center !== undefined ? [set.center] : null;
-    if (set.through !== undefined && set.center !== undefined) {
-      res.status(400).json({ error: 'Invalid request body: a view has a cutting line or a circle, not both' });
+    if ([set.through, set.center, set.rectangle].filter((given) => given !== undefined).length > 1) {
+      res.status(400).json({ error: 'Invalid request body: a view has a cutting line, a circle or a rectangle — one of them' });
       return;
     }
-    if (Object.keys(changes).length === 0 && given === null) {
+    const found = viewRowAt(location);
+    if (set.setBreak !== undefined) {
+      // The values left out are the break's own, as the render has them: the statement is written whole.
+      const { index, ...given } = set.setBreak as { index: number; from?: number; to?: number; direction?: 'horizontal' | 'vertical'; gap?: number | null };
+      const was = found?.row.breaks?.[index];
+      if (!was && (given.from === undefined || given.to === undefined)) {
+        res.status(422).json({ success: false, reason: found ? `the view has no break ${index + 1} to change` : 'a break is changed in the drawing on screen — wait for the render and try again' });
+        return;
+      }
+      const gap = given.gap === null ? undefined : given.gap ?? (was?.ownGap ? was.gap : undefined);
+      changes.setBreak = {
+        index,
+        value: { from: given.from ?? was!.from, to: given.to ?? was!.to, direction: given.direction ?? was?.direction ?? 'horizontal', ...(gap !== undefined ? { gap } : {}) },
+      };
+    }
+    if (set.kind === 'offset' && set.direction === undefined && found?.row.section && !found.row.section.stepped && found.row.section.direction === null) {
+      // A line that was the line between its points says nothing of the way a stepped one runs: the way its points
+      // follow one another, across the paper when they lie more across it than up it.
+      const at = found.row.section.points?.model.map(([x, y]) => ({ x, y })) ?? [];
+      if (at.length >= 2) {
+        const [first, last] = [at[0], at[at.length - 1]];
+        const ways: ('horizontal' | 'vertical')[] = Math.abs(last.x - first.x) >= Math.abs(last.y - first.y) ? ['horizontal', 'vertical'] : ['vertical', 'horizontal'];
+        changes.direction = ways.find((way) => SectionLines.stepped(at, way) !== null) ?? ways[0];
+      }
+    }
+    let through: (ViewPointInput | null)[] | undefined = set.through;
+    if (set.section === null && through === undefined) {
+      // The line the part's section() gave, as it is drawn: its two ends, in the order that keeps the section seen the way it is.
+      const section = found?.row.section;
+      if (!section?.line || !section.sight || section.line.model.length < 2) {
+        res.status(422).json({ success: false, reason: "a section is taken off the part's section() where its line is drawn, in the drawing on screen — wait for the render and try again" });
+        return;
+      }
+      const sight = section.flip ? [-section.sight[0], -section.sight[1]] : section.sight;
+      const [a, b] = [section.line.model[0], section.line.model[section.line.model.length - 1]];
+      const runs = (b[0] - a[0]) * sight[1] + (b[1] - a[1]) * -sight[0] >= 0;
+      const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
+      through = (runs ? [a, b] : [b, a]).map((end): [number, number] => [round(end[0]), round(end[1])]);
+    }
+    const given: { input: ViewPointInput | null; put(value: ViewPointValue | null): void }[] = [];
+    if (through !== undefined) {
+      const written: (ViewPointValue | null)[] = [];
+      changes.through = written;
+      through.forEach((input, index) => given.push({ input, put: (value) => { written[index] = value; } }));
+    }
+    if (set.center !== undefined) {
+      given.push({ input: set.center, put: (value) => { changes.center = value; } });
+    }
+    if (set.rectangle !== undefined) {
+      const written: (ViewPointValue | null)[] = [];
+      changes.rectangle = written;
+      (set.rectangle as (ViewPointInput | null)[]).forEach((input, index) => given.push({ input, put: (value) => { written[index] = value; } }));
+    }
+    if (set.addThrough !== undefined) {
+      const { index, point: input } = set.addThrough as { index?: number; point: ViewPointInput };
+      given.push({ input, put: (value) => { changes.addThrough = { ...(index !== undefined ? { index } : {}), point: value }; } });
+    }
+    if (Object.keys(changes).length === 0 && given.length === 0) {
       res.status(400).json({ error: 'Invalid request body: set names no property' });
       return;
     }
-    if (given === null) {
-      await send(res, location.filePath, { op: 'view-properties', line: location.line, set: changes as ViewPropertyChanges });
-      return;
-    }
     // The points are of the parent view: a pick is resolved there. Only a pick needs the render.
-    const literal = (value: ViewPointInput | null): ViewPointValue | null => (value === null ? null : { at: value as [number, number] });
-    let points: (ViewPointValue | null)[];
     let extra: Record<string, unknown> = {};
     let references: Parameters<typeof annotations.write>[3] = [];
-    if (given.every((value) => value === null || Array.isArray(value))) {
-      points = given.map(literal);
+    if (given.every(({ input }) => input === null || Array.isArray(input))) {
+      given.forEach(({ input, put }) => put(input === null ? null : { at: input as [number, number] }));
     } else {
-      const found = viewRowAt(location);
       const parentId = found?.row.section?.parent ?? found?.row.detail?.parent ?? found?.row.properties?.parent;
       const parent = parentId ? found!.rows.find((row) => row.id === parentId) : undefined;
       if (!parent) {
         res.status(422).json({ success: false, reason: 'a pick is resolved in the view the section or the detail is made of, in the drawing on screen — wait for the render and try again' });
         return;
       }
-      const resolved = ViewPointInputs.resolve(res, fluidCadServer, parent, given);
+      const resolved = ViewPointInputs.resolve(res, fluidCadServer, parent, given.map(({ input }) => input));
       if (!resolved) {
         return;
       }
-      points = resolved.points;
+      given.forEach(({ put }, index) => put(resolved.points[index]));
       references = resolved.references;
       extra = ViewPointInputs.answered(resolved, annotations.stated);
     }
-    if (set.through !== undefined) {
-      changes.through = points;
-    } else {
-      changes.center = points[0];
+    if (given.length === 0) {
+      await send(res, location.filePath, { op: 'view-properties', line: location.line, set: changes as ViewPropertyChanges });
+      return;
     }
     await annotations.write(res, location.filePath, { op: 'view-properties', line: location.line, set: changes as ViewPropertyChanges }, references, extra);
   });

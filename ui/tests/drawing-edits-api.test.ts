@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addDrawingSheet, alignDrawingView, createDrawing, deleteDrawingRow, insertDrawingCenterline, insertDrawingDimension, insertDrawingNote,
   insertDrawingView, insertProjectedDrawingView, measurePartFile, moveDrawingView, previewDrawingDelete, reattachDrawingAnnotation,
-  resolveDrawingPicks, setDrawingAnnotationProperties, setDrawingSheet, setDrawingViewProperties, insertDrawingSectionView, insertDrawingDetailView,
+  resolveDrawingPicks, setDrawingAnnotationProperties, setDrawingSheet, setDrawingViewProperties, insertDrawingSectionView, insertDrawingDetailView, insertDrawingAuxiliaryView,
 } from '../src/api/drawing-edits';
 
 // The requests of the drawing's edits, as the server's routes take them
@@ -43,6 +43,23 @@ describe('the requests of section and detail views', () => {
   it('a detail: its centre, its radius and where it goes', async () => {
     await insertDrawingDetailView({ parent: at, center: [0, 8], radius: 12, at: [330, 150] });
     expect(last()).toEqual({ route: 'drawing/insert-detail-view', body: { parent: at, center: [0, 8], radius: 12, at: [330, 150] } });
+  });
+
+  it('a stepped section, an auxiliary view off an edge and a rectangular detail', async () => {
+    await insertDrawingSectionView({ parent: at, through: [[0, 0], { pick }, [40, 10]], stepped: true, direction: 'horizontal', at: [120, 98] });
+    expect(last()).toEqual({ route: 'drawing/insert-section-view', body: { parent: at, through: [[0, 0], { pick }, [40, 10]], stepped: true, direction: 'horizontal', at: [120, 98] } });
+    await insertDrawingAuxiliaryView({ parent: at, edge: [{ pick }], flip: true, at: [85, 145] });
+    expect(last()).toEqual({ route: 'drawing/insert-auxiliary-view', body: { parent: at, edge: [{ pick }], flip: true, at: [85, 145] } });
+    await insertDrawingDetailView({ parent: at, rectangle: [[34, 8], [64, 34]], at: [330, 215] });
+    expect(last()).toEqual({ route: 'drawing/insert-detail-view', body: { parent: at, rectangle: [[34, 8], [64, 34]], at: [330, 215] } });
+  });
+
+  it('a kind, a point more or less, a crop and a break are properties of the view', async () => {
+    const set = { kind: 'unfolded', addThrough: { index: 1, point: [50, 30] }, crop: { center: [20, 0], radius: 24 }, cropBoundary: true, addBreak: { from: 60, to: 240, direction: 'horizontal' }, setBreak: { index: 0, gap: 12 }, removeBreak: 1, section: 'Middle', half: 'start', rectangle: [[34, 8], null] } as const;
+    await setDrawingViewProperties(at, set as unknown as Parameters<typeof setDrawingViewProperties>[1]);
+    expect(last()).toEqual({ route: 'drawing/view-properties', body: { sourceLocation: at, set } });
+    await setDrawingViewProperties(at, { crop: null, removeThrough: 2, section: null });
+    expect(last().body).toEqual({ sourceLocation: at, set: { crop: null, removeThrough: 2, section: null } });
   });
 
   it('a cutting line moved and a section set go through the view\'s properties; a refusal is answered with its reason', async () => {

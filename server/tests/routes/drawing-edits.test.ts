@@ -322,7 +322,7 @@ describe('POST /drawing/align-view', () => {
   it('refuses a view()', async () => {
     const res = await post('/drawing/align-view', { sourceLocation: at(6), aligned: false });
     expect(res.status).toBe(422);
-    expect(res.body.reason).toContain('only a projected view and a section view are lined up');
+    expect(res.body.reason).toContain('only a projected view, a section view and an auxiliary view are lined up');
   });
 });
 

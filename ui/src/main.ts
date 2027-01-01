@@ -755,6 +755,13 @@ function buildDrawingRail(): Extract<LeftRail, { kind: 'drawing' }> {
       sheetSections.cancelTool();
       sheetAnnotations.reattach(rowId);
     },
+    // Crop and Break of a view's menu: the view is the picked row, and the tool draws on it.
+    onTrim: (tool, rowId) => {
+      sheetEdits.cancelTool();
+      sheetAnnotations.cancelTool();
+      drawingMode.pickRow(rowId);
+      sheetSections.startTrim(tool, rowId);
+    },
     onSheetAdd: (anchor) => void sheetEdits.addSheet(anchor),
     onSheetAction: (action, sheet, anchor) => void sheetEdits.sheetAction(action, sheet, anchor),
   });
@@ -3690,6 +3697,12 @@ const sheetWorkspace = workspaceHost.register(SHEET_WORKSPACE, SheetWorkspace.mo
   },
   onCutMove: (rowId, through) => void sheetSections.moveCut(rowId, through),
   onCircleMove: (rowId, change) => void sheetSections.moveCircle(rowId, change),
+  onCutAdd: (rowId, index, point) => void sheetSections.addCutPoint(rowId, index, point),
+  onRectangleMove: (rowId, corners) => void sheetSections.moveRectangle(rowId, corners),
+  onCropMove: (rowId, crop) => void sheetSections.moveCrop(rowId, crop),
+  onBreakMove: (rowId, change) => void sheetSections.moveBreak(rowId, change),
+  // Backspace takes the last point of a cutting line being drawn back; no other tool keeps points to take.
+  onToolBack: () => sheetSections.backspace(),
   // The annotations with the mouse (SheetAnnotations): the tools' picks, a dragged value, a dragged note.
   onAnnotationTool: (tool) => {
     sheetEdits.cancelTool();
@@ -3736,6 +3749,15 @@ const sheetEdits: SheetEdits = new SheetEdits({
   properties: new ViewPropertiesPanel(container, {
     onSet: (changes) => void sheetEdits.setProperties(changes),
     onAlign: (aligned) => void sheetEdits.align(aligned),
+    // "Crop" and "Add a break": the tool that draws the one or the other on the picked view.
+    onTrim: (tool) => {
+      const picked = drawingMode.picked;
+      if (picked) {
+        sheetEdits.cancelTool();
+        sheetAnnotations.cancelTool();
+        sheetSections.startTrim(tool, picked.id);
+      }
+    },
     onRename: (name) => sheetEdits.renamePicked(name),
     onDelete: () => void sheetEdits.removePicked(),
     onClose: () => drawingMode.pickView(null),
@@ -3774,12 +3796,14 @@ const sheetAnnotations: SheetAnnotations = new SheetAnnotations({
   toast: (message) => showToast(message),
   setToolPressed: (tool, pressed) => sheetWorkspace.instance.setToolPressed(tool, pressed),
 });
-// Section and detail views with the mouse: the two tools, and a cutting line or a detail's circle dragged on its parent.
+// Section, detail and auxiliary views with the mouse, and a view's crop and breaks: the tools, and a cutting line,
+// a detail's circle or rectangle, a crop or a break line dragged on its view.
 const sheetSections: SheetSections = new SheetSections({
   api: drawingEditsApi,
   drawing: drawingMode,
   pane: () => sheetWorkspace.instance.pane,
   toast: (message) => showToast(message),
+  rowAtLine: (line) => drawingMode.sheetViews.find(row => row.sourceLocation?.line === line) ?? null,
   setToolPressed: (tool, pressed) => sheetWorkspace.instance.setToolPressed(tool, pressed),
   // The picked row's panel is out of the way while the sheet is to be clicked on, and back once the tool is put down.
   hidePanels: () => {

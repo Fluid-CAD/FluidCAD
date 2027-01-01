@@ -1,23 +1,29 @@
 import type {
+  DrawingCropShape,
   DrawingRowLocation,
   DrawingViewPointsResult,
   DrawingViewPropertyChanges,
+  InsertAuxiliaryViewRequest,
   InsertDetailViewRequest,
   InsertSectionViewRequest,
 } from '../../api';
 import type { DrawingRow } from './drawing-payload';
 import type { OverlayShape } from './sheet-labels';
 import type { SheetHit } from './sheet-picking';
-import { DetailTool, SectionTool, type ToolPoint, type ToolSheet } from './section-drag';
+import { AuxiliaryTool, BreakTool, CropTool, DetailTool, SectionTool, type ToolPoint, type ToolSheet } from './section-drag';
 import type { PaperPoint } from './view-drag';
 
-/** The section and detail view tools of the sheet's toolbar, by their button. */
-export type SectionToolId = 'section-view' | 'detail-view';
+/** The view tools of the sheet's toolbar this class runs, by their button. */
+export type SectionToolId = 'section-view' | 'detail-view' | 'auxiliary-view';
 
-/** The server's routes for section and detail views, as the tools call them (`api/drawing-edits.ts`). */
+/** What a selected view is cut down with: no button of the toolbar, but an action of the view's panel and of its row. */
+export type ViewTrimTool = 'crop' | 'break';
+
+/** The server's routes for section, detail and auxiliary views, as the tools call them (`api/drawing-edits.ts`). */
 export type SectionsApi = {
   insertDrawingSectionView(request: InsertSectionViewRequest): Promise<DrawingViewPointsResult>;
   insertDrawingDetailView(request: InsertDetailViewRequest): Promise<DrawingViewPointsResult>;
+  insertDrawingAuxiliaryView(request: InsertAuxiliaryViewRequest): Promise<DrawingViewPointsResult>;
   setDrawingViewProperties(location: DrawingRowLocation, set: DrawingViewPropertyChanges): Promise<DrawingViewPointsResult>;
 };
 
@@ -35,6 +41,7 @@ export type SectionsPane = ToolSheet & {
   armPick(options: { hint: string; snaps?: boolean }): void;
   setPickHint(hint: string): void;
   setPreview(shapes: readonly OverlayShape[]): void;
+  setPicked(hits: readonly SheetHit[]): void;
   disarm(): void;
   focus(): void;
   resetPreview(): void;
@@ -46,6 +53,8 @@ export type SheetSectionsDeps = {
   pane(): SectionsPane;
   /** A refusal, and what an edit did beside what was asked. */
   toast(message: string): void;
+  /** The view of the sheet shown whose statement is at `line`: how a view being cropped or broken is found again after a render. */
+  rowAtLine?(line: number): DrawingRow | null;
   /** A tool's button is down or up. */
   setToolPressed(tool: SectionToolId, pressed: boolean): void;
   /** A tool took the pane: the picked row's panel is out of the way. */
@@ -54,15 +63,22 @@ export type SheetSectionsDeps = {
   showPanels(): void;
 };
 
-type Armed = { id: 'section-view'; tool: SectionTool } | { id: 'detail-view'; tool: DetailTool };
+type Armed =
+  | { id: 'section-view'; tool: SectionTool }
+  | { id: 'detail-view'; tool: DetailTool }
+  | { id: 'auxiliary-view'; tool: AuxiliaryTool }
+  /** `line`: the statement of the view being cut down, by which it is found again after a render. */
+  | { id: 'crop'; tool: CropTool; line: number }
+  | { id: 'break'; tool: BreakTool; line: number };
 
 /** The radius of the ring on a point a tool has taken, in paper millimetres. */
 const POINT_MARK_MM = 1.1;
 
 /**
- * Section and detail views with the mouse, between the pane and the server
- * (docs/tech-drawings-plan.md, Phase 4): the two tools, and a cutting line
- * or a detail's circle dragged where the parent view shows it. As with
+ * Section, detail and auxiliary views with the mouse, and a view's crop
+ * and breaks, between the pane and the server (docs/tech-drawings-plan.md,
+ * Phase 4): the tools, and a cutting line, a detail's circle or rectangle,
+ * a crop or a break line dragged where its view shows it. As with
  * every edit of a drawing each gesture is one request and one step of the
  * editor's history, and nothing is drawn from here but what the cursor
  * carries: the render that follows the edit shows the view, cut anew.
@@ -84,8 +100,8 @@ export class SheetSections {
 
   constructor(private readonly deps: SheetSectionsDeps) {}
 
-  /** The tool armed, by its button; null for none. */
-  get armed(): SectionToolId | null {
+  /** The tool armed, by its button or its action; null for none. */
+  get armed(): SectionToolId | ViewTrimTool | null {
     return this.armedTool?.id ?? null;
   }
 
@@ -102,7 +118,13 @@ export class SheetSections {
     if (this.deps.drawing.renders !== this.renders) {
       // The views are the new render's: a point of the one before names no curve of them.
       this.renders = this.deps.drawing.renders;
+      if (armed.id === 'crop' || armed.id === 'break') {
+        // The view being cut down has a new row: the tool is armed on it again, or put down when it is gone.
+        this.trim(armed.id, armed.line);
+        return;
+      }
       armed.tool.restart();
+      this.deps.pane().setPicked([]);
       this.draw();
     }
   }
@@ -119,14 +141,58 @@ export class SheetSections {
     }
     this.cancelTool();
     const pane = this.deps.pane();
-    this.armedTool = id === 'section-view' ? { id, tool: new SectionTool(pane) } : { id, tool: new DetailTool(pane) };
+    this.arm(id === 'section-view' ? { id, tool: new SectionTool(pane) } : id === 'detail-view' ? { id, tool: new DetailTool(pane) } : { id, tool: new AuxiliaryTool(pane) });
+    this.deps.setToolPressed(id, true);
+  }
+
+  /**
+   * "Crop" or "Break" of a view (its panel's button, its row's menu): the
+   * tool that draws the shape to keep, or the strip to leave out, on it.
+   * Asked for again while it is armed on the same view, it is put down.
+   */
+  startTrim(id: ViewTrimTool, rowId: string): void {
+    const line = this.deps.drawing.row(rowId)?.sourceLocation?.line;
+    if (line === undefined) {
+      return;
+    }
+    if (this.armedTool?.id === id && this.armedTool.line === line) {
+      this.cancelTool();
+      return;
+    }
+    this.cancelTool();
+    this.trim(id, line);
+  }
+
+  /** Arm a crop or a break tool on the view whose statement is at `line`; nothing, and no tool, when that view is not on the sheet shown. */
+  private trim(id: ViewTrimTool, line: number): void {
+    const pane = this.deps.pane();
+    const row = this.viewAtLine(line);
+    const view = row ? pane.toolView(row.id) : null;
+    if (!view) {
+      if (this.armedTool) {
+        this.cancelTool();
+      } else {
+        this.deps.toast(id === 'crop' ? 'This view draws nothing to crop.' : 'This view draws nothing to break.');
+      }
+      return;
+    }
+    this.arm(id === 'crop' ? { id, tool: new CropTool(view), line } : { id, tool: new BreakTool(view), line });
+  }
+
+  /** The view of the drawing whose statement is at `line`, as the render on screen has it. */
+  private viewAtLine(line: number): DrawingRow | null {
+    return this.deps.rowAtLine?.(line) ?? null;
+  }
+
+  private arm(armed: Armed): void {
+    const pane = this.deps.pane();
+    this.armedTool = armed;
     this.renders = this.deps.drawing.renders;
     this.cursor = null;
-    pane.armPick({ hint: this.armedTool.tool.hint(), snaps: true });
+    pane.armPick({ hint: armed.tool.hint(), snaps: armed.tool.snaps });
     // Once the pane is the tool's: the panels show nothing while it is.
     this.deps.hidePanels();
     pane.focus();
-    this.deps.setToolPressed(id, true);
   }
 
   /** No tool has the pane: its button is up. */
@@ -138,7 +204,9 @@ export class SheetSections {
     this.armedTool = null;
     this.cursor = null;
     this.deps.pane().disarm();
-    this.deps.setToolPressed(armed.id, false);
+    if (armed.id !== 'crop' && armed.id !== 'break') {
+      this.deps.setToolPressed(armed.id, false);
+    }
     if (this.deps.drawing.active) {
       this.deps.showPanels();
     }
@@ -157,13 +225,32 @@ export class SheetSections {
     }
   }
 
-  /** Tab with the section tool armed: a line through one point runs the other way. */
-  next(): void {
+  /** Backspace with the section tool armed: the last point of the line is taken back. The tool stays. */
+  backspace(): void {
     const armed = this.armedTool;
-    if (armed?.id === 'section-view') {
-      armed.tool.toggleDirection();
+    if (armed?.id === 'section-view' && armed.tool.removeLast()) {
       this.draw();
     }
+  }
+
+  /**
+   * Tab with a tool armed: its other choice. A cutting line through one
+   * point, and a stepped one, runs the other way, and two points are the
+   * line between them or the places a stepped one passes through; a detail
+   * and a crop are a circle or a rectangle; a break runs across the sheet
+   * or up it.
+   */
+  next(): void {
+    const armed = this.armedTool;
+    if (!armed) {
+      return;
+    }
+    if (armed.id === 'section-view' || armed.id === 'break') {
+      armed.tool.toggleDirection();
+    } else if (armed.id === 'detail-view' || armed.id === 'crop') {
+      armed.tool.toggleShape();
+    }
+    this.draw();
   }
 
   /** The pointer moved with a tool armed. */
@@ -181,29 +268,50 @@ export class SheetSections {
       return;
     }
     this.cursor = { at: cursor, hit, snap: options.snap };
-    const made = armed.tool.click(cursor, hit, options.snap);
-    this.draw();
-    if (!made) {
-      return;
-    }
-    const parent = this.location(made.parentId);
-    if (!parent) {
-      return;
-    }
-    const done = await this.send(
-      () => ('through' in made
-        ? this.deps.api.insertDrawingSectionView({
+    let request: (() => Promise<DrawingViewPointsResult>) | null = null;
+    let refusal = '';
+    if (armed.id === 'section-view') {
+      const made = armed.tool.click(cursor, hit, options.snap);
+      const parent = made ? this.location(made.parentId) : null;
+      if (made && parent) {
+        refusal = 'Can\'t add the section';
+        request = () => this.deps.api.insertDrawingSectionView({
           parent,
           through: made.through,
           ...(made.direction ? { direction: made.direction } : {}),
+          ...(made.stepped ? { stepped: true } : {}),
           ...(made.flip ? { flip: true } : {}),
           at: made.at,
-        })
-        : this.deps.api.insertDrawingDetailView({ parent, center: made.center, radius: made.radius, at: made.at })),
-      'through' in made ? 'Can\'t add the section' : 'Can\'t add the detail',
-    );
-    if (done) {
-      // One view a tool: the new view is the picked row, with its panel.
+        });
+      }
+    } else if (armed.id === 'detail-view') {
+      const made = armed.tool.click(cursor, hit, options.snap);
+      const parent = made ? this.location(made.parentId) : null;
+      if (made && parent) {
+        refusal = 'Can\'t add the detail';
+        request = () => this.deps.api.insertDrawingDetailView('rectangle' in made
+          ? { parent, rectangle: made.rectangle, at: made.at }
+          : { parent, center: made.center, radius: made.radius, at: made.at });
+      }
+    } else if (armed.id === 'auxiliary-view') {
+      const made = armed.tool.click(cursor, hit);
+      const parent = made ? this.location(made.parentId) : null;
+      if (made && parent) {
+        refusal = 'Can\'t add the auxiliary view';
+        request = () => this.deps.api.insertDrawingAuxiliaryView({ parent, edge: made.edge, ...(made.flip ? { flip: true } : {}), at: made.at });
+      }
+    } else {
+      const made = armed.tool.click(cursor, options.snap);
+      const location = made ? this.location(made.viewId) : null;
+      if (made && location) {
+        refusal = armed.id === 'crop' ? 'Can\'t crop the view' : 'Can\'t break the view';
+        const changes: DrawingViewPropertyChanges = 'crop' in made ? { crop: made.crop } : { addBreak: made.break };
+        request = () => this.deps.api.setDrawingViewProperties(location, changes);
+      }
+    }
+    this.draw();
+    if (request && await this.send(request, refusal)) {
+      // One view a tool: the new view — or the view cut down — is the picked row, with its panel.
       this.cancelTool();
     }
   }
@@ -217,9 +325,29 @@ export class SheetSections {
     await this.set(rowId, { through }, 'Can\'t move the cutting line');
   }
 
+  /** A point was drawn out of a cutting line and dropped: one more point of the statement's, at `index` among them. */
+  async addCutPoint(rowId: string, index: number, point: [number, number]): Promise<void> {
+    await this.set(rowId, { addThrough: { index, point } }, 'Can\'t add the point');
+  }
+
   /** A detail's circle was dropped at a new place on its parent, or at a new size. */
   async moveCircle(rowId: string, change: { center?: [number, number]; radius?: number }): Promise<void> {
     await this.set(rowId, change, 'Can\'t change the detail\'s circle');
+  }
+
+  /** A detail's rectangle was dropped at a new place on its parent, or a corner of it: its two corners, null for one left as written. */
+  async moveRectangle(rowId: string, corners: [[number, number] | null, [number, number] | null]): Promise<void> {
+    await this.set(rowId, { rectangle: corners }, 'Can\'t change the detail\'s rectangle');
+  }
+
+  /** A view's crop was dropped at a new place or a new size. */
+  async moveCrop(rowId: string, crop: DrawingCropShape): Promise<void> {
+    await this.set(rowId, { crop }, 'Can\'t change the crop');
+  }
+
+  /** A line of a view's break was dropped at a new place. */
+  async moveBreak(rowId: string, change: { index: number; from?: number; to?: number }): Promise<void> {
+    await this.set(rowId, { setBreak: change }, 'Can\'t move the break');
   }
 
   // -------------------------------------------------------------------------
@@ -244,7 +372,13 @@ export class SheetSections {
     const cursor = this.cursor;
     const carried = !cursor ? []
       : armed.id === 'section-view' ? armed.tool.preview(cursor.at, cursor.hit, cursor.snap)
+      : armed.id === 'detail-view' ? armed.tool.preview(cursor.at, cursor.snap, cursor.hit)
+      : armed.id === 'auxiliary-view' ? armed.tool.preview(cursor.at)
       : armed.tool.preview(cursor.at, cursor.snap);
+    if (armed.id === 'auxiliary-view') {
+      // The edge taken stays lit while the view is placed.
+      pane.setPicked(armed.tool.picked ? [armed.tool.picked] : []);
+    }
     pane.setPreview([...carried, ...armed.tool.points.flatMap(point => SheetSections.mark(point))]);
   }
 

@@ -1,7 +1,8 @@
 // What the mouse writes into a `*.drawing.js` file: a view moved, freed
 // from its parent or lined up again, its properties, a view, a projected
-// view, a section or a detail inserted, a section's cutting line or a
-// detail's circle moved, a view, a sheet or an annotation deleted with what
+// view, a section, a detail or an auxiliary view inserted, a section's
+// cutting line or a detail's circle moved, a section's kind, a view's crop
+// and its breaks set, a view, a sheet or an annotation deleted with what
 // hangs off it, a sheet added or changed. Each is a pure transform of the file's text, addressed
 // by the 1-based source line a row of the render names, and rides the
 // shared edit dispatcher as `ApplyFeatureEditSpec.drawingEdit` — one edit
@@ -58,6 +59,12 @@ export type SectionDirectionValue = 'vertical' | 'horizontal';
 export type ViewPointValue = { at: [number, number] } | { reference: string };
 /** A section's hatch as `.hatch()` takes it: either key left out is the sheet's own. */
 export type HatchValue = { angle?: number; spacing?: number };
+/** The kinds of cut a `sectionView()` makes, as its row names them; `'offset'` is written `.stepped()`. */
+export type SectionKindValue = 'full' | 'half' | 'offset' | 'unfolded';
+/** What a view is cropped to, as `.crop()` takes it, in the view's plane; `boundary` its second argument. */
+export type CropValue = ({ center: [number, number]; radius: number } | { from: [number, number]; to: [number, number] }) & { boundary?: boolean };
+/** One break of a view as `.break()` takes it: `gap` left out is the sheet's own, `direction` left out is `'horizontal'`. */
+export type BreakValue = { from: number; to: number; direction?: 'horizontal' | 'vertical'; gap?: number };
 
 /**
  * A properties panel's changes of one view. A key left out is left as
@@ -80,7 +87,7 @@ export type ViewPropertyChanges = {
   orientation?: ViewOrientationValue;
   /** The second argument of `projectedView()`. A lined up view goes to its new side: its `.at()` is taken off. */
   side?: ViewSideValue;
-  /** A `sectionView()` only: `.flip()`; `false` or null takes the call off. */
+  /** A `sectionView()` and an `auxiliaryView()` only: `.flip()`; `false` or null takes the call off. */
   flip?: boolean | null;
   /** The letter of a `sectionView()` or a `detailView()`: `.label('A')`; null hands the letter back to the drawing. */
   label?: string | null;
@@ -98,6 +105,38 @@ export type ViewPropertyChanges = {
   center?: ViewPointValue;
   /** A `detailView()` only: the second argument of `.circle()`, a model length. */
   radius?: number;
+  /**
+   * A `sectionView()` only: what kind of cut it is. `'half'` writes
+   * `.half()`, `'offset'` `.stepped()`, `'unfolded'` `.unfolded()`, `'full'`
+   * none of them — each refused for a line with a number of points the kind
+   * does not take (a full and a half section one or two, an offset one two
+   * or more, an unfolded one three or more).
+   */
+  kind?: SectionKindValue;
+  /** A half section only: the half of the line that cuts — `.half()` or `.half('start')`. */
+  half?: 'end' | 'start';
+  /**
+   * A `sectionView()` only: cut where the part's `section(name)` cuts —
+   * `.section('Name')`, with the line's own points and kind taken off; null
+   * takes the call off, and needs `through` beside it for the line to be.
+   */
+  section?: string | null;
+  /** A `sectionView()` only: one more point of `.through()`, at `index` among them (the end when left out). A third point makes a full section an offset one. */
+  addThrough?: { index?: number; point: ViewPointValue };
+  /** A `sectionView()` only: the point of `.through()` at this place goes. A kind the points left are too few for goes with it. */
+  removeThrough?: number;
+  /** Any view: `.crop(shape, { boundary })`; null takes the call off. `boundary` left out keeps what the statement says of it. */
+  crop?: CropValue | null;
+  /** A cropped view only: whether the boundary is drawn, the shape left as written. */
+  cropBoundary?: boolean;
+  /** Any view: one more `.break()`. */
+  addBreak?: BreakValue;
+  /** Any view: the `.break()` at `index`, in the order written, said anew. */
+  setBreak?: { index: number; value: BreakValue };
+  /** Any view: the `.break()` at this place, in the order written, goes. */
+  removeBreak?: number;
+  /** A `detailView()` only: the two corners of `.rectangle()`; null leaves one as written. A detail that had a circle has a rectangle instead. */
+  rectangle?: [ViewPointValue | null, ViewPointValue | null];
 };
 
 /** The part a new view draws, as the file imports it. */
@@ -143,18 +182,35 @@ export type DrawingEditSpec =
     parentLine: number;
     through: ViewPointValue[];
     direction?: SectionDirectionValue;
+    /** `.stepped()`: the points are places an offset section passes through; `direction` is then the way its line runs. */
+    stepped?: boolean;
     flip?: boolean;
     at?: [number, number];
     aligned?: boolean;
     label?: string;
     name?: string;
   }
-  /** A `detailView()` statement bound to a variable, written where a section of the same parent would be. */
+  /**
+   * An `auxiliaryView()` statement bound to a variable, written where a
+   * section of the same parent would be: folded about `edge` — one
+   * reference to something straight in the parent, or two points.
+   */
+  | {
+    op: 'insert-auxiliary-view';
+    parentLine: number;
+    edge: ViewPointValue[];
+    flip?: boolean;
+    at?: [number, number];
+    aligned?: boolean;
+    name?: string;
+  }
+  /** A `detailView()` statement bound to a variable, written where a section of the same parent would be: of a circle (`center`, `radius`) or of a rectangle (`rectangle`, its two opposite corners). */
   | {
     op: 'insert-detail-view';
     parentLine: number;
-    center: ViewPointValue;
-    radius: number;
+    center?: ViewPointValue;
+    radius?: number;
+    rectangle?: [ViewPointValue, ViewPointValue];
     scale?: [number, number];
     at?: [number, number];
     label?: string;
@@ -192,7 +248,7 @@ export type DrawingDeleteDependent = { name: string; line: number; kind: Drawing
  * `dimension()` and the kinds that follow it — which draws on a sheet and
  * holds nothing.
  */
-export type DrawingRowStatementKind = 'view' | 'projected-view' | 'section-view' | 'detail-view' | 'sheet' | 'annotation';
+export type DrawingRowStatementKind = 'view' | 'projected-view' | 'section-view' | 'detail-view' | 'auxiliary-view' | 'sheet' | 'annotation';
 
 export type DrawingDeleteAnalysis =
   | { ok: true; kind: DrawingRowStatementKind; expectedText: string; dependents: DrawingDeleteDependent[] }
@@ -217,13 +273,13 @@ const UNKNOWN = Symbol('unknown');
  * exports them. Every other statement of that module is an annotation
  * ({@link DrawingRowStatementKind}).
  */
-const DRAWING_STATEMENTS: readonly string[] = ['drawing', 'sheet', 'view', 'projectedView', 'sectionView', 'detailView'];
+const DRAWING_STATEMENTS: readonly string[] = ['drawing', 'sheet', 'view', 'projectedView', 'sectionView', 'detailView', 'auxiliaryView'];
 
 /** The statements that place a view on a sheet. */
-const VIEW_STATEMENTS: readonly string[] = ['view', 'projectedView', 'sectionView', 'detailView'];
+const VIEW_STATEMENTS: readonly string[] = ['view', 'projectedView', 'sectionView', 'detailView', 'auxiliaryView'];
 /** The rows those statements are. */
 const VIEW_ROW_KINDS: Readonly<Record<string, DrawingRowStatementKind>> = {
-  view: 'view', projectedView: 'projected-view', sectionView: 'section-view', detailView: 'detail-view',
+  view: 'view', projectedView: 'projected-view', sectionView: 'section-view', detailView: 'detail-view', auxiliaryView: 'auxiliary-view',
 };
 /** What a view of each kind is listed as, and the variable it is bound to, when its statement names neither. */
 const VIEW_WORDS: Readonly<Record<string, { display: string; variable: string }>> = {
@@ -231,10 +287,14 @@ const VIEW_WORDS: Readonly<Record<string, { display: string; variable: string }>
   projectedView: { display: 'Projected view', variable: 'view' },
   sectionView: { display: 'Section view', variable: 'section' },
   detailView: { display: 'Detail view', variable: 'detail' },
+  auxiliaryView: { display: 'Auxiliary view', variable: 'auxiliary' },
 };
 /** How many times its parent's scale a `detailView()` is drawn at without a `.scale()` of its own. */
 const DETAIL_ENLARGEMENT = 2;
 const DIRECTIONS: readonly string[] = ['vertical', 'horizontal'];
+const SECTION_KINDS: readonly string[] = ['full', 'half', 'offset', 'unfolded'];
+/** The calls that say what a section's own line is: all go when it cuts where the part's `section()` does. */
+const OWN_LINE: readonly string[] = ['through', 'vertical', 'horizontal', 'stepped', 'unfolded', 'half'];
 
 const SIDES: readonly string[] = ['above', 'below', 'left', 'right'];
 const TANGENT_EDGES: readonly string[] = ['solid', 'phantom', 'hidden'];
@@ -348,6 +408,7 @@ export class DrawingEdit extends StatementAnalysis {
         return DrawingEdit.insertProjectedView(code, tree, lines, spec);
       case 'insert-section-view':
       case 'insert-detail-view':
+      case 'insert-auxiliary-view':
         return DrawingEdit.insertDerivedView(code, tree, lines, spec);
       case 'delete':
         return DrawingEdit.remove(code, tree, lines, spec);
@@ -418,7 +479,7 @@ export class DrawingEdit extends StatementAnalysis {
   static locateView(tree: TSTree, lines: string[], line: number): Located | { error: string } {
     const located = DrawingEdit.locate(tree, lines, line);
     if (!located || !DrawingEdit.isViewCallee(tree, located.callee)) {
-      return { error: `line ${line} is not a view() or projectedView() statement, nor a section or a detail view — the code changed since the drawing was rendered` };
+      return { error: `line ${line} is not a view() or projectedView() statement, nor a section, a detail or an auxiliary view — the code changed since the drawing was rendered` };
     }
     return located;
   }
@@ -556,8 +617,8 @@ export class DrawingEdit extends StatementAnalysis {
     if ('error' in view) {
       return { newCode: code, error: view.error };
     }
-    if (view.callee !== 'projectedView' && view.callee !== 'sectionView') {
-      return { newCode: code, error: `only a projected view and a section view are lined up with a parent — a ${view.callee}() is placed freely already` };
+    if (view.callee !== 'projectedView' && view.callee !== 'sectionView' && view.callee !== 'auxiliaryView') {
+      return { newCode: code, error: `only a projected view, a section view and an auxiliary view are lined up with a parent — a ${view.callee}() is placed freely already` };
     }
     const chain = new ChainEdits(code, view.call);
     if (spec.aligned) {
@@ -591,6 +652,7 @@ export class DrawingEdit extends StatementAnalysis {
     const derived = view.callee !== 'view';
     const section = view.callee === 'sectionView';
     const detail = view.callee === 'detailView';
+    const auxiliary = view.callee === 'auxiliaryView';
     const kind = `a ${VIEW_WORDS[view.callee]?.display.toLowerCase() ?? 'view made of another'}`;
     const fail = (error: string): DrawingEditResult => ({ newCode: code, error });
     const chain = new ChainEdits(code, view.call);
@@ -714,7 +776,7 @@ export class DrawingEdit extends StatementAnalysis {
 
     // --- a section's and a detail's own ---------------------------------------
     if (set.flip !== undefined) {
-      if (!section) {
+      if (!section && !auxiliary) {
         return fail(`only a section view is flipped — ${view.callee}() looks one way`);
       }
       if (set.flip !== null && typeof set.flip !== 'boolean') {
@@ -769,6 +831,94 @@ export class DrawingEdit extends StatementAnalysis {
       }
     }
     let points: number | null = null;
+    /** Whether the line is a stepped one once the edit is made: it then keeps the direction it steps along, whatever its points. */
+    const willStep = set.kind !== undefined ? set.kind === 'offset' : chain.has('stepped');
+    if (set.section !== undefined) {
+      if (!section) {
+        return fail(`only a section view cuts where a section() of the part does — ${view.callee}() cuts nothing`);
+      }
+      if (set.section === null) {
+        if (set.through === undefined && !chain.has('through')) {
+          return fail("a section that no longer cuts where the part's section() does needs a line of its own — give its points");
+        }
+        chain.remove('section');
+      } else {
+        if (typeof set.section !== 'string' || set.section.trim() === '') {
+          return fail("section is the name of one of the part's section() statements");
+        }
+        if (set.through !== undefined || set.addThrough !== undefined || set.kind !== undefined || set.half !== undefined || (set.direction !== undefined && set.direction !== null)) {
+          return fail("a section cut where the part's section() is has no line of its own — set one or the other");
+        }
+        // Where the part cuts says all of it: the engine refuses a line of the statement's own beside it.
+        const [written] = chain.links('through');
+        replaced += written ? code.slice(written.argsStart, written.argsEnd) : '';
+        for (const method of OWN_LINE) {
+          chain.remove(method);
+        }
+        chain.set('section', renderString(set.section));
+      }
+      // Another line is another way of seeing: lined up with its parent the section sits elsewhere, and the place it had goes.
+      const [lined] = chain.links('aligned');
+      if (!(lined !== undefined && lined.args.length > 0 && literalValueOf(lined.args[0]) !== true)) {
+        chain.remove('at');
+      }
+    } else if (chain.has('section') && (set.through !== undefined || set.addThrough !== undefined || set.removeThrough !== undefined || set.kind !== undefined || set.half !== undefined || (set.direction !== undefined && set.direction !== null))) {
+      return fail("this section cuts where the part's section() is: it has no line of its own to change — take it off the part's section first");
+    }
+    if ((set.addThrough !== undefined || set.removeThrough !== undefined) && (set.through !== undefined || (set.addThrough !== undefined && set.removeThrough !== undefined))) {
+      return fail('the points of a cutting line are set, or one is added, or one is taken off — one of the three at a time');
+    }
+    if (set.addThrough !== undefined || set.removeThrough !== undefined) {
+      if (!section) {
+        return fail(`only a section view has a cutting line — ${view.callee}() cuts nothing`);
+      }
+      const [written] = chain.links('through');
+      const texts = (written?.args ?? []).map((arg) => arg.text);
+      if (set.removeThrough !== undefined) {
+        if (!Number.isInteger(set.removeThrough) || set.removeThrough < 0 || set.removeThrough >= texts.length) {
+          return fail(`the cutting line has no point ${Number(set.removeThrough) + 1} to take off`);
+        }
+        if (texts.length === 1) {
+          return fail('a cutting line goes through one point at the least — move it, or delete the section');
+        }
+        replaced += texts[set.removeThrough];
+        texts.splice(set.removeThrough, 1);
+      } else {
+        const { index, point } = set.addThrough ?? ({} as { index?: number; point: ViewPointValue });
+        if (!DrawingEdit.isViewPoint(point) || (index !== undefined && (!Number.isInteger(index) || index < 0 || index > texts.length))) {
+          return fail("a point of a cutting line is { at: [x, y] } in the parent's plane or { reference }, at a place among the points it has");
+        }
+        if (texts.length === 0) {
+          return fail('the section names no cutting line yet — give its points');
+        }
+        const text = DrawingEdit.viewPointText(view.root, point);
+        if ('error' in text) {
+          return fail(text.error);
+        }
+        if ('reference' in point) {
+          references.push(point.reference);
+        }
+        texts.splice(index ?? texts.length, 0, text.text);
+      }
+      chain.set('through', texts.join(', '));
+      points = texts.length;
+      if (set.kind === undefined) {
+        // The kind follows the points: a third makes a straight cut an offset one, and a kind the points left are too few for goes.
+        const stepped = chain.has('stepped');
+        const unfolded = chain.has('unfolded');
+        if (points >= 3 && !stepped && !unfolded) {
+          chain.remove('half');
+          chain.append('stepped', '');
+        } else if (points < 3 && unfolded) {
+          chain.remove('unfolded');
+          chain.remove('vertical').remove('horizontal');
+        } else if (points < 2 && stepped) {
+          chain.remove('stepped');
+        } else if (points === 2 && !stepped) {
+          chain.remove('vertical').remove('horizontal');
+        }
+      }
+    }
     if (set.through !== undefined) {
       if (!section) {
         return fail(`only a section view has a cutting line — ${view.callee}() cuts nothing`);
@@ -799,10 +949,64 @@ export class DrawingEdit extends StatementAnalysis {
       replaced += written ? code.slice(written.argsStart, written.argsEnd) : '';
       chain.set('through', texts.join(', '));
       points = texts.length;
-      if (points > 1 && !chain.has('stepped')) {
+      if (points > 1 && !willStep) {
         // Two points say which way the line runs: the engine refuses a direction beside them.
         // (A stepped line passes through its points and keeps the direction it steps along.)
         chain.remove('vertical').remove('horizontal');
+      }
+    }
+    if (set.kind !== undefined || set.half !== undefined) {
+      if (!section) {
+        return fail(`only a section view is a full, a half, an offset or an unfolded one — ${view.callee}() cuts nothing`);
+      }
+      if (set.kind !== undefined && !SECTION_KINDS.includes(set.kind)) {
+        return fail("kind is 'full', 'half', 'offset' or 'unfolded'");
+      }
+      if (set.half !== undefined && set.half !== 'end' && set.half !== 'start') {
+        return fail("half is 'end' or 'start': the half of the line that cuts");
+      }
+      const count = points ?? chain.links('through')[0]?.args.length ?? 0;
+      const halved = set.kind !== undefined ? set.kind === 'half' : chain.has('half');
+      if (set.half !== undefined && !halved) {
+        return fail('only a half section has a half to choose — make it a half section first');
+      }
+      if (set.kind === 'full' || set.kind === 'half') {
+        if (count > 2) {
+          return fail(`a ${set.kind} section is cut along one straight line — one point or two, and this line has ${count}: take points off first, or make it an offset or an unfolded one`);
+        }
+        chain.remove('stepped').remove('unfolded');
+        if (set.kind === 'full') {
+          chain.remove('half');
+        }
+        if (count === 2) {
+          chain.remove('vertical').remove('horizontal');
+        }
+      } else if (set.kind === 'offset') {
+        if (count < 2) {
+          return fail('an offset section passes through two points or more — add a point to its line first');
+        }
+        chain.remove('half').remove('unfolded');
+        if (!chain.has('stepped')) {
+          chain.append('stepped', '');
+        }
+      } else if (set.kind === 'unfolded') {
+        if (count < 3) {
+          return fail('an unfolded section is cut along a line with a bend — three points or more: add a point to its line first');
+        }
+        chain.remove('half').remove('stepped').remove('vertical').remove('horizontal');
+        if (!chain.has('unfolded')) {
+          chain.append('unfolded', '');
+        }
+      }
+      if (halved && (set.half !== undefined || !chain.has('half'))) {
+        chain.set('half', set.half === 'start' ? renderString('start') : '');
+      }
+      // Points that were passed through become the line itself, or the other way round: the section is seen
+      // another way, and lined up with its parent it sits elsewhere — the place it had goes, as when it is flipped.
+      const [aligned] = chain.links('aligned');
+      const freed = aligned !== undefined && aligned.args.length > 0 && literalValueOf(aligned.args[0]) !== true;
+      if (set.kind !== undefined && count >= 2 && chain.has('stepped') !== (set.kind === 'offset') && !freed) {
+        chain.remove('at');
       }
     }
     if (set.direction !== undefined) {
@@ -813,7 +1017,7 @@ export class DrawingEdit extends StatementAnalysis {
         return fail("direction is 'vertical' or 'horizontal'");
       }
       const through = points ?? chain.links('through')[0]?.args.length ?? 0;
-      if (set.direction !== null && through > 1 && !chain.has('stepped')) {
+      if (set.direction !== null && through > 1 && !willStep) {
         return fail('the cutting line is given by two points, which say which way it runs — a direction is for a line through one point');
       }
       for (const method of DIRECTIONS) {
@@ -855,6 +1059,99 @@ export class DrawingEdit extends StatementAnalysis {
       }
       replaced += centre !== null && writtenCentre ? writtenCentre.text : '';
       chain.set('circle', `${centreText}, ${radiusText}`);
+      // A detail is cut to one shape: the circle takes the rectangle's place.
+      const [rectangle] = chain.links('rectangle');
+      replaced += rectangle ? code.slice(rectangle.argsStart, rectangle.argsEnd) : '';
+      chain.remove('rectangle');
+    }
+    if (set.rectangle !== undefined) {
+      if (!detail) {
+        return fail(`only a detail view is cut to a rectangle — ${view.callee}() is cropped with crop`);
+      }
+      if (set.center !== undefined || set.radius !== undefined) {
+        return fail('a detail is cut to a circle or to a rectangle, not both');
+      }
+      if (!Array.isArray(set.rectangle) || set.rectangle.length !== 2 || !set.rectangle.every((corner) => corner === null || DrawingEdit.isViewPoint(corner))) {
+        return fail("a detail's rectangle is its two opposite corners, each { at: [x, y] } in the parent's plane or { reference }");
+      }
+      const [written] = chain.links('rectangle');
+      const texts: string[] = [];
+      for (const [index, corner] of set.rectangle.entries()) {
+        if (corner === null) {
+          const kept = written?.args[index];
+          if (!kept) {
+            return fail('the detail names no rectangle yet — give both its corners');
+          }
+          texts.push(kept.text);
+          continue;
+        }
+        const text = DrawingEdit.viewPointText(view.root, corner);
+        if ('error' in text) {
+          return fail(text.error);
+        }
+        if ('reference' in corner) {
+          references.push(corner.reference);
+        }
+        texts.push(text.text);
+      }
+      replaced += written ? code.slice(written.argsStart, written.argsEnd) : '';
+      chain.set('rectangle', texts.join(', '));
+      const [circle] = chain.links('circle');
+      replaced += circle ? code.slice(circle.argsStart, circle.argsEnd) : '';
+      chain.remove('circle');
+    }
+
+    // --- what any view is cut down to ------------------------------------------
+    if (set.crop !== undefined || set.cropBoundary !== undefined) {
+      const [written] = chain.links('crop');
+      if (set.crop === null) {
+        chain.remove('crop');
+      } else if (set.crop !== undefined) {
+        const shape = DrawingEdit.cropText(set.crop);
+        if (shape === null || (set.cropBoundary !== undefined && typeof set.cropBoundary !== 'boolean')) {
+          return fail("a crop is a circle — { center: [x, y], radius } — or a rectangle — { from: [x, y], to: [x, y] } — in the view's plane, and boundary true or false");
+        }
+        const boundary = set.cropBoundary ?? set.crop.boundary;
+        // Said nothing of the boundary: what the statement says of it stays.
+        const options = boundary === undefined ? written?.args[1]?.text : boundary ? '{ boundary: true }' : undefined;
+        chain.set('crop', options ? `${shape}, ${options}` : shape);
+      } else {
+        if (typeof set.cropBoundary !== 'boolean') {
+          return fail('cropBoundary is true or false');
+        }
+        if (!written?.args[0]) {
+          return fail('the view is not cropped: there is no boundary to draw — crop it first');
+        }
+        chain.set('crop', set.cropBoundary ? `${written.args[0].text}, { boundary: true }` : written.args[0].text);
+      }
+    }
+    if (set.addBreak !== undefined || set.setBreak !== undefined || set.removeBreak !== undefined) {
+      if ([set.addBreak, set.setBreak, set.removeBreak].filter((given) => given !== undefined).length > 1) {
+        return fail('a break is added, changed or taken off — one of the three at a time');
+      }
+      const breaks = chain.written('break');
+      if (set.removeBreak !== undefined) {
+        const link = Number.isInteger(set.removeBreak) ? breaks[set.removeBreak] : undefined;
+        if (!link) {
+          return fail(`the view has no break ${Number(set.removeBreak) + 1} to take off`);
+        }
+        chain.take(link);
+      } else {
+        const value = set.addBreak ?? set.setBreak?.value;
+        const text = DrawingEdit.breakText(value);
+        if (text === null) {
+          return fail("a break is { from, to, direction, gap } — two different coordinates of the view's plane, 'horizontal' or 'vertical', and millimetres of paper");
+        }
+        if (set.setBreak !== undefined) {
+          const link = Number.isInteger(set.setBreak.index) ? breaks[set.setBreak.index] : undefined;
+          if (!link) {
+            return fail(`the view has no break ${Number(set.setBreak.index) + 1} to change`);
+          }
+          chain.replace(link, text);
+        } else {
+          chain.append('break', text);
+        }
+      }
     }
 
     const edits = chain.collected().filter((edit) => code.slice(edit.start, edit.end) !== edit.text);
@@ -917,6 +1214,41 @@ export class DrawingEdit extends StatementAnalysis {
       pairs.push(`spacing: ${DrawingEdit.number(spacing, 3)}`);
     }
     return pairs.length > 0 ? `{ ${pairs.join(', ')} }` : '';
+  }
+
+  /** The first argument of `.crop()` for a shape; null for a value that is none. */
+  private static cropText(crop: unknown): string | null {
+    if (!crop || typeof crop !== 'object' || Array.isArray(crop)) {
+      return null;
+    }
+    const { center, radius, from, to } = crop as { center?: unknown; radius?: unknown; from?: unknown; to?: unknown };
+    const pair = (point: [number, number]) => `[${DrawingEdit.number(point[0], MODEL_DECIMALS)}, ${DrawingEdit.number(point[1], MODEL_DECIMALS)}]`;
+    if (DrawingEdit.isPoint(center) && typeof radius === 'number' && Number.isFinite(radius) && radius > 0 && from === undefined && to === undefined) {
+      return `{ center: ${pair(center)}, radius: ${DrawingEdit.number(radius, MODEL_DECIMALS)} }`;
+    }
+    if (DrawingEdit.isPoint(from) && DrawingEdit.isPoint(to) && from[0] !== to[0] && from[1] !== to[1] && center === undefined && radius === undefined) {
+      return `{ from: ${pair(from)}, to: ${pair(to)} }`;
+    }
+    return null;
+  }
+
+  /** The argument of `.break()` for a value; null for a value that is no break. */
+  private static breakText(value: unknown): string | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return null;
+    }
+    const { from, to, direction, gap } = value as { from?: unknown; to?: unknown; direction?: unknown; gap?: unknown };
+    if (typeof from !== 'number' || typeof to !== 'number' || !Number.isFinite(from) || !Number.isFinite(to) || from === to
+      || (direction !== undefined && direction !== 'horizontal' && direction !== 'vertical')
+      || (gap !== undefined && (typeof gap !== 'number' || !Number.isFinite(gap) || gap < 0))) {
+      return null;
+    }
+    const [low, high] = [Math.min(from, to), Math.max(from, to)];
+    return `{ from: ${DrawingEdit.number(low, MODEL_DECIMALS)}, to: ${DrawingEdit.number(high, MODEL_DECIMALS)}`
+      // Across the paper is what a break is without a direction: only the other one is said.
+      + (direction === 'vertical' ? ", direction: 'vertical'" : '')
+      + (gap !== undefined ? `, gap: ${DrawingEdit.number(gap as number, 3)}` : '')
+      + ' }';
   }
 
   /** The edit that makes `text` the second argument of `call`; null for a call without a first. */
@@ -1220,7 +1552,7 @@ export class DrawingEdit extends StatementAnalysis {
   }
 
   /**
-   * A section or a detail of the view at `parentLine`:
+   * A section, a detail or an auxiliary view of the view at `parentLine`:
    * `const section1 = sectionView(front).through([20, 0]).vertical().name('Section view 1');`.
    * Bound to a variable from the start: what is written about it next — a
    * dimension, a detail of the section — names it.
@@ -1229,32 +1561,54 @@ export class DrawingEdit extends StatementAnalysis {
     code: string,
     tree: TSTree,
     lines: string[],
-    spec: Extract<DrawingEditSpec, { op: 'insert-section-view' | 'insert-detail-view' }>,
+    spec: Extract<DrawingEditSpec, { op: 'insert-section-view' | 'insert-detail-view' | 'insert-auxiliary-view' }>,
   ): Promise<DrawingEditResult> {
     const fail = (error: string): DrawingEditResult => ({ newCode: code, error });
-    const callee = spec.op === 'insert-section-view' ? 'sectionView' : 'detailView';
-    const given: ViewPointValue[] = spec.op === 'insert-section-view' ? spec.through : [spec.center];
+    const callee = spec.op === 'insert-section-view' ? 'sectionView' : spec.op === 'insert-auxiliary-view' ? 'auxiliaryView' : 'detailView';
+    const rectangle = spec.op === 'insert-detail-view' && spec.rectangle !== undefined;
+    const given: ViewPointValue[] = spec.op === 'insert-section-view' ? spec.through
+      : spec.op === 'insert-auxiliary-view' ? spec.edge
+      : rectangle ? spec.rectangle! : [spec.center!];
     if (!Array.isArray(given) || given.length < 1 || !given.every((point) => DrawingEdit.isViewPoint(point))) {
       return fail(spec.op === 'insert-section-view'
         ? "a cutting line is one point or more, each { at: [x, y] } in the parent's plane or { reference }"
-        : "a detail's centre is { at: [x, y] } in the parent's plane or { reference }");
+        : spec.op === 'insert-auxiliary-view'
+          ? "the edge an auxiliary view is folded about is one { reference } to something straight in the parent, or two points, each { at: [x, y] } or { reference }"
+          : rectangle
+            ? "a detail's rectangle is its two opposite corners, each { at: [x, y] } in the parent's plane or { reference }"
+            : "a detail's centre is { at: [x, y] } in the parent's plane or { reference }");
     }
     if (spec.at !== undefined && !DrawingEdit.isPoint(spec.at)) {
       return fail('a view is placed by two finite numbers of millimetres');
     }
-    if (spec.label !== undefined && (typeof spec.label !== 'string' || spec.label.trim() === '' || /[\r\n]/.test(spec.label))) {
+    const label = spec.op === 'insert-auxiliary-view' ? undefined : spec.label;
+    if (label !== undefined && (typeof label !== 'string' || label.trim() === '' || /[\r\n]/.test(label))) {
       return fail("a label is the view's letter, e.g. 'A'");
     }
     if (spec.op === 'insert-section-view') {
       if (spec.direction !== undefined && !DIRECTIONS.includes(spec.direction)) {
         return fail("direction is 'vertical' or 'horizontal'");
       }
-      if (spec.direction !== undefined && given.length > 1) {
-        return fail('two points say which way the cutting line runs — a direction is for a line through one point');
+      if (spec.stepped !== undefined && typeof spec.stepped !== 'boolean') {
+        return fail('stepped is true or false');
+      }
+      if (spec.direction !== undefined && given.length > 1 && spec.stepped !== true) {
+        return fail('two points say which way the cutting line runs — a direction is for a line through one point, and for a stepped one');
+      }
+      if (given.length > 2 && spec.stepped !== true) {
+        return fail('three points or more are the places a stepped line passes through — say stepped, or give the line one point or two');
+      }
+      if (spec.stepped === true && given.length < 2) {
+        return fail('an offset section passes through two points or more');
+      }
+    } else if (spec.op === 'insert-auxiliary-view') {
+      if (given.length > 2 || (given.length === 1 && !('reference' in given[0]))) {
+        return fail('one point is no edge — an auxiliary view is folded about one reference to something straight in the parent, or two points');
       }
     } else {
-      if (typeof spec.radius !== 'number' || !Number.isFinite(spec.radius) || spec.radius <= 0) {
-        return fail("a detail's radius is a positive number");
+      if (rectangle ? given.length !== 2 || spec.center !== undefined || spec.radius !== undefined
+        : typeof spec.radius !== 'number' || !Number.isFinite(spec.radius) || spec.radius <= 0) {
+        return fail(rectangle ? "a detail is cut to a circle or to a rectangle of two corners, not both" : "a detail's radius is a positive number");
       }
       if (spec.scale !== undefined && !DrawingEdit.isScale(spec.scale)) {
         return fail('a scale is two positive numbers — [2, 1] is 2:1');
@@ -1292,19 +1646,25 @@ export class DrawingEdit extends StatementAnalysis {
     const name = spec.name?.trim() ? spec.name : DrawingEdit.nameFor(tree, words.display, callee);
     const local = await importLocalName(code, callee, DRAWING_MODULE);
     let chain: string;
+    let args = '';
     if (spec.op === 'insert-section-view') {
       chain = `.through(${points.join(', ')})`
-        // A line through one point is upright unless told: said, so the statement reads whole.
-        + (given.length === 1 ? `.${spec.direction ?? 'vertical'}()` : '')
+        + (spec.stepped === true ? '.stepped()' : '')
+        // A line through one point, and a stepped one, is upright unless told: said, so the statement reads whole.
+        + (given.length === 1 || spec.stepped === true ? `.${spec.direction ?? 'vertical'}()` : '')
         + (spec.flip === true ? '.flip()' : '');
+    } else if (spec.op === 'insert-auxiliary-view') {
+      // The edge is an argument of the statement itself, after the parent.
+      args = `, ${points.join(', ')}`;
+      chain = spec.flip === true ? '.flip()' : '';
     } else {
-      chain = `.circle(${points[0]}, ${DrawingEdit.number(spec.radius, MODEL_DECIMALS)})`
+      chain = (rectangle ? `.rectangle(${points.join(', ')})` : `.circle(${points[0]}, ${DrawingEdit.number(spec.radius!, MODEL_DECIMALS)})`)
         + (spec.scale ? `.scale(${DrawingEdit.scaleArgs(spec.scale)})` : '');
     }
-    const text = `const ${variable} = ${local}(${parentVariable})${chain}`
-      + (spec.label !== undefined ? `.label(${renderString(spec.label.trim())})` : '')
+    const text = `const ${variable} = ${local}(${parentVariable}${args})${chain}`
+      + (label !== undefined ? `.label(${renderString(label.trim())})` : '')
       + DrawingEdit.nameChain(name)
-      + (spec.op === 'insert-section-view' && spec.aligned === false ? '.aligned(false)' : '')
+      + (spec.op !== 'insert-detail-view' && spec.aligned === false ? '.aligned(false)' : '')
       + (spec.at ? `.at(${DrawingEdit.point(spec.at)})` : '')
       + ';';
     const own = DrawingEdit.blockStatementOf(parent.statement);
@@ -1352,7 +1712,7 @@ export class DrawingEdit extends StatementAnalysis {
 
   /** Whether a row of `kind` is a view: what has a place on a sheet, and annotations of its own. */
   static isViewKind(kind: DrawingRowStatementKind | null): boolean {
-    return kind === 'view' || kind === 'projected-view' || kind === 'section-view' || kind === 'detail-view';
+    return kind === 'view' || kind === 'projected-view' || kind === 'section-view' || kind === 'detail-view' || kind === 'auxiliary-view';
   }
 
   /**

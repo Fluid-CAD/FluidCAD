@@ -7,10 +7,15 @@ import { AnnotationRows } from './annotation-rows';
 import { DrawingPayloads, type DrawingPayload, type DrawingRow, type SheetSummary } from './drawing-payload';
 
 /** The types of a drawing's own rows, as a render names them, when no drawing came to tell them by. */
-const DRAWING_ROW_TYPES: ReadonlySet<string> = new Set(['sheet', 'view', 'projected-view', 'section-view', 'detail-view', 'dimension', 'centerline', 'center-mark', 'note']);
+const DRAWING_ROW_TYPES: ReadonlySet<string> = new Set(['sheet', 'view', 'projected-view', 'section-view', 'detail-view', 'auxiliary-view', 'dimension', 'centerline', 'center-mark', 'note']);
 
 /** Two links of a chain: a reference tied to the model again. */
 const ICON_REATTACH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l6 -6"/><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"/><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"/></svg>';
+
+/** A frame with its corners marked: what a view is cropped to. */
+const ICON_CROP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v10a1 1 0 0 0 1 1h10"/><path d="M5 8h10a1 1 0 0 1 1 1v10"/></svg>';
+/** A bar with its middle left out between two break lines. */
+const ICON_BREAK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h6l-2 4 2 4H3z"/><path d="M21 8h-6l2 4-2 4h6z"/></svg>';
 
 /**
  * The unique type a dimension's row is listed under by what it measures, so
@@ -36,6 +41,8 @@ export type DrawingRailEvents = {
   onWidthChange?: () => void;
   /** Re-attach of a dangling annotation's menu, by its row's id. Absent: the menu has none. */
   onReattach?: (rowId: string) => void;
+  /** Crop or Break of a view's menu, by its row's id: the tool that draws the one or the other on the view. Absent: the menu has neither. */
+  onTrim?: (tool: 'crop' | 'break', rowId: string) => void;
   /** Remove of a row's menu: a sheet's, a view's or an annotation's, by its id. Absent: the menu has no Remove. */
   onRemove?: (rowId: string) => void;
   /** The Sheets list's "+"; `anchor` is the button. Absent: no button. */
@@ -101,13 +108,24 @@ export class DrawingRail {
         }
       };
     }
-    if (events.onReattach) {
-      // A dangling annotation is put right from its row: the tool asks for what its reference is to name now.
+    if (events.onReattach || events.onTrim) {
       this.timeline.statementActions = (row) => {
         const own = row.id == null ? undefined : this.rows.get(row.id);
-        return own && AnnotationRows.dangling(own)
-          ? [{ id: 'reattach', label: 'Re-attach', icon: ICON_REATTACH, run: () => events.onReattach?.(own.id) }]
-          : [];
+        if (!own) {
+          return [];
+        }
+        // A dangling annotation is put right from its row: the tool asks for what its reference is to name now.
+        if (events.onReattach && AnnotationRows.dangling(own)) {
+          return [{ id: 'reattach', label: 'Re-attach', icon: ICON_REATTACH, run: () => events.onReattach?.(own.id) }];
+        }
+        // A view that built is cut down from its row: the tool draws what it keeps, or the strip it leaves out, on the sheet.
+        if (events.onTrim && AnnotationRows.isView(own) && own.status === 'ok' && own.view != null) {
+          return [
+            { id: 'crop', label: own.crop ? 'Crop again' : 'Crop', icon: ICON_CROP, run: () => events.onTrim?.('crop', own.id) },
+            { id: 'break', label: own.breaks?.length ? 'Add a break' : 'Break', icon: ICON_BREAK, run: () => events.onTrim?.('break', own.id) },
+          ];
+        }
+        return [];
       };
     }
     this.sheets = new SheetsPanel({

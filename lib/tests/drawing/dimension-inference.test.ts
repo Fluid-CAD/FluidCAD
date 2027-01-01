@@ -129,3 +129,31 @@ describe("DimensionInference.of — two picks", () => {
     expect(DimensionInference.of([point(5, 0), line(0, 0, 10, 0)])).toMatchObject({ kind: null });
   });
 });
+
+describe("DimensionInference.of — the two outline lines of one cylinder", () => {
+  it("the cylinder picked twice — once by each of its lines — is its diameter, not the nothing between its axis and itself", () => {
+    expect(DimensionInference.of([cylinder(10, 30), cylinder(10, 30)])).toEqual({ kind: "diameter", orientation: null, value: 30 });
+    expect(DimensionInference.of([cylinder(10, 30), cylinder(10, 30)], null, "linear")).toEqual({ kind: "diameter", orientation: null, value: 30 });
+    expect(DimensionInference.of([cylinder(10, 30), cylinder(10, 30)], null, "diameter")).toEqual({ kind: "diameter", orientation: null, value: 30 });
+    expect(DimensionInference.of([cylinder(10, 30), cylinder(10, 30)], null, "angle")).toMatchObject({ kind: null });
+    expect(DimensionInference.of([cylinder(10, 30), cylinder(10, 30)], null, "radius")).toMatchObject({ kind: null });
+  });
+
+  it("the cylinder and a line along one of its outline lines — its seam, which a cut along the axis shows as an edge — are the cylinder too", () => {
+    const seam = line(0, 25, 40, 25, 40);
+    expect(DimensionInference.outlinePair(cylinder(10, 30), seam)).toMatchObject({ diameter: 30 });
+    expect(DimensionInference.of([seam, cylinder(10, 30)])).toEqual({ kind: "diameter", orientation: null, value: 30 });
+    // A stretch of the outline line is still the cylinder's.
+    expect(DimensionInference.of([cylinder(10, 30), line(5, -5, 30, -5)])).toEqual({ kind: "diameter", orientation: null, value: 30 });
+  });
+
+  it("any other line beside a cylinder is measured from its axis, as before", () => {
+    // Parallel and elsewhere; along an outline line but running on past its end: a face the cylinder touches.
+    expect(DimensionInference.of([cylinder(10, 30), line(0, 40, 40, 40)])).toEqual({ kind: "linear", orientation: "aligned", value: 30 });
+    expect(DimensionInference.outlinePair(cylinder(10, 30), line(0, 25, 80, 25))).toBeNull();
+    expect(DimensionInference.of([cylinder(10, 30), line(0, 25, 80, 25)])).toEqual({ kind: "linear", orientation: "aligned", value: 15 });
+    // Two cylinders on one axis are two cylinders.
+    expect(DimensionInference.outlinePair(cylinder(10, 30), cylinder(10, 20))).toBeNull();
+    expect(DimensionInference.outlinePair(cylinder(10, 30), point(0, 25))).toBeNull();
+  });
+});

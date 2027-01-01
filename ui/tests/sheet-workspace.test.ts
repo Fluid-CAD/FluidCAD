@@ -193,13 +193,13 @@ describe('SheetWorkspace', () => {
     expect(paper().right).toBeGreaterThan(1440 - 16 - 380 - host.getBoundingClientRect().left);
   });
 
-  it('Undo, Redo, Insert view, Projected view, Section view, Detail view, Dimension, Centerline, Note, Fit and Export are its buttons', () => {
+  it('Undo, Redo, Insert view, Projected view, Section view, Detail view, Auxiliary view, Dimension, Centerline, Note, Fit and Export are its buttons', () => {
     const { workspace, handlers, sheet, paper, deps } = mount();
     workspace.show(sheet, 'Sheet 1');
-    expect([...handlers.keys()].sort()).toEqual(['centerline', 'detail-view', 'dimension', 'export', 'fit', 'insert-view', 'note', 'projected-view', 'redo', 'section-view', 'undo']);
-    expect(SHEET_WORKSPACE.commands!.map(command => command.id)).toEqual(['undo', 'redo', 'insert-view', 'projected-view', 'section-view', 'detail-view', 'dimension', 'centerline', 'note', 'fit', 'export']);
+    expect([...handlers.keys()].sort()).toEqual(['auxiliary-view', 'centerline', 'detail-view', 'dimension', 'export', 'fit', 'insert-view', 'note', 'projected-view', 'redo', 'section-view', 'undo']);
+    expect(SHEET_WORKSPACE.commands!.map(command => command.id)).toEqual(['undo', 'redo', 'insert-view', 'projected-view', 'section-view', 'detail-view', 'auxiliary-view', 'dimension', 'centerline', 'note', 'fit', 'export']);
     // The section and detail tools tell the page which, beside the view tools, and stay down while they have the pane.
-    for (const tool of ['section-view', 'detail-view'] as const) {
+    for (const tool of ['section-view', 'detail-view', 'auxiliary-view'] as const) {
       handlers.get(tool)!();
       expect(deps.onSectionTool).toHaveBeenLastCalledWith(tool);
       workspace.setToolPressed(tool, true);

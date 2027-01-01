@@ -52,7 +52,35 @@ export type DrawingViewPropertyChanges = {
   /** A detail's circle: its centre, and its radius as a model length. */
   center?: DrawingViewPoint;
   radius?: number;
+  /** A section's kind; `'offset'` is a line stepped through its points. */
+  kind?: DrawingSectionKind;
+  /** A half section: the half of its line that cuts. */
+  half?: 'end' | 'start';
+  /** A section cut where the part's `section(name)` cuts; null gives it a line of its own again, where that one is drawn. */
+  section?: string | null;
+  /** One more point of a section's cutting line, at `index` among them (the end when left out). */
+  addThrough?: { index?: number; point: DrawingViewPoint };
+  /** The point of a section's cutting line at this place goes. */
+  removeThrough?: number;
+  /** A detail's rectangle: its two opposite corners; null leaves one as written. */
+  rectangle?: [DrawingViewPoint | null, DrawingViewPoint | null];
+  /** What the view is cropped to, in its own plane; null takes the crop off. */
+  crop?: (DrawingCropShape & { boundary?: boolean }) | null;
+  /** Whether a cropped view's boundary is drawn. */
+  cropBoundary?: boolean;
+  /** One more break of the view. */
+  addBreak?: DrawingViewBreak;
+  /** The break at `index`, in the order written: the values given change, the others stay. `gap: null` is the sheet's own. */
+  setBreak?: { index: number; from?: number; to?: number; direction?: 'horizontal' | 'vertical'; gap?: number | null };
+  /** The break at this place goes. */
+  removeBreak?: number;
 };
+
+export type DrawingSectionKind = 'full' | 'half' | 'offset' | 'unfolded';
+/** A crop's shape in the view's own plane (model lengths): a circle, or a rectangle by two opposite corners. */
+export type DrawingCropShape = { center: [number, number]; radius: number } | { from: [number, number]; to: [number, number] };
+/** One break of a view: the strip left out, along `direction` (across the sheet when left out), and the blank it leaves in paper millimetres. */
+export type DrawingViewBreak = { from: number; to: number; direction?: 'horizontal' | 'vertical'; gap?: number };
 
 export type DrawingSectionDirection = 'vertical' | 'horizontal';
 
@@ -66,9 +94,10 @@ export type DrawingViewPoint = [number, number] | { pick: DrawingPick; at?: [num
 
 export type InsertSectionViewRequest = {
   parent: DrawingRowLocation;
-  /** One point (with `direction`), or two for the line itself. */
+  /** One point (with `direction`), two for the line itself, or with `stepped` the places an offset section passes through. */
   through: DrawingViewPoint[];
   direction?: DrawingSectionDirection;
+  stepped?: boolean;
   flip?: boolean;
   at?: [number, number];
   aligned?: boolean;
@@ -78,12 +107,20 @@ export type InsertSectionViewRequest = {
 
 export type InsertDetailViewRequest = {
   parent: DrawingRowLocation;
-  center: DrawingViewPoint;
-  radius: number;
   scale?: DrawingScale;
-  /** Where the circle's centre lands on the sheet. */
+  /** Where the middle of the circle or of the rectangle lands on the sheet. */
   at?: [number, number];
   label?: string;
+  name?: string;
+} & ({ center: DrawingViewPoint; radius: number } | { rectangle: [DrawingViewPoint, DrawingViewPoint] });
+
+export type InsertAuxiliaryViewRequest = {
+  parent: DrawingRowLocation;
+  /** The edge to fold about: one pick of something straight in the parent, or two points. */
+  edge: DrawingViewPoint[];
+  flip?: boolean;
+  at?: [number, number];
+  aligned?: boolean;
   name?: string;
 };
 
@@ -199,6 +236,11 @@ export function insertDrawingSectionView(request: InsertSectionViewRequest): Pro
 /** A detail of a view: what it draws inside a circle, larger. */
 export function insertDrawingDetailView(request: InsertDetailViewRequest): Promise<DrawingViewPointsResult> {
   return post<DrawingViewPointsResult>('insert-detail-view', request);
+}
+
+/** An auxiliary view of a view: seen square to a straight edge of it. */
+export function insertDrawingAuxiliaryView(request: InsertAuxiliaryViewRequest): Promise<DrawingViewPointsResult> {
+  return post<DrawingViewPointsResult>('insert-auxiliary-view', request);
 }
 
 export function insertDrawingView(request: InsertDrawingViewRequest): Promise<DrawingEditResult> {

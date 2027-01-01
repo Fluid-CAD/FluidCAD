@@ -3,15 +3,19 @@ import { MM_PER_UNIT } from '../../../../lib/units/units';
 import type { SheetEntity } from '../../../../lib/dist/io/drawing/sheet';
 import type { DrawingPage, DrawingRow, Sheet } from './drawing-payload';
 import { SheetOverlay } from './sheet-overlay';
+import { ViewMapping } from '../../../../lib/drafting/view-mapping';
 
 /** A dangling annotation's last good drawing: its row's id, and what it drew (`DrawingRow.ghost`). */
 export type SheetGhost = { id: string; entities: readonly SheetEntity[] };
 
 /**
- * What a section or a detail view shows on its parent and is taken by
- * there: a cutting line, or a detail's circle. `id` is the view's row,
- * `owner` the parent's — the view the shapes lie on and move with. Points
- * are paper millimetres, Y up.
+ * What a view shows of itself, or of a view made of it, and is taken by on
+ * the sheet: a section's cutting line and a detail's circle or rectangle
+ * where the parent shows them, a view's own crop and its break lines, and
+ * the edge an auxiliary view is folded about (shown, not taken). `id` is
+ * the row the handle is of, `owner` the view the shapes lie on and move
+ * with — the parent's for a cutting line, a detail's shape and a fold edge,
+ * the view's own for a crop and a break. Points are paper millimetres, Y up.
  */
 export type SheetHandle =
   | {
@@ -24,8 +28,20 @@ export type SheetHandle =
     ends: boolean;
     /** Each of the statement's points: whether it is a reference, anchored to the model. */
     anchored: boolean[];
+    /** Where the statement's points are, when they are not the drawn line's own corners: a stepped line's, a half section's. */
+    marks?: [number, number][];
+    /** A line the statement's own points do not give — the part's `section()` does: picked by it, not dragged. */
+    fixed?: boolean;
   }
-  | { kind: 'circle'; id: string; owner: string; center: [number, number]; radius: number; anchored: boolean };
+  | { kind: 'circle'; id: string; owner: string; center: [number, number]; radius: number; anchored: boolean }
+  /** A detail's rectangle on its parent: its lower left and upper right corners. */
+  | { kind: 'rectangle'; id: string; owner: string; from: [number, number]; to: [number, number]; anchored: boolean }
+  /** What a view is cropped to. */
+  | { kind: 'crop'; id: string; owner: string; shape: { center: [number, number]; radius: number } | { from: [number, number]; to: [number, number] } }
+  /** One break of a view, by its place among them: where its two lines are along `axis`, and how far they run across it. */
+  | { kind: 'break'; id: string; owner: string; index: number; axis: 'x' | 'y'; from: number; to: number; span: [number, number] }
+  /** The edge an auxiliary view is folded about, on its parent. */
+  | { kind: 'fold'; id: string; owner: string; points: [number, number][] };
 
 /** A view's place on the page: its row's id and the box its curves fill, in page millimetres (origin top-left, y down). */
 export type SheetViewBox = { id: string; x: number; y: number; width: number; height: number };
@@ -103,9 +119,10 @@ export class SheetPage {
    * Each view's box on the page, in the sheet's order; a view that draws
    * nothing, or whose scale is no scale, has none. The engine's
    * `Sheets.bounds`, worked out here from the same numbers: its module
-   * reaches the kernel's, which the page does not load. A point p of a
-   * view's drawing is on the paper at `at + factor · p`, `factor` the
-   * paper millimetres one unit of the drawing is drawn as.
+   * reaches the kernel's, which the page does not load. A point of a
+   * view's drawing is on the paper where `ViewMapping.toPaper` says: at
+   * `at + factor · p`, `factor` the paper millimetres one unit of the
+   * drawing is drawn as, less what a broken view's breaks closed up.
    */
   static views(sheet: Sheet): SheetViewBox[] {
     const boxes: SheetViewBox[] = [];
@@ -116,10 +133,10 @@ export class SheetPage {
       if (!bounds || !Number.isFinite(factor) || factor <= 0) {
         continue;
       }
-      const left = view.at.x + factor * bounds.min.x;
-      const right = view.at.x + factor * bounds.max.x;
-      const bottom = view.at.y + factor * bounds.min.y;
-      const top = view.at.y + factor * bounds.max.y;
+      // By the engine's own rule: a broken view is shorter than its drawing.
+      const placement = { at: view.at, factor, ...(view.breaks?.length ? { breaks: view.breaks } : {}) };
+      const { x: left, y: bottom } = ViewMapping.toPaper(placement, bounds.min);
+      const { x: right, y: top } = ViewMapping.toPaper(placement, bounds.max);
       // The paper's Y runs up from its bottom edge, the page's down from its top.
       boxes.push({
         id: view.id,
@@ -174,8 +191,9 @@ export class SheetPage {
    * lie over them, unseen and wide enough to point at: the line or the
    * circle itself (`data-region="cut-line"`, `"detail-circle"`, `data-id`
    * the view's row) to pick the view and to drag the whole of it, and
-   * marks to take one point by (`.sheet-handle`: `"cut-end:<n>"` an end of
-   * a line given by its ends, `"detail-radius"` the circle's rim), which
+   * marks to take one point by (`.sheet-handle`: `"cut-end:<n>"` a point
+   * of a line given by two or more, `"cut-add:<n>"` half-way between two of
+   * them, where a drag adds a point, `"detail-radius"` the circle's rim), which
    * styles.css shows while the view is pointed at or selected. A point
    * that is a reference says so (`data-anchored`). All carry `data-owner`,
    * the parent view they move with while that is dragged.
@@ -192,29 +210,68 @@ export class SheetPage {
           continue;
         }
         markup += `<polyline class="sheet-cut-hit" data-region="cut-line" points="${handle.points.map(point => `${n(point[0])},${n(height - point[1])}`).join(' ')}" ${common}/>`;
+        if (handle.fixed) {
+          continue;
+        }
         if (handle.ends) {
-          handle.points.forEach((point, index) => {
+          const marks = handle.marks ?? handle.points;
+          marks.forEach((point, index) => {
             markup += mark(`cut-end:${index}`, point, handle.anchored[index] === true, 'end');
+            // Half-way to the next point: dragged off the line, one more point of it.
+            const next = marks[index + 1];
+            if (next) {
+              markup += mark(`cut-add:${index + 1}`, [(point[0] + next[0]) / 2, (point[1] + next[1]) / 2], false, 'add');
+            }
           });
         } else {
           // A line through one point is taken whole: one mark at its middle, which says whether the point is anchored.
           const [a, b] = [handle.points[0], handle.points[handle.points.length - 1]];
           markup += mark('cut-line', [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], handle.anchored[0] === true, 'middle');
         }
-      } else {
+      } else if (handle.kind === 'circle') {
         const { center, radius } = handle;
         markup += `<circle class="sheet-circle-hit" data-region="detail-circle" cx="${n(center[0])}" cy="${n(height - center[1])}" r="${n(radius)}" ${common}/>`;
         markup += mark('detail-circle', center, handle.anchored, 'center');
         // Down and to the right: the detail's letter stands up and to the right of the circle.
         markup += mark('detail-radius', [center[0] + radius * Math.SQRT1_2, center[1] - radius * Math.SQRT1_2], false, 'radius');
+      } else if (handle.kind === 'rectangle' || (handle.kind === 'crop' && 'from' in handle.shape)) {
+        const { from, to } = handle.kind === 'rectangle' ? handle : handle.shape as { from: [number, number]; to: [number, number] };
+        const [left, right, bottom, top] = [Math.min(from[0], to[0]), Math.max(from[0], to[0]), Math.min(from[1], to[1]), Math.max(from[1], to[1])];
+        const crop = handle.kind === 'crop';
+        markup += `<rect class="${crop ? 'sheet-crop-hit' : 'sheet-circle-hit'}" data-region="${crop ? 'crop-move' : 'detail-rect'}" x="${n(left)}" y="${n(height - top)}" width="${n(right - left)}" height="${n(top - bottom)}" ${common}/>`;
+        // From the lower left counter-clockwise: the order a drag reads a corner's number in (`SectionDrag.corners`).
+        ([[left, bottom], [right, bottom], [right, top], [left, top]] as [number, number][]).forEach((corner, index) => {
+          markup += mark(`${crop ? 'crop-corner' : 'detail-corner'}:${index}`, corner, !crop && handle.kind === 'rectangle' && handle.anchored, index % 2 === 0 ? 'corner' : 'corner-other');
+        });
+      } else if (handle.kind === 'crop') {
+        const { center, radius } = handle.shape as { center: [number, number]; radius: number };
+        markup += `<circle class="sheet-crop-hit" data-region="crop-move" cx="${n(center[0])}" cy="${n(height - center[1])}" r="${n(radius)}" ${common}/>`;
+        markup += mark('crop-move', center, false, 'center');
+        markup += mark('crop-radius', [center[0] + radius * Math.SQRT1_2, center[1] - radius * Math.SQRT1_2], false, 'radius');
+      } else if (handle.kind === 'break') {
+        const [low, high] = handle.span;
+        for (const end of ['from', 'to'] as const) {
+          const at = handle[end];
+          const region = `break:${handle.index}:${end}`;
+          const [a, b]: [number, number][] = handle.axis === 'x' ? [[at, low], [at, high]] : [[low, at], [high, at]];
+          markup += `<line class="sheet-break-hit" data-region="${region}" data-axis="${handle.axis}" x1="${n(a[0])}" y1="${n(height - a[1])}" x2="${n(b[0])}" y2="${n(height - b[1])}" ${common}/>`;
+          markup += mark(region, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], false, handle.axis === 'x' ? 'break-x' : 'break-y');
+        }
+      } else {
+        markup += `<polyline class="sheet-fold-edge" points="${handle.points.map(point => `${n(point[0])},${n(height - point[1])}`).join(' ')}" ${common}/>`;
       }
     }
     return markup;
   }
 
-  /** The handles of a sheet's section and detail views, as their rows tell them: those of `sheet` (its place among the drawing's) that built. */
-  static handlesOf(rows: readonly DrawingRow[], sheet: number): SheetHandle[] {
+  /**
+   * The handles of a sheet's views, as their rows tell them: those of
+   * `sheet` (its place among the drawing's) that built. `shown`: the sheet
+   * itself, which says how far a view's break lines run across it.
+   */
+  static handlesOf(rows: readonly DrawingRow[], sheet: number, shown?: Sheet): SheetHandle[] {
     const handles: SheetHandle[] = [];
+    const boxes = new Map((shown ? SheetPage.views(shown) : []).map(box => [box.id, box]));
     for (const row of rows) {
       if (row.sheet !== sheet) {
         continue;
@@ -222,13 +279,18 @@ export class SheetPage {
       const line = row.section?.line;
       if (row.section && line && line.paper.length >= 2) {
         const through = row.section.through;
+        // Where the statement's points are: told by the row, else the line's own ends when the statement gives as many.
+        const points = row.section.points?.paper ?? (through.length >= 2 && through.length === line.paper.length ? line.paper : null);
+        const drawn = row.section.path?.paper ?? line.paper;
         handles.push({
           kind: 'cut',
           id: row.id,
           owner: row.section.parent,
-          points: line.paper.map(point => [point[0], point[1]]),
-          ends: through.length >= 2 && through.length === line.paper.length,
+          points: drawn.map(point => [point[0], point[1]]),
+          ends: points !== null && points.length >= 2,
           anchored: through.map(point => point.kind === 'reference'),
+          ...(points !== null && points.length >= 2 ? { marks: points.map((point): [number, number] => [point[0], point[1]]) } : {}),
+          ...(row.section.named ? { fixed: true } : {}),
         });
       }
       const circle = row.detail?.circle;
@@ -242,6 +304,40 @@ export class SheetPage {
           anchored: row.detail.center?.kind === 'reference',
         });
       }
+      const rectangle = row.detail?.rectangle;
+      if (row.detail && rectangle) {
+        handles.push({
+          kind: 'rectangle',
+          id: row.id,
+          owner: row.detail.parent,
+          from: [rectangle.paper.from[0], rectangle.paper.from[1]],
+          to: [rectangle.paper.to[0], rectangle.paper.to[1]],
+          anchored: row.detail.corners?.some(corner => corner.kind === 'reference') === true,
+        });
+      }
+      const fold = row.auxiliary?.line;
+      if (row.auxiliary && fold && fold.paper.length >= 2) {
+        handles.push({ kind: 'fold', id: row.id, owner: row.auxiliary.parent, points: fold.paper.map((point): [number, number] => [point[0], point[1]]) });
+      }
+      if (row.crop?.paper) {
+        const paper = row.crop.paper;
+        handles.push({
+          kind: 'crop',
+          id: row.id,
+          owner: row.id,
+          shape: 'center' in paper ? { center: [paper.center[0], paper.center[1]], radius: paper.radius } : { from: [paper.from[0], paper.from[1]], to: [paper.to[0], paper.to[1]] },
+        });
+      }
+      const box = boxes.get(row.id);
+      (row.breaks ?? []).forEach((gone, index) => {
+        if (!gone.paper || !box || !shown) {
+          return;
+        }
+        const axis = gone.direction === 'horizontal' ? 'x' : 'y';
+        // Across the view's frame: as far as the view is pointed at.
+        const span: [number, number] = axis === 'x' ? [shown.size.height - box.y - box.height, shown.size.height - box.y] : [box.x, box.x + box.width];
+        handles.push({ kind: 'break', id: row.id, owner: row.id, index, axis, from: gone.paper.from, to: gone.paper.to, span });
+      });
     }
     return handles;
   }

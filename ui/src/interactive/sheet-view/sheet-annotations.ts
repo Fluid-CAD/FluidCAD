@@ -13,6 +13,7 @@ import type {
   ResolveDrawingPicksResult,
 } from '../../api';
 import { DimensionFrames } from '../../../../lib/drafting/dimension-frame';
+import { ViewMapping, type ViewPlacement } from '../../../../lib/drafting/view-mapping';
 import { DimensionInference } from '../../../../lib/drafting/dimension-inference';
 import type { DimensionStyle } from '../../../../lib/dist/io/drawing/sheet-style';
 import { AnnotationRows } from './annotation-rows';
@@ -56,7 +57,7 @@ export type AnnotationsPane = {
   setPickHint(hint: string): void;
   setPicked(hits: readonly SheetHit[]): void;
   setPreview(shapes: readonly OverlayShape[]): void;
-  placement(viewId: string): { at: PaperPoint; factor: number } | null;
+  placement(viewId: string): ViewPlacement | null;
   disarm(): void;
   focus(): void;
   resetPreview(): void;
@@ -413,7 +414,8 @@ export class SheetAnnotations {
     if (asked !== this.asked || this.tool?.kind !== 'dimension') {
       return;
     }
-    if (!answer.success || !answer.references || answer.references.length !== picks.length) {
+    // One reference for two picks is the two outline lines of one cylinder: the engine reads them as the cylinder, and its diameter.
+    if (!answer.success || !answer.references || answer.references.length < 1 || answer.references.length > picks.length) {
       this.deps.toast(answer.reason ?? 'That cannot be dimensioned.');
       return;
     }
@@ -461,7 +463,8 @@ export class SheetAnnotations {
       return;
     }
     const { at, snap } = tool.cursor;
-    const local = { x: (at.x - placement.at.x) / placement.factor, y: (at.y - placement.at.y) / placement.factor };
+    // Through the view's breaks: the cursor over a broken view is where the engine's rule says, not `(at - origin) / factor`.
+    const local = ViewMapping.toDrawing(placement, at);
     const made = SheetAnnotations.dimensionAt(tool.resolved.anchors, local);
     const framed = 'reason' in made ? null : DimensionFrames.of(tool.resolved.anchors, made, placement);
     if ('reason' in made || !framed) {

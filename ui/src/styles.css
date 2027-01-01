@@ -1015,7 +1015,89 @@ html.fluidcad-editor-animating {
   cursor: nwse-resize;
 }
 
-.sheet-pane.sheet-dragging .sheet-handle {
+/* Half-way between two points of a cutting line: smaller and fainter than a point — dragged, it becomes one. */
+.sheet-pane .sheet-handle[data-handle="add"] {
+  r: calc(var(--sheet-px, 0.25) * 3.5px);
+  stroke-dasharray: 2 1.5;
+  cursor: copy;
+}
+
+.sheet-pane .sheet-handle[data-handle="add"][data-hover],
+.sheet-pane .sheet-handle[data-handle="add"][data-selected] {
+  opacity: 0.7;
+}
+
+.sheet-pane .sheet-handle[data-handle="corner"] {
+  cursor: nesw-resize;
+}
+
+.sheet-pane .sheet-handle[data-handle="corner-other"] {
+  cursor: nwse-resize;
+}
+
+.sheet-pane .sheet-handle[data-handle="break-x"] {
+  cursor: ew-resize;
+}
+
+.sheet-pane .sheet-handle[data-handle="break-y"] {
+  cursor: ns-resize;
+}
+
+/* What a view is cut down to, taken on the view itself: its crop — shown
+   dashed while the view is pointed at or selected, since a crop draws no
+   boundary of its own unless told — and the two lines of each break. Both
+   lie over the view they are of, so they take the pointer only once that
+   view is selected: until then a press on them drags the view. */
+.sheet-pane .sheet-crop-hit,
+.sheet-pane .sheet-break-hit {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 1.25px;
+  stroke-dasharray: 5 4;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sheet-pane .sheet-crop-hit[data-hover],
+.sheet-pane .sheet-crop-hit[data-selected],
+.sheet-pane .sheet-break-hit[data-hover],
+.sheet-pane .sheet-break-hit[data-selected] {
+  opacity: 0.85;
+}
+
+.sheet-pane .sheet-crop-hit[data-selected] {
+  pointer-events: stroke;
+  cursor: move;
+}
+
+.sheet-pane .sheet-break-hit[data-selected] {
+  pointer-events: stroke;
+  cursor: ew-resize;
+}
+
+.sheet-pane .sheet-break-hit[data-selected][data-axis="y"] {
+  cursor: ns-resize;
+}
+
+/* The edge an auxiliary view is folded about, on its parent: lit while the
+   auxiliary view is pointed at or selected. It takes no pointer. */
+.sheet-pane .sheet-fold-edge {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 3px;
+  stroke-linecap: round;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sheet-pane .sheet-fold-edge[data-hover],
+.sheet-pane .sheet-fold-edge[data-selected] {
+  opacity: 0.75;
+}
+
+.sheet-pane.sheet-dragging .sheet-handle,
+.sheet-pane.sheet-dragging .sheet-crop-hit,
+.sheet-pane.sheet-dragging .sheet-break-hit {
   opacity: 0;
 }
 

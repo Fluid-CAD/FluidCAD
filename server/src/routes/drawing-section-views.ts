@@ -106,8 +106,8 @@ export class ViewPointInputs {
 }
 
 /**
- * Section and detail views made with the mouse (docs/tech-drawings-plan.md,
- * Phase 4). Each is one statement bound to a variable, written after what
+ * Section, detail and auxiliary views made with the mouse
+ * (docs/tech-drawings-plan.md, Phase 4). Each is one statement bound to a variable, written after what
  * hangs off its parent, and one edit of the drawing — one undo step. Once
  * made they are views: moved, renamed, deleted and set as any other by the
  * routes of `drawing-edits.ts`, whose `view-properties` also moves a
@@ -141,16 +141,18 @@ export function addSectionViewRoutes(router: Router, context: SectionViewRoutesC
   // line of sight only, and what is written is where it ends up.
   router.post('/drawing/insert-section-view', async (req, res) => {
     const parent = location(req.body?.parent);
-    const { through, direction, flip, at, aligned, label, name } = req.body ?? {};
+    const { through, direction, stepped, flip, at, aligned, label, name } = req.body ?? {};
     if (!parent || !Array.isArray(through) || through.length < 1 || !through.every((point) => ViewPointInputs.is(point))
       || (direction !== undefined && direction !== 'vertical' && direction !== 'horizontal')
-      || (direction !== undefined && through.length > 1)
+      || (stepped !== undefined && typeof stepped !== 'boolean')
+      || (stepped === true && through.length < 2)
+      || (stepped !== true && (through.length > 2 || (direction !== undefined && through.length > 1)))
       || (flip !== undefined && typeof flip !== 'boolean')
       || (at !== undefined && !DrawingEdit.isPoint(at))
       || (aligned !== undefined && typeof aligned !== 'boolean')
       || (label !== undefined && (typeof label !== 'string' || label.trim() === ''))
       || (name !== undefined && typeof name !== 'string')) {
-      res.status(400).json({ error: `Invalid request body: { parent: { filePath, line }, through: [point] (one, or two for the line itself; point: ${VIEW_POINT_SHAPE}), direction?: 'vertical' | 'horizontal' (one point only), flip?: boolean, at?: [x, y], aligned?: boolean, label?, name? }` });
+      res.status(400).json({ error: `Invalid request body: { parent: { filePath, line }, through: [point] (one, or two for the line itself, or with stepped the places an offset section passes through; point: ${VIEW_POINT_SHAPE}), direction?: 'vertical' | 'horizontal' (one point, or stepped), stepped?: boolean, flip?: boolean, at?: [x, y], aligned?: boolean, label?, name? }` });
       return;
     }
     if (refused(res, parent.filePath)) {
@@ -165,7 +167,8 @@ export function addSectionViewRoutes(router: Router, context: SectionViewRoutesC
       return;
     }
     let written: [number, number] | undefined = at;
-    const sight = SectionLines.sight(points.at as LinePoint[], direction ?? null, flip === true);
+    // A stepped line is seen as a line through one point is: by the way it runs, not by where its points are.
+    const sight = SectionLines.sight(stepped === true ? (points.at as LinePoint[]).slice(0, 1) : points.at as LinePoint[], direction ?? null, flip === true);
     if (at !== undefined && aligned !== false && sight && row.properties?.at) {
       written = SectionLines.aligned(at, row.properties.at, sight);
     }
@@ -174,6 +177,7 @@ export function addSectionViewRoutes(router: Router, context: SectionViewRoutesC
       parentLine: parent.line,
       through: points.points as ViewPointValue[],
       ...(direction !== undefined ? { direction } : {}),
+      ...(stepped === true ? { stepped: true } : {}),
       ...(flip === true ? { flip: true } : {}),
       ...(written !== undefined ? { at: written } : {}),
       ...(aligned === false ? { aligned: false } : {}),
@@ -183,18 +187,21 @@ export function addSectionViewRoutes(router: Router, context: SectionViewRoutesC
     await write(res, parent.filePath, edit, points.references, { label: edit.label, ...ViewPointInputs.answered(points, stated) });
   });
 
-  // A detail of a view: what the parent draws inside a circle. `radius` is
-  // a model length; `at` is where the circle's centre lands on the sheet.
-  router.post('/drawing/insert-detail-view', async (req, res) => {
+  // An auxiliary view of a view: folded about a straight edge of it — one
+  // pick of something straight in the parent, written as the reference that
+  // names it, or two points. `at` is where the model's origin lands; lined
+  // up with its parent the view moves square to the edge only.
+  router.post('/drawing/insert-auxiliary-view', async (req, res) => {
     const parent = location(req.body?.parent);
-    const { center, radius, scale, at, label, name } = req.body ?? {};
-    if (!parent || !ViewPointInputs.is(center)
-      || typeof radius !== 'number' || !Number.isFinite(radius) || radius <= 0
-      || (scale !== undefined && !DrawingEdit.isScale(scale))
+    const { edge, flip, at, aligned, name } = req.body ?? {};
+    const one = Array.isArray(edge) && edge.length === 1 && !Array.isArray(edge[0]) && ViewPointInputs.is(edge[0]);
+    const two = Array.isArray(edge) && edge.length === 2 && edge.every((point) => ViewPointInputs.is(point));
+    if (!parent || (!one && !two)
+      || (flip !== undefined && typeof flip !== 'boolean')
       || (at !== undefined && !DrawingEdit.isPoint(at))
-      || (label !== undefined && (typeof label !== 'string' || label.trim() === ''))
+      || (aligned !== undefined && typeof aligned !== 'boolean')
       || (name !== undefined && typeof name !== 'string')) {
-      res.status(400).json({ error: `Invalid request body: { parent: { filePath, line }, center: ${VIEW_POINT_SHAPE}, radius: model length, scale?: [paper, model], at?: [x, y], label?, name? }` });
+      res.status(400).json({ error: `Invalid request body: { parent: { filePath, line }, edge: [{ pick }] (something straight in the parent) | [point, point] (point: ${VIEW_POINT_SHAPE}), flip?: boolean, at?: [x, y], aligned?: boolean, name? }` });
       return;
     }
     if (refused(res, parent.filePath)) {
@@ -204,15 +211,85 @@ export function addSectionViewRoutes(router: Router, context: SectionViewRoutesC
     if (!row) {
       return;
     }
-    const points = ViewPointInputs.resolve(res, fluidCadServer, row, [center]);
+    let points: ResolvedViewPoints | null;
+    let ends: [LinePoint, LinePoint];
+    let sight: LinePoint | null;
+    if (one) {
+      // The edge itself, not a point of it: read as a line an angle is measured to, which takes any straight thing whatever its length.
+      const input = edge[0] as { pick: DrawingPick };
+      const result = fluidCadServer.resolveDrawingPicks({ view: row.id, picks: [pickOf(input.pick)], purpose: 'angle', ends: 2 });
+      if (result.ok === false) {
+        res.status(422).json({ success: false, reason: result.reason, pick: 0 });
+        return;
+      }
+      const [reference] = result.references;
+      if (reference.anchor.kind !== 'line' || reference.snap !== null) {
+        res.status(422).json({ success: false, reason: 'An auxiliary view is folded about something straight in its parent: pick a straight edge, or a flat face the view sees edge-on.', pick: 0 });
+        return;
+      }
+      points = { points: [{ reference: reference.text }], references: [reference], at: [], literal: [] };
+      ends = [reference.anchor.a, reference.anchor.b];
+      // From outside, as the engine reads a referenced edge: away from the middle of what the parent draws.
+      const box = fluidCadServer.getCurrentDrawing()?.drawing.sheets[row.sheet]?.views[row.view ?? -1]?.drawing.bounds;
+      sight = SectionLines.outside(ends[0], ends[1], box ? { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 } : null);
+    } else {
+      points = ViewPointInputs.resolve(res, fluidCadServer, row, edge);
+      if (!points) {
+        return;
+      }
+      ends = [points.at[0]!, points.at[1]!];
+      sight = SectionLines.sight(ends, null, false);
+    }
+    if (sight && flip === true) {
+      sight = { x: -sight.x + 0, y: -sight.y + 0 };
+    }
+    let written: [number, number] | undefined = at;
+    if (at !== undefined && aligned !== false && sight && row.properties?.at) {
+      written = SectionLines.aligned(at, row.properties.at, sight);
+    }
+    const edit: DrawingEditSpec = {
+      op: 'insert-auxiliary-view',
+      parentLine: parent.line,
+      edge: points.points as ViewPointValue[],
+      ...(flip === true ? { flip: true } : {}),
+      ...(written !== undefined ? { at: written } : {}),
+      ...(aligned === false ? { aligned: false } : {}),
+      ...(name !== undefined ? { name } : {}),
+    };
+    await write(res, parent.filePath, edit, points.references, ViewPointInputs.answered(points, stated));
+  });
+
+  // A detail of a view: what the parent draws inside a circle (`center`,
+  // `radius`, a model length) or inside a rectangle (`rectangle`, its two
+  // opposite corners). `at` is where the middle of it lands on the sheet.
+  router.post('/drawing/insert-detail-view', async (req, res) => {
+    const parent = location(req.body?.parent);
+    const { center, radius, rectangle, scale, at, label, name } = req.body ?? {};
+    const round = rectangle === undefined && ViewPointInputs.is(center) && typeof radius === 'number' && Number.isFinite(radius) && radius > 0;
+    const square = center === undefined && radius === undefined && Array.isArray(rectangle) && rectangle.length === 2 && rectangle.every((corner) => ViewPointInputs.is(corner));
+    if (!parent || (!round && !square)
+      || (scale !== undefined && !DrawingEdit.isScale(scale))
+      || (at !== undefined && !DrawingEdit.isPoint(at))
+      || (label !== undefined && (typeof label !== 'string' || label.trim() === ''))
+      || (name !== undefined && typeof name !== 'string')) {
+      res.status(400).json({ error: `Invalid request body: { parent: { filePath, line }, center: ${VIEW_POINT_SHAPE}, radius: model length — or rectangle: [point, point], its opposite corners —, scale?: [paper, model], at?: [x, y], label?, name? }` });
+      return;
+    }
+    if (refused(res, parent.filePath)) {
+      return;
+    }
+    const row = viewRow(res, parent);
+    if (!row) {
+      return;
+    }
+    const points = ViewPointInputs.resolve(res, fluidCadServer, row, square ? rectangle : [center]);
     if (!points) {
       return;
     }
     const edit: DrawingEditSpec = {
       op: 'insert-detail-view',
       parentLine: parent.line,
-      center: points.points[0]!,
-      radius,
+      ...(square ? { rectangle: points.points as [ViewPointValue, ViewPointValue] } : { center: points.points[0]!, radius }),
       ...(scale !== undefined ? { scale } : {}),
       ...(at !== undefined ? { at } : {}),
       label: label ?? letter(parent.filePath),

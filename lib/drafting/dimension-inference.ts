@@ -10,6 +10,9 @@
 //   * one cylinder from the side → its diameter, across the outline
 //   * one straight line         → its length
 //   * two parallel lines        → the distance between them
+//   * the two outline lines of  → its diameter: the two lines a cylinder
+//     one cylinder                shows from the side, or that a cut along
+//                                 its axis leaves of it, are one cylinder
 //   * two lines that cross      → the angle between them: of the sector
 //                                 that holds both, or of the one beside it
 //                                 when that is the one asked for
@@ -84,6 +87,14 @@ export class DimensionInference {
     if (!second) {
       return DimensionInference.single(first, wanted, orientation);
     }
+    const cylinder = DimensionInference.outlinePair(first, second);
+    if (cylinder) {
+      // Its two outline lines are the cylinder itself: across them is its diameter, not the nothing between its axis and its axis.
+      if (wanted === 'angle') {
+        return { kind: null, reason: 'The two lines are the outline of one cylinder: they are parallel, and there is no angle between them.' };
+      }
+      return DimensionInference.single(cylinder, wanted, orientation);
+    }
     if (wanted === 'diameter' || wanted === 'radius') {
       return { kind: null, reason: `A ${wanted} is measured of one circle: pick one.` };
     }
@@ -140,6 +151,42 @@ export class DimensionInference {
       return 'vertical';
     }
     return 'aligned';
+  }
+
+  /**
+   * The cylinder two picks are the two outline lines of, when they are:
+   * both read as the same cylinder seen from the side, or one read so and
+   * the other a straight line lying along one of its outline lines and no
+   * longer than it — the seam a kernel gives a cylinder runs along one.
+   * Null for any other pair.
+   */
+  static outlinePair(first: InferenceAnchor, second: InferenceAnchor): Extract<InferenceAnchor, { kind: 'silhouettes' }> | null {
+    const apart = (p: InferencePoint, q: InferencePoint) => Math.hypot(p.x - q.x, p.y - q.y);
+    const reach = (anchor: Extract<InferenceAnchor, { kind: 'silhouettes' }>) => Math.max(anchor.diameter, apart(anchor.lines[0][0], anchor.lines[0][1]));
+    if (first.kind === 'silhouettes' && second.kind === 'silhouettes') {
+      const near = reach(first) * 1e-9;
+      const same = (a: [InferencePoint, InferencePoint], b: [InferencePoint, InferencePoint]) =>
+        (apart(a[0], b[0]) <= near && apart(a[1], b[1]) <= near) || (apart(a[0], b[1]) <= near && apart(a[1], b[0]) <= near);
+      const [[a1, a2], [b1, b2]] = [first.lines, second.lines];
+      return Math.abs(first.diameter - second.diameter) <= near && ((same(a1, b1) && same(a2, b2)) || (same(a1, b2) && same(a2, b1))) ? first : null;
+    }
+    const [cylinder, line] = first.kind === 'silhouettes' ? [first, second] : [second, first];
+    if (cylinder.kind !== 'silhouettes' || line.kind !== 'line') {
+      return null;
+    }
+    const near = reach(cylinder) * 1e-9;
+    return cylinder.lines.some(([a, b]) => {
+      const length = apart(a, b);
+      if (!(length > 0)) {
+        return false;
+      }
+      const run = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+      return [line.a, line.b].every((point) => {
+        const along = (point.x - a.x) * run.x + (point.y - a.y) * run.y;
+        const off = Math.abs((point.x - a.x) * -run.y + (point.y - a.y) * run.x);
+        return off <= near && along >= -near && along <= length + near;
+      });
+    }) ? cylinder : null;
   }
 
   private static single(anchor: InferenceAnchor, wanted: WantedDimension | null, orientation: InferredOrientation | null): InferredDimension {

@@ -1,4 +1,5 @@
 import { SectionLines, type SectionDirection, type SectionFrame } from '../../../../lib/drafting/section-line';
+import { ViewMapping, type MapBreak, type ViewPlacement } from '../../../../lib/drafting/view-mapping';
 import type { DrawingViewPoint } from '../../api';
 import type { DrawingRow } from './drawing-payload';
 import type { OverlayShape } from './sheet-labels';
@@ -7,6 +8,8 @@ import type { GhostPlacement, PaperBox, PaperDelta, PaperPoint } from './view-dr
 
 type Section = NonNullable<DrawingRow['section']>;
 type Detail = NonNullable<DrawingRow['detail']>;
+type Crop = NonNullable<DrawingRow['crop']>;
+type Break = NonNullable<DrawingRow['breaks']>[number];
 type Pair = [number, number];
 
 /** A view of the sheet as a tool reads it: where it lies on the paper, and the model directions it draws. */
@@ -21,7 +24,16 @@ export type ToolView = {
   frame: SectionFrame;
   /** `[paper, model]`. */
   scale: Pair;
+  /** The strips a broken view leaves out: a point of it is on the paper where `ViewMapping` says. Absent for a view with no break. */
+  breaks?: readonly MapBreak[];
+  /** The box of its curves in its own coordinates; absent when it is not told. */
+  extents?: PaperBox;
 };
+
+/** A tool's view as the shared rule of the paper and the drawing reads it. */
+function placed(view: Pick<ToolView, 'at' | 'factor' | 'breaks'>): ViewPlacement {
+  return { at: view.at, factor: view.factor, ...(view.breaks?.length ? { breaks: view.breaks } : {}) };
+}
 
 /** What a tool needs of the sheet on screen. */
 export type ToolSheet = {
@@ -116,7 +128,8 @@ export class ToolPoints {
    * `snap` — as two numbers.
    */
   static of(view: ToolView, hit: SheetHit | null, cursor: PaperPoint, snap: boolean, axis: PaperPoint | null = null): ToolPoint {
-    const toPaper = (point: PaperPoint): PaperPoint => ({ x: view.at.x + view.factor * point.x, y: view.at.y + view.factor * point.y });
+    const placement = placed(view);
+    const toPaper = (point: PaperPoint): PaperPoint => ViewMapping.toPaper(placement, point);
     if (hit && hit.viewId === view.id) {
       const curved = hit.curve.kind === 'circle' || hit.curve.kind === 'arc';
       const model = hit.snap ? { x: hit.snap.point[0], y: hit.snap.point[1] } : curved ? { ...(hit.curve as { center: PaperPoint }).center } : axis;
@@ -125,7 +138,8 @@ export class ToolPoints {
       }
     }
     const paper = snap ? { x: Math.round(cursor.x), y: Math.round(cursor.y) } : { ...cursor };
-    const model = { x: round((paper.x - view.at.x) / view.factor), y: round((paper.y - view.at.y) / view.factor) };
+    const local = ViewMapping.toDrawing(placement, paper);
+    const model = { x: round(local.x), y: round(local.y) };
     return { model, paper: toPaper(model), given: pair(model), snapped: false };
   }
 }
@@ -135,40 +149,55 @@ export type SectionToolResult = {
   parentId: string;
   through: DrawingViewPoint[];
   direction?: SectionDirection;
+  /** The points are places an offset section passes through: its line steps between them. */
+  stepped?: true;
   flip: boolean;
   at: Pair;
 };
 
 type SectionStep =
   | { step: 'first' }
-  | { step: 'line'; parent: ToolView; first: ToolPoint }
-  | { step: 'place'; parent: ToolView; first: ToolPoint; second: ToolPoint };
+  | { step: 'line'; parent: ToolView; points: ToolPoint[] };
 
 /**
  * The section view tool, with no DOM in it: what each click takes, what is
  * drawn as the pointer moves, and the section its last click makes.
  *
  * The first click is on a view: it names the view to cut and a point of
- * the cutting line. Then either a click beside the view places the section
- * — the line runs through the one point, upright, or level after
- * {@link toggleDirection} — or a click in the view is a second point: the
- * line is then the one between the two, squared to level or upright when it
- * is within a few degrees of it, and a third click places the section. The
- * section sits on the side of the line the pointer is on, and is flipped
- * to be seen from there by the sheet's projection.
+ * the cutting line. A click beside the view then places the section: the
+ * line runs through the one point, upright, or level after
+ * {@link toggleDirection}. A click in the view is another point instead.
+ * Two points are the line between them — squared to level or upright when
+ * it is within a few degrees of it — or, after {@link toggleDirection}, two
+ * places an offset section passes through; three points or more are always
+ * that: a stepped line, upright or level, which passes through each and
+ * steps halfway between one and the next ({@link SectionLines.stepped}, the
+ * rule the engine cuts by). {@link removeLast} takes the last point back.
+ * The section sits on the side of the line the pointer is on, and is
+ * flipped to be seen from there by the sheet's projection.
  */
 export class SectionTool {
+  /** The points of a cutting line snap to the model. */
+  readonly snaps = true;
   private state: SectionStep = { step: 'first' };
   private direction: SectionDirection = 'vertical';
+  /** Two points read as places a stepped line passes through, not as the line itself. */
+  private steppedPair = false;
 
   constructor(private readonly sheet: ToolSheet) {}
 
-  get step(): SectionStep['step'] {
-    return this.state.step;
+  /** `'first'` before a view is named, `'line'` with one point, `'place'` with two or more. */
+  get step(): 'first' | 'line' | 'place' {
+    return this.state.step === 'first' ? 'first' : this.state.points.length > 1 ? 'place' : 'line';
   }
 
   get lineDirection(): SectionDirection {
     return this.direction;
+  }
+
+  /** Whether the points are places a stepped line passes through. */
+  get stepped(): boolean {
+    return this.state.step === 'line' && (this.state.points.length > 2 || (this.state.points.length === 2 && this.steppedPair));
   }
 
   /** The view being cut, once the first click named it. */
@@ -178,44 +207,72 @@ export class SectionTool {
 
   /** The points taken so far: what the pane keeps lit. */
   get points(): ToolPoint[] {
-    return this.state.step === 'first' ? [] : this.state.step === 'line' ? [this.state.first] : [this.state.first, this.state.second];
+    return this.state.step === 'first' ? [] : [...this.state.points];
   }
 
-  /** The line through one point runs the other way. Nothing to turn once two points say it. */
+  /**
+   * Tab. A line through one point, and a stepped one, runs the other way.
+   * Two points go round: the line between them, a stepped line through
+   * them upright, then level.
+   */
   toggleDirection(): void {
-    if (this.state.step !== 'place') {
+    const count = this.state.step === 'first' ? 0 : this.state.points.length;
+    if (count !== 2) {
       this.direction = this.direction === 'vertical' ? 'horizontal' : 'vertical';
+      return;
+    }
+    if (!this.steppedPair) {
+      this.steppedPair = true;
+      this.direction = this.followed('vertical') ? 'vertical' : 'horizontal';
+    } else if (this.direction === 'vertical' && this.followed('horizontal')) {
+      this.direction = 'horizontal';
+    } else {
+      this.steppedPair = false;
     }
   }
 
   /** Start over on a sheet drawn anew: what was taken names curves of the render before. */
   restart(): void {
     this.state = { step: 'first' };
+    this.steppedPair = false;
   }
 
   /** One step back; false when there is none left and the tool is to be put down. */
   back(): boolean {
-    if (this.state.step === 'place') {
-      this.state = { step: 'line', parent: this.state.parent, first: this.state.first };
+    return this.removeLast();
+  }
+
+  /** Backspace: the last point taken goes; false when there is none. */
+  removeLast(): boolean {
+    const state = this.state;
+    if (state.step === 'first') {
+      return false;
+    }
+    if (state.points.length === 1) {
+      this.restart();
       return true;
     }
-    if (this.state.step === 'line') {
-      this.state = { step: 'first' };
-      return true;
+    this.state = { step: 'line', parent: state.parent, points: state.points.slice(0, -1) };
+    if (state.points.length - 1 < 2) {
+      this.steppedPair = false;
     }
-    return false;
+    return true;
   }
 
   hint(): string {
+    const state = this.state;
     const turn = this.direction === 'vertical' ? 'Tab: level cut' : 'Tab: upright cut';
-    switch (this.state.step) {
-      case 'first':
-        return `Section view: click where the cut goes through a view — a centre or a midpoint snaps · ${turn} · Esc to finish`;
-      case 'line':
-        return `Click beside the view to place the section, on the side it is seen from — or in the view for a second point of the line · ${turn} · Esc to go back`;
-      case 'place':
-        return 'Click beside the view to place the section, on the side it is seen from · Esc to go back';
+    if (state.step === 'first') {
+      return `Section view: click where the cut goes through a view — a centre or a midpoint snaps · ${turn} · Esc to finish`;
     }
+    if (state.points.length === 1) {
+      return `Click beside the view to place the section, on the side it is seen from — or in the view for another point of the line · ${turn} · Esc to go back`;
+    }
+    const kind = this.stepped ? `Offset section, stepped ${this.direction === 'vertical' ? 'up' : 'across'} the sheet` : 'Section along the line';
+    const next = state.points.length === 2
+      ? (this.stepped ? 'Tab: another way' : 'Tab: stepped through the two points')
+      : turn;
+    return `${kind}: click beside the view to place it — or in the view for another point · ${next} · Backspace: last point off`;
   }
 
   /** A click: null while the tool waits for more, the section to make once it has all. */
@@ -224,28 +281,36 @@ export class SectionTool {
     if (state.step === 'first') {
       const parent = this.viewUnder(cursor, hit);
       if (parent) {
-        this.state = { step: 'line', parent, first: ToolPoints.of(parent, hit, cursor, snap, hit ? this.sheet.axisOf(hit) : null) };
+        this.state = { step: 'line', parent, points: [ToolPoints.of(parent, hit, cursor, snap, hit ? this.sheet.axisOf(hit) : null)] };
       }
       return null;
     }
-    if (state.step === 'line' && this.within(state.parent, cursor, hit)) {
-      const second = this.second(state.parent, state.first, hit, cursor, snap);
-      // The same point twice fixes no line: it stays a line through one point.
-      if (Math.hypot(second.paper.x - state.first.paper.x, second.paper.y - state.first.paper.y) > 1e-6) {
-        this.state = { step: 'place', parent: state.parent, first: state.first, second };
+    if (this.within(state.parent, cursor, hit)) {
+      const next = this.next(state, hit, cursor, snap);
+      const last = state.points[state.points.length - 1];
+      // The same point twice fixes nothing more: the line stays as it is.
+      if (Math.hypot(next.paper.x - last.paper.x, next.paper.y - last.paper.y) > 1e-6) {
+        const points = [...state.points, next];
+        this.state = { step: 'line', parent: state.parent, points };
+        if (points.length > 2 && !this.followed(this.direction) && this.followed(this.direction === 'vertical' ? 'horizontal' : 'vertical')) {
+          // The points follow one another the other way: the line runs that way.
+          this.direction = this.direction === 'vertical' ? 'horizontal' : 'vertical';
+        }
       }
       return null;
     }
-    const placed = this.placed(state, cursor);
-    if (!placed) {
+    const made = this.placed(state, cursor);
+    if (!made) {
       return null;
     }
+    const stepped = this.stepped;
     return {
       parentId: state.parent.id,
-      through: state.step === 'place' ? [state.first.given, state.second.given] : [state.first.given],
-      ...(state.step === 'line' ? { direction: this.direction } : {}),
-      flip: placed.flip,
-      at: [Math.round(placed.ghost.at.x * 10) / 10 + 0, Math.round(placed.ghost.at.y * 10) / 10 + 0],
+      through: state.points.map(point => point.given),
+      ...(state.points.length === 1 || stepped ? { direction: this.direction } : {}),
+      ...(stepped ? { stepped: true as const } : {}),
+      flip: made.flip,
+      at: [Math.round(made.ghost.at.x * 10) / 10 + 0, Math.round(made.ghost.at.y * 10) / 10 + 0],
     };
   }
 
@@ -261,19 +326,23 @@ export class SectionTool {
       const [from, to] = Shapes.across(parent.box, point.paper, this.direction === 'vertical' ? { x: 0, y: 1 } : { x: 1, y: 0 });
       return [Shapes.line(from, to)];
     }
-    if (state.step === 'line' && this.within(state.parent, cursor, hit)) {
-      return [Shapes.line(state.first.paper, this.second(state.parent, state.first, hit, cursor, snap).paper)];
+    if (this.within(state.parent, cursor, hit)) {
+      // The line as it would be with the point under the pointer taken.
+      const next = this.next(state, hit, cursor, snap);
+      const points = [...state.points, next];
+      const path = points.length > 2 || this.steppedPair ? this.path(state.parent, points) : points.map(point => point.paper);
+      return SectionDrag.lineShapes(path ?? points.map(point => point.paper));
     }
-    const placed = this.placed(state, cursor);
-    if (!placed) {
-      return [];
+    const made = this.placed(state, cursor);
+    if (!made) {
+      // A stepped line its points do not follow: shown as they are, with nothing to place.
+      return SectionDrag.lineShapes(state.points.map(point => point.paper));
     }
-    const [from, to] = placed.ends;
     return [
-      Shapes.line(from, to),
-      ...Shapes.arrow(from, placed.sight),
-      ...Shapes.arrow(to, placed.sight),
-      ...Shapes.box(placed.ghost.box),
+      ...SectionDrag.lineShapes(made.path),
+      ...Shapes.arrow(made.path[0], made.sight),
+      ...Shapes.arrow(made.path[made.path.length - 1], made.sight),
+      ...Shapes.box(made.ghost.box),
     ];
   }
 
@@ -283,55 +352,180 @@ export class SectionTool {
     return id === null ? null : this.sheet.toolView(id);
   }
 
-  /** Whether the pointer is still in the view being cut: the click is a second point then, not a place for the section. */
+  /** Whether the pointer is still in the view being cut: the click is another point then, not a place for the section. */
   private within(parent: ToolView, cursor: PaperPoint, hit: SheetHit | null): boolean {
     return hit?.viewId === parent.id || inside(parent.box, cursor);
   }
 
-  /** The second point of the line: snapped to the model, else squared to the first. */
-  private second(parent: ToolView, first: ToolPoint, hit: SheetHit | null, cursor: PaperPoint, snap: boolean): ToolPoint {
-    const taken = ToolPoints.of(parent, hit, cursor, snap, hit ? this.sheet.axisOf(hit) : null);
-    if (taken.snapped || !snap) {
+  /** The point a click in the view would add: snapped to the model, else — the second of two — squared to the first. */
+  private next(state: Extract<SectionStep, { step: 'line' }>, hit: SheetHit | null, cursor: PaperPoint, snap: boolean): ToolPoint {
+    const taken = ToolPoints.of(state.parent, hit, cursor, snap, hit ? this.sheet.axisOf(hit) : null);
+    if (taken.snapped || !snap || state.points.length !== 1) {
       return taken;
     }
-    const squared = SectionLines.squared(first.paper, taken.paper);
-    return ToolPoints.of(parent, null, squared, snap);
+    const squared = SectionLines.squared(state.points[0].paper, taken.paper);
+    return ToolPoints.of(state.parent, null, squared, snap);
   }
 
-  /** The section as it would be placed with the pointer at `cursor`: flipped or not, its line's ends, and its ghost. */
-  private placed(state: Exclude<SectionStep, { step: 'first' }>, cursor: PaperPoint): { flip: boolean; sight: PaperPoint; ends: [PaperPoint, PaperPoint]; ghost: GhostPlacement } | null {
-    const points = state.step === 'place' ? [state.first.paper, state.second.paper] : [state.first.paper];
-    const direction = state.step === 'line' ? this.direction : null;
+  /** Whether the points taken follow one another along a stepped line that runs `direction`. */
+  private followed(direction: SectionDirection): boolean {
+    return this.state.step === 'line' && SectionLines.stepped(this.state.points.map(point => point.model), direction) !== null;
+  }
+
+  /** The stepped line through `points`, on the paper: past the view's outline at both ends. Null when they do not follow one another the way the line runs. */
+  private path(parent: ToolView, points: readonly ToolPoint[]): PaperPoint[] | null {
+    return SectionDrag.steppedPath(points.map(point => point.model), this.direction, parent);
+  }
+
+  /** The section as it would be placed with the pointer at `cursor`: flipped or not, its line as drawn, and its ghost. */
+  private placed(state: Extract<SectionStep, { step: 'line' }>, cursor: PaperPoint): { flip: boolean; sight: PaperPoint; path: PaperPoint[]; ghost: GhostPlacement } | null {
+    const stepped = this.stepped;
+    // A stepped line is seen as a line through one point is: by the way it runs.
+    const points = (stepped ? state.points.slice(0, 1) : state.points).map(point => point.paper);
+    const direction = state.points.length === 1 || stepped ? this.direction : null;
     const flip = SectionLines.flipToward(points, direction, this.sheet.projection, cursor);
     const sight = SectionLines.sight(points, direction, flip);
     if (!sight) {
       return null;
     }
-    const ghost = this.sheet.sectionGhost(state.parent.id, sight, SectionLines.towards(sight, this.sheet.projection), cursor);
-    if (!ghost) {
+    const path = stepped ? this.path(state.parent, state.points)
+      : state.points.length === 1 ? Shapes.across(state.parent.box, state.points[0].paper, { x: sight.y, y: -sight.x })
+      : state.points.map(point => point.paper);
+    const ghost = path ? this.sheet.sectionGhost(state.parent.id, sight, SectionLines.towards(sight, this.sheet.projection), cursor) : null;
+    if (!path || !ghost) {
       return null;
     }
-    const ends: [PaperPoint, PaperPoint] = state.step === 'place'
-      ? [state.first.paper, state.second.paper]
-      : Shapes.across(state.parent.box, state.first.paper, { x: sight.y, y: -sight.x });
-    return { flip, sight, ends, ghost };
+    return { flip, sight, path, ghost };
   }
 }
 
-/** What the detail tool asks for when its last click lands: a detail of `parentId`. */
-export type DetailToolResult = {
+/** What the auxiliary view tool asks for when its last click lands: a view of `parentId` folded about an edge of it. */
+export type AuxiliaryToolResult = {
   parentId: string;
-  center: DrawingViewPoint;
-  /** A model length. */
-  radius: number;
-  /** Where the circle's centre lands on the sheet. */
+  /** The edge: the pick of something straight in the parent. */
+  edge: DrawingViewPoint[];
+  flip: boolean;
   at: Pair;
 };
+
+type AuxiliaryStep =
+  | { step: 'edge' }
+  | { step: 'place'; parent: ToolView; hit: SheetHit; ends: [PaperPoint, PaperPoint] };
+
+/**
+ * The auxiliary view tool, with no DOM in it: a click on a straight line
+ * of a view — an edge, or a flat face the view sees edge-on — names the
+ * edge to fold about, and a click beside it places the view: on the side
+ * the pointer is on, flipped when that is not the side a view seen from
+ * outside the part sits on ({@link SectionLines.outside}, the engine's own
+ * reading of a referenced edge).
+ */
+export class AuxiliaryTool {
+  /** The edge is picked whole: no point of it. */
+  readonly snaps = false;
+  private state: AuxiliaryStep = { step: 'edge' };
+
+  constructor(private readonly sheet: ToolSheet) {}
+
+  get step(): AuxiliaryStep['step'] {
+    return this.state.step;
+  }
+
+  get parentId(): string | null {
+    return this.state.step === 'edge' ? null : this.state.parent.id;
+  }
+
+  /** The edge's two ends once it is taken: what the pane keeps marked. */
+  get points(): ToolPoint[] {
+    return [];
+  }
+
+  /** The curve taken as the edge, for the pane to keep lit. */
+  get picked(): SheetHit | null {
+    return this.state.step === 'place' ? this.state.hit : null;
+  }
+
+  restart(): void {
+    this.state = { step: 'edge' };
+  }
+
+  back(): boolean {
+    if (this.state.step === 'place') {
+      this.state = { step: 'edge' };
+      return true;
+    }
+    return false;
+  }
+
+  hint(): string {
+    return this.state.step === 'edge'
+      ? 'Auxiliary view: click a straight edge of a view — or a flat face it sees edge-on — to look square at · Esc to finish'
+      : 'Move to the side the view goes on and click to place it · Esc to go back';
+  }
+
+  click(cursor: PaperPoint, hit: SheetHit | null): AuxiliaryToolResult | null {
+    const state = this.state;
+    if (state.step === 'edge') {
+      const parent = hit && hit.curve.kind === 'line' ? this.sheet.toolView(hit.viewId) : null;
+      if (hit && hit.curve.kind === 'line' && parent) {
+        const { snap: _snap, ...whole } = hit;
+        this.state = { step: 'place', parent, hit: whole, ends: [{ ...hit.curve.a }, { ...hit.curve.b }] };
+      }
+      return null;
+    }
+    const made = this.placed(state, cursor);
+    if (!made) {
+      return null;
+    }
+    return {
+      parentId: state.parent.id,
+      edge: [{ pick: SheetPicking.pickOf(state.hit) }],
+      flip: made.flip,
+      at: [Math.round(made.ghost.at.x * 10) / 10 + 0, Math.round(made.ghost.at.y * 10) / 10 + 0],
+    };
+  }
+
+  preview(cursor: PaperPoint): OverlayShape[] {
+    const state = this.state;
+    if (state.step === 'edge') {
+      return [];
+    }
+    const made = this.placed(state, cursor);
+    const placement = placed(state.parent);
+    const [a, b] = state.ends.map(end => ViewMapping.toPaper(placement, end));
+    if (!made) {
+      return [Shapes.line(a, b)];
+    }
+    const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    return [Shapes.line(a, b), ...Shapes.arrow(middle, made.sight), ...Shapes.box(made.ghost.box)];
+  }
+
+  private placed(state: Extract<AuxiliaryStep, { step: 'place' }>, cursor: PaperPoint): { flip: boolean; sight: PaperPoint; ghost: GhostPlacement } | null {
+    const box = state.parent.extents;
+    const outside = SectionLines.outside(state.ends[0], state.ends[1], box ? { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 } : null);
+    if (!outside) {
+      return null;
+    }
+    const from = ViewMapping.toPaper(placed(state.parent), state.ends[0]);
+    const towards = SectionLines.towards(outside, this.sheet.projection);
+    const flip = (cursor.x - from.x) * towards.x + (cursor.y - from.y) * towards.y < 0;
+    const sight = flip ? { x: -outside.x + 0, y: -outside.y + 0 } : outside;
+    const ghost = this.sheet.sectionGhost(state.parent.id, sight, SectionLines.towards(sight, this.sheet.projection), cursor);
+    return ghost ? { flip, sight, ghost } : null;
+  }
+}
+
+/** What the detail tool asks for when its last click lands: a detail of `parentId`, of a circle or of a rectangle. */
+export type DetailToolResult = {
+  parentId: string;
+  /** Where the middle of the circle or of the rectangle lands on the sheet. */
+  at: Pair;
+} & ({ center: DrawingViewPoint; /** A model length. */ radius: number } | { rectangle: [DrawingViewPoint, DrawingViewPoint] });
 
 type DetailStep =
   | { step: 'center' }
   | { step: 'radius'; parent: ToolView; center: ToolPoint }
-  | { step: 'place'; parent: ToolView; center: ToolPoint; radius: number };
+  | { step: 'place'; parent: ToolView; center: ToolPoint; radius: number; corner: ToolPoint | null };
 
 /** How many times its parent's scale a detail is drawn at unless told. */
 const DETAIL_ENLARGEMENT = 2;
@@ -339,10 +533,14 @@ const DETAIL_ENLARGEMENT = 2;
 /**
  * The detail view tool, with no DOM in it: a click on a view is the centre
  * of the circle (snapped to the model as a section's point is), a second
- * click its radius, a third where the detail goes on the sheet.
+ * click its radius, a third where the detail goes on the sheet. After
+ * {@link toggleShape} the detail is a rectangle instead: the first click is
+ * one corner, the second the opposite one.
  */
 export class DetailTool {
+  readonly snaps = true;
   private state: DetailStep = { step: 'center' };
+  private rectangle = false;
 
   constructor(private readonly sheet: ToolSheet) {}
 
@@ -350,12 +548,25 @@ export class DetailTool {
     return this.state.step;
   }
 
+  /** What the detail is cut to. */
+  get shape(): 'circle' | 'rectangle' {
+    return this.rectangle ? 'rectangle' : 'circle';
+  }
+
   get parentId(): string | null {
     return this.state.step === 'center' ? null : this.state.parent.id;
   }
 
   get points(): ToolPoint[] {
-    return this.state.step === 'center' ? [] : [this.state.center];
+    const state = this.state;
+    return state.step === 'center' ? [] : state.step === 'place' && state.corner ? [state.center, state.corner] : [state.center];
+  }
+
+  /** Tab, before the shape is drawn: a circle, or a rectangle. */
+  toggleShape(): void {
+    if (this.state.step !== 'place') {
+      this.rectangle = !this.rectangle;
+    }
   }
 
   restart(): void {
@@ -375,11 +586,16 @@ export class DetailTool {
   }
 
   hint(): string {
+    const other = this.rectangle ? 'Tab: a circle' : 'Tab: a rectangle';
     switch (this.state.step) {
       case 'center':
-        return 'Detail view: click the centre of the detail on a view — a centre or a midpoint snaps · Esc to finish';
+        return this.rectangle
+          ? `Detail view: click one corner of the detail on a view — a centre or a midpoint snaps · ${other} · Esc to finish`
+          : `Detail view: click the centre of the detail on a view — a centre or a midpoint snaps · ${other} · Esc to finish`;
       case 'radius':
-        return 'Move out to the size of the circle and click · Esc to go back';
+        return this.rectangle
+          ? `Move to the opposite corner and click · ${other} · Esc to go back`
+          : `Move out to the size of the circle and click · ${other} · Esc to go back`;
       case 'place':
         return 'Click where the detail goes on the sheet · Esc to go back';
     }
@@ -396,31 +612,47 @@ export class DetailTool {
       return null;
     }
     if (state.step === 'radius') {
+      if (this.rectangle) {
+        const corner = ToolPoints.of(state.parent, hit?.viewId === state.parent.id ? hit : null, cursor, snap, hit ? this.sheet.axisOf(hit) : null);
+        // Two corners in one line span no rectangle.
+        if (Math.abs(corner.model.x - state.center.model.x) > 1e-9 && Math.abs(corner.model.y - state.center.model.y) > 1e-9) {
+          this.state = { step: 'place', parent: state.parent, center: state.center, radius: 0, corner };
+        }
+        return null;
+      }
       const radius = DetailTool.radiusAt(state.center, cursor, snap);
       if (radius !== null) {
-        this.state = { step: 'place', parent: state.parent, center: state.center, radius };
+        this.state = { step: 'place', parent: state.parent, center: state.center, radius, corner: null };
       }
       return null;
     }
-    const at = snap ? { x: Math.round(cursor.x), y: Math.round(cursor.y) } : cursor;
-    return {
-      parentId: state.parent.id,
-      center: state.center.given,
-      radius: round(state.radius / state.parent.factor),
-      at: [Math.round(at.x * 10) / 10 + 0, Math.round(at.y * 10) / 10 + 0],
-    };
+    const to = snap ? { x: Math.round(cursor.x), y: Math.round(cursor.y) } : cursor;
+    const at: Pair = [Math.round(to.x * 10) / 10 + 0, Math.round(to.y * 10) / 10 + 0];
+    return state.corner
+      ? { parentId: state.parent.id, rectangle: [state.center.given, state.corner.given], at }
+      : { parentId: state.parent.id, center: state.center.given, radius: round(state.radius / state.parent.factor), at };
   }
 
-  preview(cursor: PaperPoint, snap: boolean): OverlayShape[] {
+  preview(cursor: PaperPoint, snap: boolean, hit: SheetHit | null = null): OverlayShape[] {
     const state = this.state;
     if (state.step === 'center') {
       return [];
     }
     if (state.step === 'radius') {
+      if (this.rectangle) {
+        const corner = ToolPoints.of(state.parent, hit?.viewId === state.parent.id ? hit : null, cursor, snap, hit ? this.sheet.axisOf(hit) : null);
+        return Shapes.box(boxOf(state.center.paper, corner.paper));
+      }
       const radius = DetailTool.radiusAt(state.center, cursor, snap);
       return radius === null ? [] : [Shapes.circle(state.center.paper, radius), Shapes.line(state.center.paper, cursor)];
     }
     const at = snap ? { x: Math.round(cursor.x), y: Math.round(cursor.y) } : cursor;
+    if (state.corner) {
+      const box = boxOf(state.center.paper, state.corner.paper);
+      const [w, h] = [(box.max.x - box.min.x) * DETAIL_ENLARGEMENT, (box.max.y - box.min.y) * DETAIL_ENLARGEMENT];
+      // The detail's own rectangle: the parent's, as much larger as the detail is drawn.
+      return [...Shapes.box(box), ...Shapes.box({ min: { x: at.x - w / 2, y: at.y - h / 2 }, max: { x: at.x + w / 2, y: at.y + h / 2 } })];
+    }
     return [
       Shapes.circle(state.center.paper, state.radius),
       // The detail's own circle: the parent's, as much larger as the detail is drawn.
@@ -435,6 +667,192 @@ export class DetailTool {
     return radius >= MIN_RADIUS_MM ? radius : null;
   }
 }
+
+function boxOf(a: PaperPoint, b: PaperPoint): PaperBox {
+  return { min: { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }, max: { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) } };
+}
+
+/** What a view is cropped to, as a request gives it: in the view's own plane, model lengths. */
+export type CropShape = { center: Pair; radius: number } | { from: Pair; to: Pair };
+
+/** What the crop tool asks for when its second click lands. */
+export type CropToolResult = { viewId: string; crop: CropShape };
+
+/**
+ * The crop tool, with no DOM in it: two clicks on the view to crop — two
+ * opposite corners of a rectangle, or after {@link toggleShape} the centre
+ * of a circle and a point of its rim. The shape is in the view's own plane:
+ * the view shows what lies inside it.
+ */
+export class CropTool {
+  /** A crop is placed by hand: it names nothing of the model. */
+  readonly snaps = false;
+  private first: PaperPoint | null = null;
+  private circle = false;
+
+  constructor(private readonly view: ToolView) {}
+
+  get viewId(): string {
+    return this.view.id;
+  }
+
+  get shape(): 'circle' | 'rectangle' {
+    return this.circle ? 'circle' : 'rectangle';
+  }
+
+  get points(): ToolPoint[] {
+    return [];
+  }
+
+  /** Tab: a rectangle, or a circle. */
+  toggleShape(): void {
+    this.circle = !this.circle;
+  }
+
+  restart(): void {
+    this.first = null;
+  }
+
+  back(): boolean {
+    if (this.first) {
+      this.first = null;
+      return true;
+    }
+    return false;
+  }
+
+  hint(): string {
+    const other = this.circle ? 'Tab: a rectangle' : 'Tab: a circle';
+    if (!this.first) {
+      return this.circle
+        ? `Crop: click the centre of what the view keeps · ${other} · Esc to cancel`
+        : `Crop: click one corner of what the view keeps · ${other} · Esc to cancel`;
+    }
+    return this.circle ? `Move out to the size of the circle and click · ${other} · Esc to go back` : `Move to the opposite corner and click · ${other} · Esc to go back`;
+  }
+
+  click(cursor: PaperPoint, snap: boolean): CropToolResult | null {
+    const at = CropTool.at(cursor, snap);
+    if (!this.first) {
+      this.first = at;
+      return null;
+    }
+    const crop = this.cropAt(at);
+    return crop ? { viewId: this.view.id, crop } : null;
+  }
+
+  preview(cursor: PaperPoint, snap: boolean): OverlayShape[] {
+    if (!this.first) {
+      return [];
+    }
+    const at = CropTool.at(cursor, snap);
+    if (this.circle) {
+      const radius = Math.hypot(at.x - this.first.x, at.y - this.first.y);
+      return radius >= MIN_RADIUS_MM ? [Shapes.circle(this.first, radius)] : [];
+    }
+    return Shapes.box(boxOf(this.first, at));
+  }
+
+  private static at(cursor: PaperPoint, snap: boolean): PaperPoint {
+    return snap ? { x: Math.round(cursor.x), y: Math.round(cursor.y) } : { ...cursor };
+  }
+
+  /** The crop the two points give, in the view's plane; null for a shape of no size. */
+  private cropAt(second: PaperPoint): CropShape | null {
+    const placement = placed(this.view);
+    const a = ViewMapping.toDrawing(placement, this.first!);
+    const b = ViewMapping.toDrawing(placement, second);
+    if (this.circle) {
+      const radius = Math.hypot(b.x - a.x, b.y - a.y);
+      return radius * this.view.factor >= MIN_RADIUS_MM ? { center: pair(a), radius: round(radius) } : null;
+    }
+    return Math.abs(b.x - a.x) * this.view.factor >= MIN_RADIUS_MM && Math.abs(b.y - a.y) * this.view.factor >= MIN_RADIUS_MM ? { from: pair(a), to: pair(b) } : null;
+  }
+}
+
+/** What the break tool asks for when its second click lands. */
+export type BreakToolResult = { viewId: string; break: { from: number; to: number; direction: 'horizontal' | 'vertical' } };
+
+/**
+ * The break tool, with no DOM in it: two clicks on the view to shorten, one
+ * at each end of the strip to leave out — across the sheet, or after
+ * {@link toggleDirection} up it. Both are read in the view's own plane,
+ * through the breaks it has already.
+ */
+export class BreakTool {
+  readonly snaps = false;
+  private first: PaperPoint | null = null;
+  private direction: 'horizontal' | 'vertical' = 'horizontal';
+
+  constructor(private readonly view: ToolView) {}
+
+  get viewId(): string {
+    return this.view.id;
+  }
+
+  get breakDirection(): 'horizontal' | 'vertical' {
+    return this.direction;
+  }
+
+  get points(): ToolPoint[] {
+    return [];
+  }
+
+  /** Tab: the view is shortened across the sheet, or up it. */
+  toggleDirection(): void {
+    this.direction = this.direction === 'horizontal' ? 'vertical' : 'horizontal';
+  }
+
+  restart(): void {
+    this.first = null;
+  }
+
+  back(): boolean {
+    if (this.first) {
+      this.first = null;
+      return true;
+    }
+    return false;
+  }
+
+  hint(): string {
+    const other = this.direction === 'horizontal' ? 'Tab: shorten it up the sheet' : 'Tab: shorten it across the sheet';
+    return this.first
+      ? `Click where the strip to leave out ends · ${other} · Esc to go back`
+      : `Break: click where the strip to leave out of the view starts · ${other} · Esc to cancel`;
+  }
+
+  click(cursor: PaperPoint, snap: boolean): BreakToolResult | null {
+    const at = snap ? { x: Math.round(cursor.x), y: Math.round(cursor.y) } : { ...cursor };
+    if (!this.first) {
+      this.first = at;
+      return null;
+    }
+    const axis = this.direction === 'horizontal' ? 'x' : 'y';
+    const placement = placed(this.view);
+    const [from, to] = [ViewMapping.toDrawing(placement, this.first)[axis], ViewMapping.toDrawing(placement, at)[axis]];
+    if (!(Math.abs(to - from) * this.view.factor >= MIN_RADIUS_MM)) {
+      return null;
+    }
+    return { viewId: this.view.id, break: { from: round(Math.min(from, to)), to: round(Math.max(from, to)), direction: this.direction } };
+  }
+
+  preview(cursor: PaperPoint, snap: boolean): OverlayShape[] {
+    const at = snap ? { x: Math.round(cursor.x), y: Math.round(cursor.y) } : cursor;
+    return [...(this.first ? [this.lineAt(this.first)] : []), this.lineAt(at)];
+  }
+
+  /** A break line through `at`: across the view's box, and a little past it. */
+  private lineAt(at: PaperPoint): OverlayShape {
+    const { box } = this.view;
+    return this.direction === 'horizontal'
+      ? Shapes.line({ x: at.x, y: box.min.y - BREAK_PAST_MM }, { x: at.x, y: box.max.y + BREAK_PAST_MM })
+      : Shapes.line({ x: box.min.x - BREAK_PAST_MM, y: at.y }, { x: box.max.x + BREAK_PAST_MM, y: at.y });
+  }
+}
+
+/** How far a break line being placed or dragged runs past its view, in paper millimetres. */
+const BREAK_PAST_MM = 3;
 
 /** What a drag of a cutting line writes, and what is drawn of it meanwhile. */
 export type CutDrag = {
@@ -451,35 +869,114 @@ export type CircleDrag = {
   paper: { center: PaperPoint; radius: number };
 };
 
+/** What a drag of a detail's rectangle writes — its two corners, null for one left as written — and the rectangle as drawn meanwhile. */
+export type RectangleDrag = { corners: [Pair | null, Pair | null]; paper: PaperBox };
+
+/** What a drag of a view's crop writes, and the shape as drawn meanwhile: a box, or a circle. */
+export type CropDrag = { crop: CropShape; paper: PaperBox | { center: PaperPoint; radius: number } };
+
+/** What a drag of a break line writes — the coordinate of the strip's end it is — and where the line is drawn meanwhile, along the break's direction. */
+export type BreakDrag = { index: number; from?: number; to?: number; paper: number };
+
 /**
- * The arithmetic of dragging a section's cutting line and a detail's
- * circle where the parent view shows them, with no DOM in it. Lengths come
- * in paper millimetres; `factor` is what one model unit of the parent is
- * drawn as. What is written is in the parent's plane, model lengths.
+ * The arithmetic of dragging what a view shows of itself or of a view made
+ * of it — a section's cutting line, a detail's circle or rectangle, a
+ * crop, a break line — with no DOM in it. Lengths come in paper
+ * millimetres; what is written is in the view's plane, model lengths, read
+ * through the view's breaks ({@link ViewMapping}).
  *
  * A point the statement gives as a reference is anchored to the model; one
  * that is dragged is written as numbers from then on — the drag asks
  * nothing, and one undo brings the reference back.
  */
 export class SectionDrag {
-  /** Whether a cutting line's points are the ends it is drawn between: each can then be taken by itself. */
-  static hasEnds(section: Section): boolean {
-    return section.line !== null && section.through.length >= 2 && section.through.length === section.line.model.length;
+  /**
+   * Where each point of a cutting line's statement is, in the parent's
+   * plane and on the paper: what the row tells (`points`), else — a row of
+   * an engine that tells none — the line's own ends when the statement
+   * gives as many. Null for a line with no points to take: one the part's
+   * `section()` gives, one that did not build.
+   */
+  static pointsOf(section: Section): { model: Pair[]; paper: Pair[] } | null {
+    if (section.points) {
+      return section.points;
+    }
+    const line = section.line;
+    return line && section.through.length >= 2 && section.through.length === line.model.length ? line : null;
   }
 
-  /** Whether the whole line can be dragged: a line through one point, or one drawn between its points. */
+  /** Whether each point of a cutting line is taken by itself: a line through two points or more. */
+  static hasEnds(section: Section): boolean {
+    return section.line !== null && (SectionDrag.pointsOf(section)?.model.length ?? 0) >= 2;
+  }
+
+  /** Whether the whole line can be dragged: any line the statement's own points give. */
   static movable(section: Section): boolean {
-    return section.line !== null && section.line.model.length >= 2 && (section.through.length === 1 || SectionDrag.hasEnds(section));
+    return section.line !== null && section.line.model.length >= 2 && !section.named && (section.through.length === 1 || SectionDrag.hasEnds(section));
+  }
+
+  /** The line as it is drawn, corner by corner, on the paper. */
+  static drawn(section: Section): PaperPoint[] {
+    return (section.path ?? section.line)?.paper.map(([x, y]) => ({ x, y })) ?? [];
+  }
+
+  /**
+   * The stepped line through `points` (the parent's plane) as the engine
+   * would draw it on `parent`: by the shared rule, past the parent's
+   * outline at both ends. Null when the points do not follow one another
+   * the way the line runs.
+   */
+  static steppedPath(points: readonly PaperPoint[], direction: SectionDirection | null, parent: ToolView, reach: { low: number; high: number } | null = null): PaperPoint[] | null {
+    const placement = placed(parent);
+    let ends = reach;
+    if (!ends) {
+      const run = SectionLines.run(direction);
+      const { box } = parent;
+      const along = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((corner) => {
+        const model = ViewMapping.toDrawing(placement, corner);
+        return model.x * run.x + model.y * run.y;
+      });
+      const past = OVERSHOOT_MM / parent.factor;
+      ends = { low: Math.min(...along) - past, high: Math.max(...along) + past };
+    }
+    return SectionLines.stepped(points, direction, ends)?.map(point => ViewMapping.toPaper(placement, point)) ?? null;
+  }
+
+  /**
+   * The line as it would be drawn through `points`, the statement's own in
+   * the parent's plane, for the kind of section it is: the stepped line of
+   * an offset one, from the middle to the end of a half one, else from
+   * point to point. Null for points that make no line.
+   */
+  private static redrawn(section: Section, points: readonly PaperPoint[], parent: ViewPlacement): PaperPoint[] | null {
+    const paper = (point: PaperPoint) => ViewMapping.toPaper(parent, point);
+    if (section.stepped) {
+      // As far as the line reaches now: its ends are the parent's outline, which the drag does not move.
+      const run = SectionLines.run(section.direction);
+      const ends = (section.path ?? section.line)?.model.map(([x, y]) => x * run.x + y * run.y) ?? [];
+      const reach = ends.length >= 2 ? { low: Math.min(...ends), high: Math.max(...ends) } : null;
+      return SectionLines.stepped(points, section.direction, reach)?.map(paper) ?? null;
+    }
+    if (section.half && points.length === 2) {
+      const middle = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+      return [paper(middle), paper(section.half === 'end' ? points[1] : points[0])];
+    }
+    return points.map(paper);
   }
 
   /**
    * The whole line moved by `delta`. A line through one point slides
    * across itself only — along itself it is the same cut — and its point
    * keeps the place along the line the statement gave it; a point that was
-   * a reference is taken at the middle of the line as it is drawn.
+   * a reference is taken at the middle of the line as it is drawn. A line
+   * through several points moves with all of them, each written as
+   * numbers. `parent`: the parent view as it lies on the paper — its
+   * factor alone for a view with no break.
    */
-  static moveLine(section: Section, delta: PaperDelta, factor: number): CutDrag | null {
+  static moveLine(section: Section, delta: PaperDelta, parent: number | ViewPlacement): CutDrag | null {
     const line = section.line;
+    const placement: ViewPlacement | null = typeof parent === 'number' ? null : parent;
+    const factor = typeof parent === 'number' ? parent : parent.factor;
     if (!line || !SectionDrag.movable(section) || !(factor > 0)) {
       return null;
     }
@@ -496,36 +993,69 @@ export class SectionDrag {
       const [given] = section.through;
       const [m0, m1] = [line.model[0], line.model[line.model.length - 1]];
       const base = given.kind === 'point' ? { x: given.at[0], y: given.at[1] } : { x: (m0[0] + m1[0]) / 2, y: (m0[1] + m1[1]) / 2 };
+      const moved = placement
+        ? ViewMapping.toDrawing(placement, { x: ViewMapping.toPaper(placement, base).x + shift.x, y: ViewMapping.toPaper(placement, base).y + shift.y })
+        : { x: base.x + shift.x / factor, y: base.y + shift.y / factor };
       return {
-        through: [pair({ x: base.x + shift.x / factor, y: base.y + shift.y / factor })],
+        through: [pair(moved)],
         paper: paper.map(point => ({ x: point.x + shift.x, y: point.y + shift.y })),
       };
     }
+    const points = SectionDrag.pointsOf(section)!;
     return {
-      through: line.model.map(([x, y]) => pair({ x: x + delta.dx / factor, y: y + delta.dy / factor })),
-      paper: paper.map(point => ({ x: point.x + delta.dx, y: point.y + delta.dy })),
+      through: points.model.map(([x, y], index) => pair(placement
+        ? ViewMapping.toDrawing(placement, { x: points.paper[index][0] + delta.dx, y: points.paper[index][1] + delta.dy })
+        : { x: x + delta.dx / factor, y: y + delta.dy / factor })),
+      paper: SectionDrag.drawn(section).map(point => ({ x: point.x + delta.dx, y: point.y + delta.dy })),
     };
   }
 
   /**
-   * One end of the line taken to `to` (paper), the others left as written.
-   * With `square`, the end is brought level with, or straight above, the
-   * point next to it when the line between the two is within a few degrees
-   * of that.
+   * One point of the line taken to `to` (paper), the others left as
+   * written. With `square`, an end of a line between two points is brought
+   * level with, or straight above, the other when the line between the two
+   * is within a few degrees of that. What is drawn meanwhile is the line
+   * the kind of section makes of the points as they would be.
    */
-  static moveEnd(section: Section, index: number, to: PaperPoint, parentAt: PaperPoint, factor: number, square: boolean): CutDrag | null {
-    const line = section.line;
-    if (!line || !SectionDrag.hasEnds(section) || index < 0 || index >= line.paper.length || !(factor > 0)) {
+  static moveEnd(section: Section, index: number, to: PaperPoint, parentAt: PaperPoint, factor: number, square: boolean, breaks?: readonly MapBreak[]): CutDrag | null {
+    const points = SectionDrag.pointsOf(section);
+    if (!section.line || !points || points.model.length < 2 || index < 0 || index >= points.model.length || !(factor > 0)) {
       return null;
     }
-    const paper = line.paper.map(([x, y]) => ({ x, y }));
+    const parent: ViewPlacement = { at: parentAt, factor, ...(breaks?.length ? { breaks } : {}) };
+    const paper = points.paper.map(([x, y]) => ({ x, y }));
     const neighbour = paper[index === 0 ? 1 : index - 1];
-    const landed = square ? SectionLines.squared(neighbour, to) : { ...to };
+    const landed = square && paper.length === 2 && !section.stepped ? SectionLines.squared(neighbour, to) : { ...to };
+    const model = points.model.map(([x, y]) => ({ x, y }));
+    const moved = ViewMapping.toDrawing(parent, landed);
+    model[index] = { x: round(moved.x), y: round(moved.y) };
     paper[index] = landed;
     return {
-      through: section.through.map((_, place) => (place === index ? pair({ x: (landed.x - parentAt.x) / factor, y: (landed.y - parentAt.y) / factor }) : null)),
-      paper,
+      through: points.model.map((_, place) => (place === index ? pair(moved) : null)),
+      // A line its points no longer make — a stepped one they do not follow — is shown point to point: the drop says why it is none.
+      paper: SectionDrag.redrawn(section, model, parent) ?? paper,
     };
+  }
+
+  /**
+   * One more point of the line, dropped at `to` (paper) between the
+   * statement's points `index - 1` and `index`: what is written is the one
+   * point, and what is drawn meanwhile the line the points would then make
+   * — a third point makes a straight cut a stepped one.
+   */
+  static addPoint(section: Section, index: number, to: PaperPoint, parent: ViewPlacement): { index: number; point: Pair; paper: PaperPoint[] } | null {
+    const points = SectionDrag.pointsOf(section);
+    if (!section.line || !points || points.model.length < 2 || index < 1 || index > points.model.length - 1 || !(parent.factor > 0)) {
+      return null;
+    }
+    const moved = ViewMapping.toDrawing(parent, to);
+    const model = points.model.map(([x, y]) => ({ x, y }));
+    model.splice(index, 0, { x: round(moved.x), y: round(moved.y) });
+    // Three points or more that are not unfolded are stepped through, as the server writes them.
+    const as: Section = section.kind === 'unfolded' ? section : { ...section, stepped: true, half: null };
+    const paper = points.paper.map(([x, y]) => ({ x, y }));
+    paper.splice(index, 0, { ...to });
+    return { index, point: pair(moved), paper: SectionDrag.redrawn(as, model, parent) ?? paper };
   }
 
   /** The circle's centre moved by `delta`: written as numbers, whatever it was. */
@@ -552,7 +1082,87 @@ export class SectionDrag {
     return { radius: round(radius / factor), paper: { center, radius } };
   }
 
-  /** A line being dragged, as shapes: its stretches, and a mark on each point. */
+  /** The four corners of a box in turn, from its lower left counter-clockwise: the order its corner handles are numbered in. */
+  static corners(box: PaperBox): PaperPoint[] {
+    return [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }];
+  }
+
+  /** `box` with its corner `index` ({@link corners}) taken to `to`: the opposite corner stays. Null for a box of no size. */
+  private static cornered(box: PaperBox, index: number, to: PaperPoint): PaperBox | null {
+    const opposite = SectionDrag.corners(box)[(index + 2) % 4];
+    const next = boxOf(opposite, to);
+    return next.max.x - next.min.x >= MIN_RADIUS_MM && next.max.y - next.min.y >= MIN_RADIUS_MM ? next : null;
+  }
+
+  /**
+   * A detail's rectangle where its parent shows it, moved by `delta`
+   * (`corner` null) or with one corner taken to `to`: both corners are
+   * written as numbers.
+   */
+  static moveRectangle(detail: Detail, corner: number | null, move: PaperDelta | PaperPoint, parent: ViewPlacement): RectangleDrag | null {
+    const rectangle = detail.rectangle;
+    if (!rectangle || !(parent.factor > 0)) {
+      return null;
+    }
+    const was: PaperBox = { min: { x: rectangle.paper.from[0], y: rectangle.paper.from[1] }, max: { x: rectangle.paper.to[0], y: rectangle.paper.to[1] } };
+    const box = corner === null
+      ? { min: { x: was.min.x + (move as PaperDelta).dx, y: was.min.y + (move as PaperDelta).dy }, max: { x: was.max.x + (move as PaperDelta).dx, y: was.max.y + (move as PaperDelta).dy } }
+      : SectionDrag.cornered(was, corner, move as PaperPoint);
+    if (!box) {
+      return null;
+    }
+    return { corners: [pair(ViewMapping.toDrawing(parent, box.min)), pair(ViewMapping.toDrawing(parent, box.max))], paper: box };
+  }
+
+  /**
+   * A view's crop moved by `delta` (`handle` `'move'`), a rectangle's
+   * corner taken to `to` (`handle` its number), or a circle's rim taken to
+   * `to` (`'radius'`). `view`: the cropped view as it lies on the paper.
+   */
+  static moveCrop(crop: Crop, handle: 'move' | 'radius' | number, move: PaperDelta | PaperPoint, view: ViewPlacement, whole = false): CropDrag | null {
+    if (!crop.paper || !(view.factor > 0)) {
+      return null;
+    }
+    if (crop.kind === 'circle') {
+      const center = { x: crop.paper.center[0], y: crop.paper.center[1] };
+      if (handle === 'move') {
+        const to = { x: center.x + (move as PaperDelta).dx, y: center.y + (move as PaperDelta).dy };
+        return { crop: { center: pair(ViewMapping.toDrawing(view, to)), radius: crop.radius }, paper: { center: to, radius: crop.paper.radius } };
+      }
+      if (handle !== 'radius') {
+        return null;
+      }
+      const distance = Math.hypot((move as PaperPoint).x - center.x, (move as PaperPoint).y - center.y);
+      const radius = Math.max(whole ? Math.round(distance) : distance, MIN_RADIUS_MM);
+      return { crop: { center: [crop.center[0], crop.center[1]], radius: round(radius / view.factor) }, paper: { center, radius } };
+    }
+    const was: PaperBox = { min: { x: crop.paper.from[0], y: crop.paper.from[1] }, max: { x: crop.paper.to[0], y: crop.paper.to[1] } };
+    const box = handle === 'move'
+      ? { min: { x: was.min.x + (move as PaperDelta).dx, y: was.min.y + (move as PaperDelta).dy }, max: { x: was.max.x + (move as PaperDelta).dx, y: was.max.y + (move as PaperDelta).dy } }
+      : typeof handle === 'number' ? SectionDrag.cornered(was, handle, move as PaperPoint) : null;
+    if (!box) {
+      return null;
+    }
+    return { crop: { from: pair(ViewMapping.toDrawing(view, box.min)), to: pair(ViewMapping.toDrawing(view, box.max)) }, paper: box };
+  }
+
+  /**
+   * One line of a break taken to `to`, paper millimetres along the break's
+   * direction: the end of the strip it is moves as far, in the view's
+   * plane. Null when that would leave no strip.
+   */
+  static moveBreak(gone: Break, index: number, end: 'from' | 'to', to: number, factor: number): BreakDrag | null {
+    if (!gone.paper || !(factor > 0)) {
+      return null;
+    }
+    const value = round(gone[end] + (to - gone.paper[end]) / factor);
+    if (end === 'from' ? !(value < gone.to) : !(value > gone.from)) {
+      return null;
+    }
+    return { index, [end]: value, paper: to };
+  }
+
+  /** A line being dragged, as shapes: its stretches. */
   static lineShapes(paper: readonly PaperPoint[]): OverlayShape[] {
     const shapes: OverlayShape[] = [];
     for (let index = 0; index + 1 < paper.length; index++) {
@@ -563,5 +1173,9 @@ export class SectionDrag {
 
   static circleShapes(circle: { center: PaperPoint; radius: number }): OverlayShape[] {
     return [Shapes.circle(circle.center, circle.radius)];
+  }
+
+  static boxShapes(box: PaperBox): OverlayShape[] {
+    return Shapes.box(box);
   }
 }

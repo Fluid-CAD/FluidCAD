@@ -34,6 +34,8 @@ export type ChainLink = {
 export class ChainEdits {
   private readonly edits: SpliceEdit[] = [];
   private appended = '';
+  /** The links taken off so far: taking one twice is taking it once. */
+  private readonly gone = new Set<ChainLink>();
   private readonly all: ChainLink[];
 
   /** `call` is the statement's outermost call: the whole chain. */
@@ -102,8 +104,40 @@ export class ChainEdits {
   /** Every `.method(…)` off the chain. */
   remove(method: string): this {
     for (const link of this.links(method)) {
+      this.take(link);
+    }
+    return this;
+  }
+
+  /**
+   * The links calling `method` in the order they are written: for a call a
+   * chain may make several times, each standing for itself — a view's
+   * `.break()`s — where {@link links} is for one whose last is in force.
+   */
+  written(method: string): ChainLink[] {
+    return this.links(method).reverse();
+  }
+
+  /** New arguments for one link, whichever of its method's it is. */
+  replace(link: ChainLink, args: string): this {
+    if (this.code.slice(link.argsStart, link.argsEnd) !== `(${args})`) {
+      this.edits.push({ start: link.argsStart, end: link.argsEnd, text: `(${args})` });
+    }
+    return this;
+  }
+
+  /** One link off the chain, the others of its method left. */
+  take(link: ChainLink): this {
+    if (!this.gone.has(link)) {
+      this.gone.add(link);
       this.edits.push({ start: link.start, end: link.end, text: '' });
     }
+    return this;
+  }
+
+  /** `.method(args)` at the end of the chain, whether or not the chain calls `method` already. */
+  append(method: string, args: string): this {
+    this.appended += `${this.separator()}.${method}(${args})`;
     return this;
   }
 

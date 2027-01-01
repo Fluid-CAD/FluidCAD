@@ -24,7 +24,7 @@ export const ANNOTATION_KINDS: Readonly<Record<string, AnnotationKind>> = {
 const ANNOTATION: AnnotationKind = { one: 'annotation', many: 'annotations' };
 
 /** The kinds of view a drawing's rows come in. */
-const VIEW_KINDS: ReadonlySet<string> = new Set(['view', 'projected-view', 'section-view', 'detail-view']);
+const VIEW_KINDS: ReadonlySet<string> = new Set(['view', 'projected-view', 'section-view', 'detail-view', 'auxiliary-view']);
 /** The rows a drawing is built of: everything else on a sheet annotates them. */
 const STRUCTURE_KINDS: ReadonlySet<string> = new Set(['sheet', ...VIEW_KINDS]);
 
@@ -58,7 +58,7 @@ export class AnnotationRows {
 
   /** The row id of the view a view is made of — projected from, cut or enlarged; null for a `view()`, and for a row that is no view. */
   static parentOf(row: DrawingRow): string | null {
-    return AnnotationRows.isView(row) ? row.section?.parent ?? row.detail?.parent ?? row.properties?.parent ?? null : null;
+    return AnnotationRows.isView(row) ? row.section?.parent ?? row.detail?.parent ?? row.auxiliary?.parent ?? row.properties?.parent ?? null : null;
   }
 
   /** The words for `row`'s kind. */

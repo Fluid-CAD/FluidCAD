@@ -28,6 +28,7 @@ import { withUnit } from "../../units/registry.js";
 import type { LengthUnit } from "../../units/units.js";
 import type { Part } from "../part.js";
 import { SelectSceneObject } from "../select.js";
+import { anchorFromShape } from "../shape-anchor.js";
 import { DimensionAnchors } from "./dimension-anchors.js";
 import { DanglingReference, ViewReference, ViewReferences } from "./view-reference.js";
 import type { ReferenceSnap, ReferenceSource } from "./view-reference.js";
@@ -198,7 +199,8 @@ export class DrawingPicks {
     }
     const purpose = request.purpose ?? 'auto';
     const picks = request.picks;
-    const most = purpose === 'diameter' || purpose === 'radius' || purpose === 'center-mark' || purpose === 'leader' ? 1 : 2;
+    // A diameter takes two picks too: the two outline lines of one cylinder, which are read as the cylinder.
+    const most = purpose === 'radius' || purpose === 'center-mark' || purpose === 'leader' ? 1 : 2;
     const ends = request.ends ?? picks.length;
     if (picks.length === 0 || ends > most || picks.length > ends || (purpose === 'angle' && ends !== 2)) {
       return { ok: false, reason: DrawingPicks.countReason(purpose) };
@@ -225,6 +227,15 @@ export class DrawingPicks {
             return { ok: false, reason: 'The two lines are not parallel in this view: a centerline runs midway between two parallel lines.' };
           }
         }
+        if (references.length === 2 && ends === 2 && (purpose === 'auto' || purpose === 'linear' || purpose === 'diameter')) {
+          // The two outline lines of one cylinder — what it shows from the side, what a cut along its axis leaves of it —
+          // are the cylinder: one reference, and its diameter. Two references to it would measure from its axis to its axis.
+          const cylinder = DimensionInference.outlinePair(references[0].anchor, references[1].anchor);
+          if (cylinder) {
+            const whole = references.find((reference) => reference.anchor === cylinder)!;
+            return { ok: true, references: [whole], dimension: { kind: 'diameter', orientation: null, value: cylinder.diameter }, unit: placed.drawing.unit };
+          }
+        }
         let dimension: Exclude<InferredDimension, { kind: null }> | null = null;
         if (ends === picks.length && (purpose === 'auto' || purpose === 'linear' || purpose === 'diameter' || purpose === 'radius' || purpose === 'angle')) {
           const cursor = request.cursor ? { x: request.cursor[0], y: request.cursor[1] } : null;
@@ -246,8 +257,9 @@ export class DrawingPicks {
   private static countReason(purpose: DrawingPickPurpose): string {
     switch (purpose) {
       case 'diameter':
+        return 'A diameter takes one pick — a circle, an arc or a cylinder — or the two outline lines of one cylinder.';
       case 'radius':
-        return `A ${purpose} takes one pick: a circle, an arc or a cylinder.`;
+        return 'A radius takes one pick: a circle or an arc.';
       case 'center-mark':
         return 'A center mark takes one pick: a circle or an arc.';
       case 'leader':
@@ -286,13 +298,15 @@ export class DrawingPicks {
       return 'The pick names nothing in the model the view draws now: the model changed since the view was drawn.';
     }
     const truth = pick.entity !== undefined ? this.placed.drawing.entities[pick.entity]?.curve ?? null : null;
+    // A line no edge of the model is behind: where the cut of a section crosses a face.
+    const cutMade = this.placed.drawing.regions !== undefined && !candidates.some((candidate) => candidate.shape instanceof Edge);
     let unsuitable: string | null = null;
     for (const reading of this.readingsFor(pick, purpose, count, truth)) {
       const found = this.read(pick, candidates, reading, truth);
       if (found) {
         return found;
       }
-      unsuitable ??= DrawingPicks.unsuitable(reading, purpose);
+      unsuitable ??= DrawingPicks.unsuitable(reading, purpose, cutMade, this.placed.drawing.regions !== undefined);
     }
     if (purpose === 'auto' && !pick.snap) {
       return 'That is neither straight nor a circle in this view: dimension it in a view that sees it square on, or take a point of it.';
@@ -300,7 +314,7 @@ export class DrawingPicks {
     return unsuitable ?? 'No reference names what was picked.';
   }
 
-  private static unsuitable(reading: Reading, purpose: DrawingPickPurpose): string {
+  private static unsuitable(reading: Reading, purpose: DrawingPickPurpose, cutMade = false, section = false): string {
     if (reading.mode === 'round') {
       if (purpose === 'centerline') {
         return 'A centerline runs along a cylinder seen from the side, or between two picks: pick a cylinder\'s outline, or a second edge or point.';
@@ -310,7 +324,11 @@ export class DrawingPicks {
         : 'Pick a circle, an arc, or a cylinder seen from the side.';
     }
     if (reading.mode === 'point') {
-      return 'That point is no end or centre of an edge the model has: pick another.';
+      return cutMade
+        ? 'The cut made that point: no edge of the model ends or has its middle there, so no reference can name it. Pick the line itself, or a point of an edge the model has.'
+        : section
+          ? 'No edge of the model ends or has its middle at that point — the cut may have made it. Pick the line itself, or a point of an edge the model has.'
+          : 'That point is no end or centre of an edge the model has: pick another.';
     }
     return 'Pick a straight edge, or take a point of what was picked.';
   }
@@ -339,7 +357,8 @@ export class DrawingPicks {
     const end = curved ? [centre] : [...straight, ...(line ? [] : [centre])];
     switch (purpose) {
       case 'diameter':
-        return [round('either')];
+        // Of two picks each is a line of the outline, as the end of a length is read.
+        return count === 2 ? end : [round('either')];
       case 'radius':
       case 'center-mark':
         return [round('circle')];
@@ -416,6 +435,38 @@ export class DrawingPicks {
     }
   }
 
+  /**
+   * The edges of the view's solids one of whose `snaps` points is seen at
+   * the pick's point — a corner of the model where a line the cut made ends
+   * — straight ones first; those of the pick itself left out. Found by
+   * where their own ends and middles are, before any reference is tried.
+   */
+  private edgesAt(pick: DrawingPick, snaps: ReferenceSnap[], taken: Candidate[]): Candidate[] {
+    if (!pick.point) {
+      return [];
+    }
+    const at = { x: pick.point[0], y: pick.point[1] };
+    const found: Candidate[] = [];
+    this.placed.solids.forEach((solid, body) => {
+      (solid.getIndexedShapes('edge') as Edge[]).forEach((edge, index) => {
+        if (taken.some((candidate) => candidate.shape.isSame(edge))) {
+          return;
+        }
+        const points = snaps.map((snap) => {
+          try {
+            return anchorFromShape(edge, { kind: snap }).origin;
+          } catch {
+            return null;
+          }
+        });
+        if (points.some((point) => point !== null && DrawingPicks.apart(DimensionAnchors.seen(this.placed, point), at) <= this.tolerance)) {
+          found.push({ shape: edge, source: { body, sub: { type: 'edge', index } }, solid });
+        }
+      });
+    });
+    return edgesFirst(found, (candidate) => EdgeQuery.isLineEdge(candidate.shape as Edge));
+  }
+
   /** The cylindrical faces a circular edge is a rim of: same axis, same radius. */
   private wallsOf(rim: Candidate): Candidate[] {
     const circle = EdgeQuery.getCircleDataFromEdge(rim.shape as Edge);
@@ -447,7 +498,12 @@ export class DrawingPicks {
    * first form whose anchor is what the reading asks for.
    */
   private read(pick: DrawingPick, candidates: Candidate[], reading: Reading, truth: Curve2D | null): PickedReference | null {
-    for (const group of this.ordered(candidates, reading)) {
+    const groups = this.ordered(candidates, reading);
+    if (reading.mode === 'point') {
+      // No edge of the pick has the point — an end of a line the cut made: an edge the model has that ends there stands for it.
+      groups.push(this.edgesAt(pick, reading.snaps, candidates));
+    }
+    for (const group of groups) {
       for (const stage of STAGES) {
         for (const candidate of group) {
           if (stage === 'bucket-round' && !DrawingPicks.readRound(candidate, reading)) {

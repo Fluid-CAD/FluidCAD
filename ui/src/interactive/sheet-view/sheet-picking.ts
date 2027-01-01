@@ -1,5 +1,6 @@
 import { Curves, type Curve2D, type DrawingSource } from '../../../../lib/io/drawing/drawing';
 import { MM_PER_UNIT } from '../../../../lib/units/units';
+import { ViewMapping, type ViewPlacement } from '../../../../lib/drafting/view-mapping';
 import type { Sheet } from './drawing-payload';
 import type { PaperPoint } from './view-drag';
 
@@ -61,16 +62,25 @@ export class SheetPicking {
     return Number.isFinite(factor) && factor > 0 ? factor : 0;
   }
 
+  /**
+   * A view as the rule the engine places it by reads it
+   * (`ViewMapping`, the very rule behind `Sheets.toPaper`): its origin, its
+   * factor and its breaks. Everything on the page that goes between the
+   * paper and a view's own coordinates goes through this — a broken view
+   * does not lie at `at + factor · p`.
+   */
+  static placementOf(view: Pick<SheetView, 'scale' | 'drawing' | 'at' | 'breaks'>): ViewPlacement {
+    return { at: { x: view.at.x, y: view.at.y }, factor: SheetPicking.factor(view), ...(view.breaks?.length ? { breaks: view.breaks } : {}) };
+  }
+
   /** A point of the paper in a view's own coordinates. */
-  static toView(view: Pick<SheetView, 'scale' | 'drawing' | 'at'>, point: PaperPoint): PaperPoint {
-    const factor = SheetPicking.factor(view);
-    return { x: (point.x - view.at.x) / factor, y: (point.y - view.at.y) / factor };
+  static toView(view: Pick<SheetView, 'scale' | 'drawing' | 'at' | 'breaks'>, point: PaperPoint): PaperPoint {
+    return ViewMapping.toDrawing(SheetPicking.placementOf(view), point);
   }
 
   /** A point of a view on the paper. */
-  static toPaper(view: Pick<SheetView, 'scale' | 'drawing' | 'at'>, point: { x: number; y: number }): PaperPoint {
-    const factor = SheetPicking.factor(view);
-    return { x: view.at.x + factor * point.x, y: view.at.y + factor * point.y };
+  static toPaper(view: Pick<SheetView, 'scale' | 'drawing' | 'at' | 'breaks'>, point: { x: number; y: number }): PaperPoint {
+    return ViewMapping.toPaper(SheetPicking.placementOf(view), point);
   }
 
   /**
@@ -104,7 +114,8 @@ export class SheetPicking {
       if (factor === 0) {
         return;
       }
-      const local = SheetPicking.toView(view, cursor);
+      const placement = SheetPicking.placementOf(view);
+      const local = ViewMapping.toDrawing(placement, cursor);
       const reach = tolerance / factor;
       const bounds = view.drawing.bounds;
       if (bounds && (local.x < bounds.min.x - reach || local.x > bounds.max.x + reach || local.y < bounds.min.y - reach || local.y > bounds.max.y + reach)) {
@@ -114,7 +125,13 @@ export class SheetPicking {
         if (!entity.sources || entity.sources.length === 0) {
           return;
         }
-        const distance = SheetPicking.distance(entity.curve, local) * factor;
+        // A broken view draws each curve whole, moved by what the breaks before it closed up: the cursor is read against the curve where it is drawn.
+        let near = local;
+        if (placement.breaks) {
+          const moved = ViewMapping.moved(placement, Curves.sample(entity.curve, 3)[1]);
+          near = { x: (cursor.x - view.at.x - moved.x) / factor, y: (cursor.y - view.at.y - moved.y) / factor };
+        }
+        const distance = SheetPicking.distance(entity.curve, near) * factor;
         if (distance > tolerance) {
           return;
         }
@@ -156,7 +173,7 @@ export class SheetPicking {
    * edge in pieces wherever another line crosses it or hides part of it,
    * and a piece's end is no end of the edge ({@link wholeLine}).
    */
-  static snapsOf(view: Pick<SheetView, 'scale' | 'drawing' | 'at'>, entity: number): SheetSnap[] {
+  static snapsOf(view: Pick<SheetView, 'scale' | 'drawing' | 'at' | 'breaks'>, entity: number): SheetSnap[] {
     const curve = view.drawing.entities[entity]?.curve;
     if (!curve) {
       return [];

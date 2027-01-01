@@ -17,6 +17,7 @@ import { PROJECTED_VIEW_GAP_MM } from "../../features/drawing/view.js";
 import { SheetFurniture } from "../../features/drawing/sheet-furniture.js";
 import type { DrawingRender } from "../../rendering/drawing-scene.js";
 import { SiteFonts } from "../io/drawing/site-fonts.js";
+import { ViewMapping } from "../../drafting/view-mapping.js";
 import { ViewSession, curvesOf, entitiesOf, errorsOf, hatchesOf, pageOf, regionArea, rendered, rowNamed, sessionOf, textsOf, viewOf } from "./view-session.js";
 
 const fonts = new SiteFonts();
@@ -478,6 +479,49 @@ describe("the auxiliary and the break sheets — the fixture files, as pages", (
     const across = broken.rows.filter((row) => row.kind === "section-view")[1].section!;
     expect(across.line!.model.map(([x]) => x)).toEqual([280, 280]);
     expect(across.line!.paper.map(([x]) => x)).toEqual([166, 166]);
+  });
+
+  it("are mapped by the one rule a page reads the pointer by: the paper and the drawing of a broken view, both ways", () => {
+    const sheet = pages.broken;
+    const row = broken.rows.find((candidate) => candidate.kind === "view")!;
+    const view = sheet.views[row.view!];
+    // What a page is sent of the view: its origin, its factor and its strips — nothing of the kernel.
+    const placement = Sheets.placement(view);
+    expect(placement).toEqual({ at: { x: 60, y: 230 }, factor: 1, breaks: [{ axis: "x", from: 60, to: 240, gap: view.breaks![0].gap }] });
+    const gap = view.breaks![0].gap;
+    // Before the break nothing moves; past it everything is 180 less the gap nearer; the strip itself is the gap.
+    expect(ViewMapping.toPaper(placement, { x: 24, y: 10 })).toEqual({ x: 84, y: 240 });
+    expect(ViewMapping.toPaper(placement, { x: 60, y: 0 })).toEqual({ x: 120, y: 230 });
+    expect(ViewMapping.toPaper(placement, { x: 240, y: 0 })).toEqual({ x: 120 + gap, y: 230 });
+    expect(ViewMapping.toPaper(placement, { x: 300, y: -10 })).toEqual({ x: 180 + gap, y: 220 });
+    expect(ViewMapping.toPaper(placement, { x: 150, y: 0 }).x).toBeCloseTo(120 + gap / 2, 9);
+    // The engine's own answers are the rule's: the break lines its row tells, and every point there and back.
+    expect(row.breaks![0].paper).toEqual({ from: ViewMapping.toPaper(placement, { x: 60, y: 0 }).x, to: ViewMapping.toPaper(placement, { x: 240, y: 0 }).x });
+    for (const point of [{ x: -5, y: 3 }, { x: 59.5, y: -16 }, { x: 100, y: 0 }, { x: 239, y: 2 }, { x: 280, y: 10 }, { x: 300, y: -10 }]) {
+      const paper = ViewMapping.toPaper(placement, point);
+      expect(paper).toEqual(Sheets.toPaper(view, point));
+      expect(Sheets.toDrawing(view, paper)).toEqual(ViewMapping.toDrawing(placement, paper));
+      const back = ViewMapping.toDrawing(placement, paper);
+      expect(back.x).toBeCloseTo(point.x, 9);
+      expect(back.y).toBeCloseTo(point.y, 9);
+    }
+    // A curve past the break is drawn moved as a whole: by what the rule says of any point of it.
+    expect(ViewMapping.moved(placement, { x: 280, y: 0 })).toEqual({ x: gap - 180, y: 0 });
+    expect(ViewMapping.moved(placement, { x: 30, y: 0 })).toEqual({ x: 0, y: 0 });
+  });
+
+  it("the mapping takes breaks along both directions, and several along one", () => {
+    const placement = { at: { x: 10, y: 20 }, factor: 2, breaks: [{ axis: "x" as const, from: 10, to: 30, gap: 4 }, { axis: "x" as const, from: 50, to: 90, gap: 6 }, { axis: "y" as const, from: 0, to: 10, gap: 2 }] };
+    // 100 along X: 200 mm at the factor, less (40 - 4) and (80 - 6) closed up; 20 up: 40 mm less (20 - 2).
+    expect(ViewMapping.toPaper(placement, { x: 100, y: 20 })).toEqual({ x: 10 + 200 - 36 - 74, y: 20 + 40 - 18 });
+    for (const point of [{ x: 0, y: -4 }, { x: 20, y: 5 }, { x: 40, y: 12 }, { x: 70, y: 30 }, { x: 95, y: 1 }]) {
+      const back = ViewMapping.toDrawing(placement, ViewMapping.toPaper(placement, point));
+      expect(back.x).toBeCloseTo(point.x, 9);
+      expect(back.y).toBeCloseTo(point.y, 9);
+    }
+    // No break: the plain scale and move.
+    expect(ViewMapping.toPaper({ at: { x: 10, y: 20 }, factor: 2 }, { x: 3, y: 4 })).toEqual({ x: 16, y: 28 });
+    expect(ViewMapping.toDrawing({ at: { x: 10, y: 20 }, factor: 2 }, { x: 16, y: 28 })).toEqual({ x: 3, y: 4 });
   });
 
   it("are the same SVG pages as the golden files", async () => {

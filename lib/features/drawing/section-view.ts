@@ -15,6 +15,7 @@ import type { PlacedView, ViewPiece } from "./view.js";
 import { ViewCenterlines } from "./view-centerlines.js";
 import type { ViewCenterlineSet } from "./view-centerlines.js";
 import { ViewFrames } from "./view-frames.js";
+import { SectionLines } from "../../drafting/section-line.js";
 import type { SheetObject } from "./sheet.js";
 
 /** Below this two points of a cutting line are one, in the model's unit: they fix no direction. */
@@ -68,6 +69,15 @@ export type SectionViewProperties = {
    * last of them. Null for a section that did not build.
    */
   path: { model: [number, number][]; paper: [number, number][] } | null;
+  /**
+   * Where each point of `through` is, in turn — a reference as the model
+   * has it now — in the parent's plane and on the paper: what a page takes
+   * a point of the line by. Null for a section that did not build, and for
+   * one cut where a `section()` of the part cuts.
+   */
+  points: { model: [number, number][]; paper: [number, number][] } | null;
+  /** The names of the part's `section()` statements whose plane is square to the parent view: the ones `.section(name)` can cut along. Empty while the parent has not built. */
+  sections: string[];
 };
 
 /**
@@ -103,7 +113,9 @@ export class SectionViewObject extends DrawingViewObject {
    * — null for a line through one point, which is drawn across the parent's
    * outline.
    */
-  private resolved: { parent: ViewFrame; line: SectionLine; drawn: Vec2[] | null } | null = null;
+  private resolved: { parent: ViewFrame; line: SectionLine; drawn: Vec2[] | null; points: Vec2[] | null } | null = null;
+  /** Where the statement's points are in the parent's plane, as the build under way read them. */
+  private statedPoints: Vec2[] | null = null;
   /** The cutting line's points on the paper, as the last build drew it. */
   private drawnLine: Vec2[] | null = null;
 
@@ -313,8 +325,9 @@ export class SectionViewObject extends DrawingViewObject {
     this.resolved = null;
     this.drawnLine = null;
     const parent = this.parentPlaced();
+    this.statedPoints = null;
     const line = this.named !== null ? this.namedLine(parent) : this.statedLine(parent);
-    this.resolved = { parent: parent.frame, ...line };
+    this.resolved = { parent: parent.frame, ...line, points: this.statedPoints };
     return line.line.kind === 'unfolded'
       ? SectionProjection.stretches(parent.frame, line.line)[0].piece.frame
       : SectionProjection.frame(parent.frame, line.line.sight);
@@ -329,6 +342,7 @@ export class SectionViewObject extends DrawingViewObject {
       );
     }
     const points = this.cut.map((point) => ViewLabels.resolve(this.scene, point, this.parentView, parent, 'sectionView()'));
+    this.statedPoints = points;
     const turned = (sight: Vec2): Vec2 => (this.flipped ? { x: -sight.x + 0, y: -sight.y + 0 } : sight);
     const apart = (a: Vec2, b: Vec2) => Math.hypot(b.x - a.x, b.y - a.y);
     if ([this.steppedThrough, this.unfold, this.halfOf !== null].filter(Boolean).length > 1) {
@@ -411,19 +425,7 @@ export class SectionViewObject extends DrawingViewObject {
    */
   private steppedLine(parent: PlacedView, points: Vec2[], turned: (sight: Vec2) => Vec2): { line: SectionLine; drawn: Vec2[] } {
     const sight: Vec2 = this.direction === 'horizontal' ? { x: 0, y: -1 } : { x: -1, y: 0 };
-    const run: Vec2 = { x: sight.y, y: -sight.x };
-    // Each point by how far along the line it is, and how far to the side.
-    const placed = points.map((point) => ({ along: point.x * run.x + point.y * run.y, across: -(point.x * sight.x + point.y * sight.y) }));
-    const rising = placed.every((point, index) => index === 0 || point.along > placed[index - 1].along + SAME_POINT);
-    const falling = placed.every((point, index) => index === 0 || point.along < placed[index - 1].along - SAME_POINT);
-    if (!rising && !falling) {
-      throw new BuildError(
-        `sectionView(): .stepped() passes through the points in turn along a line that runs ${this.direction === 'horizontal' ? 'across' : 'up'} the paper — these do not follow one another that way.`,
-        `Give them in the order the line meets them, or turn the line with .${this.direction === 'horizontal' ? 'vertical' : 'horizontal'}().`,
-      );
-    }
-    const ordered = rising ? placed : [...placed].reverse();
-    const at = (along: number, across: number): Vec2 => ({ x: run.x * along - sight.x * across + 0, y: run.y * along - sight.y * across + 0 });
+    const run = SectionLines.run(this.direction);
     // Past the parent's outline at both ends, as a line through one point is drawn.
     const box = parent.bounds ?? { min: parent.at, max: parent.at };
     const reach = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((corner) => {
@@ -431,16 +433,14 @@ export class SectionViewObject extends DrawingViewObject {
       return model.x * run.x + model.y * run.y;
     });
     const past = SheetStyles.section(this.sheet.getStyle()).overshoot / Sheets.factor(parent);
-    const line: Vec2[] = [at(Math.min(ordered[0].along, Math.min(...reach) - past), ordered[0].across)];
-    ordered.slice(1).forEach((point, index) => {
-      const before = ordered[index];
-      if (Math.abs(point.across - before.across) > SAME_POINT) {
-        const step = (before.along + point.along) / 2;
-        line.push(at(step, before.across), at(step, point.across));
-      }
-    });
-    const last = ordered[ordered.length - 1];
-    line.push(at(Math.max(last.along, Math.max(...reach) + past), last.across));
+    // Where the steps fall is the rule the sheet's tools draw the line to be by: one rule, in `lib/drafting`.
+    const line = SectionLines.stepped(points, this.direction, { low: Math.min(...reach) - past, high: Math.max(...reach) + past });
+    if (!line) {
+      throw new BuildError(
+        `sectionView(): .stepped() passes through the points in turn along a line that runs ${this.direction === 'horizontal' ? 'across' : 'up'} the paper — these do not follow one another that way.`,
+        `Give them in the order the line meets them, or turn the line with .${this.direction === 'horizontal' ? 'vertical' : 'horizontal'}().`,
+      );
+    }
     return { line: { points: line, sight: turned(sight) }, drawn: line };
   }
 
@@ -709,7 +709,30 @@ export class SectionViewObject extends DrawingViewObject {
       half: this.halfOf,
       named: this.named,
       path: built ? { model: this.drawnLine!.map((point) => pair(Sheets.toDrawing(parent!, point))), paper: this.drawnLine!.map(pair) } : null,
+      points: built && this.resolved!.points ? { model: this.resolved!.points.map(pair), paper: this.resolved!.points.map((point) => pair(Sheets.toPaper(parent!, point))) } : null,
+      sections: parent ? this.squareSections(parent.frame) : [],
     };
+  }
+
+  /** The part's `section()` statements whose plane a view of `frame` sees edge-on, by name, in the order written. */
+  private squareSections(frame: ViewFrame): string[] {
+    const part = this.getRootView().getPart();
+    const names: string[] = [];
+    for (const child of part?.getChildren() ?? []) {
+      if (!(child instanceof SectionView) || names.includes(child.sectionName)) {
+        continue;
+      }
+      let normal: { x: number; y: number; z: number } | null = null;
+      try {
+        normal = child.getPlane()?.normal.normalize() ?? null;
+      } catch {
+        // A section() that did not build names no plane to cut along.
+      }
+      if (normal && Math.abs(normal.x * frame.normal[0] + normal.y * frame.normal[1] + normal.z * frame.normal[2]) <= 1e-9) {
+        names.push(child.sectionName);
+      }
+    }
+    return names;
   }
 
   override getType(): string {

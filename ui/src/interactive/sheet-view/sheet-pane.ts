@@ -8,7 +8,8 @@ import { SheetOverlay } from './sheet-overlay';
 import { SheetPage, type SheetPageContent } from './sheet-page';
 import { SheetPicking, type SheetHit } from './sheet-picking';
 import { SectionLines } from '../../../../lib/drafting/section-line';
-import { SectionDrag, type CircleDrag, type CutDrag, type ToolView } from './section-drag';
+import { SectionDrag, type BreakDrag, type CircleDrag, type CropDrag, type CropShape, type CutDrag, type RectangleDrag, type ToolView } from './section-drag';
+import type { ViewPlacement } from '../../../../lib/drafting/view-mapping';
 import { ViewDrag, ViewGhost, type GhostPlacement, type PaperDelta, type PaperPoint, type SnapGuide, type ViewSide } from './view-drag';
 
 /** A sheet for the pane to show. */
@@ -90,8 +91,18 @@ export type SheetPaneEvents = {
    * {@link SheetPane.resetPreview}; the section is cut again by that render.
    */
   onCutMove?: (rowId: string, through: ([number, number] | null)[]) => void;
+  /** A point was drawn out of a cutting line between two of its points and dropped: its place among the statement's points, and where it is in the parent's plane. */
+  onCutAdd?: (rowId: string, index: number, point: [number, number]) => void;
   /** A detail's circle was dropped at a new place on its parent, or at a new size: its centre in the parent's plane, or its radius, in model lengths. */
   onCircleMove?: (rowId: string, change: { center?: [number, number]; radius?: number }) => void;
+  /** A detail's rectangle was dropped at a new place on its parent, or a corner of it: its two corners in the parent's plane, null for one left as written. */
+  onRectangleMove?: (rowId: string, corners: [[number, number] | null, [number, number] | null]) => void;
+  /** A view's crop was dropped at a new place or a new size: the shape, in the view's own plane. */
+  onCropMove?: (rowId: string, crop: CropShape) => void;
+  /** A line of a view's break was dropped at a new place: the break by its place among the view's, and the end of its strip that moved. */
+  onBreakMove?: (rowId: string, change: { index: number; from?: number; to?: number }) => void;
+  /** Backspace with the pick tool armed: the tool's last point is taken back, where it keeps points. */
+  onToolBack?: () => void;
 };
 
 /** The tool that has the pane's clicks. */
@@ -328,7 +339,7 @@ export class SheetPane {
       // What a dangling annotation of this sheet drew while its reference held: the engine remembers it for the session.
       (sheet.rows ?? []).filter(row => row.sheet === index && AnnotationRows.dangling(row) && row.ghost && row.ghost.length > 0).map(row => ({ id: row.id, entities: row.ghost! })),
       // The cutting lines and detail circles of the sheet's views, to take them by where their parents show them.
-      SheetPage.handlesOf(sheet.rows ?? [], index),
+      SheetPage.handlesOf(sheet.rows ?? [], index, sheet.sheet),
     );
     this.furniture = null;
     const thinnest = this.content.thinnest;
@@ -487,11 +498,16 @@ export class SheetPane {
     }
   }
 
-  /** Where a view of the sheet shown lies on the paper: its origin, and the paper millimetres one unit of its drawing is drawn as. Null for a view that is not there. */
-  placement(viewId: string): { at: PaperPoint; factor: number } | null {
+  /**
+   * Where a view of the sheet shown lies on the paper: its origin, the
+   * paper millimetres one unit of its drawing is drawn as, and the strips a
+   * broken view leaves out — what `ViewMapping` maps a point by. Null for a
+   * view that is not there.
+   */
+  placement(viewId: string): ViewPlacement | null {
     const view = this.view(viewId);
-    const factor = view ? SheetPicking.factor(view) : 0;
-    return view && factor > 0 ? { at: { x: view.at.x, y: view.at.y }, factor } : null;
+    const placement = view ? SheetPicking.placementOf(view) : null;
+    return placement && placement.factor > 0 ? placement : null;
   }
 
   /** The sheet's projection, which says on which side of its cutting line a section sits. */
@@ -530,6 +546,8 @@ export class SheetPane {
       box,
       frame: { x: view.view.x, y: view.view.y, normal: view.view.normal },
       scale: [view.scale.paper, view.scale.model],
+      ...(view.breaks?.length ? { breaks: view.breaks } : {}),
+      ...(ViewGhost.extents(view) ? { extents: ViewGhost.extents(view)! } : {}),
     };
   }
 
@@ -662,8 +680,9 @@ export class SheetPane {
     if (!view || !row) {
       return null;
     }
-    // What a view is placed by: its model's origin, or for a detail the centre of its circle.
-    const boundary = row.detail?.circle?.boundary.center;
+    // What a view is placed by: its model's origin, or for a detail the middle of its circle or of its rectangle.
+    const square = row.detail?.rectangle?.boundary;
+    const boundary = row.detail?.circle?.boundary.center ?? (square ? [(square.from[0] + square.to[0]) / 2, (square.from[1] + square.to[1]) / 2] : undefined);
     const origin: PaperPoint = boundary ? { x: boundary[0], y: boundary[1] } : view.at;
     const held = ViewDrag.constrain(row, delta);
     const direction = ViewDrag.directionOf(row);
@@ -798,8 +817,22 @@ export class SheetPane {
     if (region.kind.startsWith('cut-end:')) {
       return this.beginCutDrag(region.key, Number(region.kind.slice('cut-end:'.length)), press);
     }
+    if (region.kind.startsWith('cut-add:')) {
+      return this.beginCutAdd(region.key, Number(region.kind.slice('cut-add:'.length)));
+    }
     if (region.kind === 'detail-circle' || region.kind === 'detail-radius') {
       return this.beginCircleDrag(region.key, region.kind === 'detail-radius', press);
+    }
+    if (region.kind === 'detail-rect' || region.kind.startsWith('detail-corner:')) {
+      return this.beginRectangleDrag(region.key, region.kind === 'detail-rect' ? null : Number(region.kind.slice('detail-corner:'.length)), press);
+    }
+    if (region.kind === 'crop-move' || region.kind === 'crop-radius' || region.kind.startsWith('crop-corner:')) {
+      const handle = region.kind === 'crop-move' ? 'move' : region.kind === 'crop-radius' ? 'radius' : Number(region.kind.slice('crop-corner:'.length));
+      return this.beginCropDrag(region.key, handle, press);
+    }
+    if (region.kind.startsWith('break:')) {
+      const [, index, end] = region.kind.split(':');
+      return this.beginBreakDrag(region.key, Number(index), end === 'to' ? 'to' : 'from', press);
     }
     return this.beginDrag(SheetPane.viewOf(region), press);
   }
@@ -872,11 +905,11 @@ export class SheetPane {
     const section = this.row(rowId)?.section;
     const parent = section ? this.view(section.parent) : undefined;
     const start = this.toPaper(press.clientX, press.clientY);
-    const factor = parent ? SheetPicking.factor(parent) : 0;
-    if (!section || !section.line || !parent || this.tool || !start || !(factor > 0) || (end === null ? !SectionDrag.movable(section) : !SectionDrag.hasEnds(section))) {
+    const placement = parent ? SheetPicking.placementOf(parent) : null;
+    if (!section || !section.line || !parent || !placement || this.tool || !start || !(placement.factor > 0) || (end === null ? !SectionDrag.movable(section) : !SectionDrag.hasEnds(section))) {
       return null;
     }
-    const was = section.line.paper;
+    const was = end === null && section.through.length === 1 ? section.line.paper.map(([x, y]) => ({ x, y })) : SectionDrag.drawn(section);
     return this.handleDrag<CutDrag>(rowId, {
       at: (event) => {
         const now = this.toPaper(event.clientX, event.clientY);
@@ -886,13 +919,117 @@ export class SheetPane {
         const whole = !(event.altKey || event.ctrlKey || event.metaKey);
         if (end === null) {
           const [dx, dy] = [now.x - start.x, now.y - start.y];
-          return SectionDrag.moveLine(section, whole ? { dx: Math.round(dx), dy: Math.round(dy) } : { dx, dy }, factor);
+          return SectionDrag.moveLine(section, whole ? { dx: Math.round(dx), dy: Math.round(dy) } : { dx, dy }, placement.breaks ? placement : placement.factor);
         }
-        return SectionDrag.moveEnd(section, end, whole ? { x: Math.round(now.x), y: Math.round(now.y) } : now, parent.at, factor, whole);
+        return SectionDrag.moveEnd(section, end, whole ? { x: Math.round(now.x), y: Math.round(now.y) } : now, parent.at, placement.factor, whole, placement.breaks);
       },
       shapes: to => SectionDrag.lineShapes(to.paper),
-      changed: to => to.paper.some((point, index) => Math.hypot(point.x - was[index][0], point.y - was[index][1]) > 1e-6),
+      changed: to => to.paper.length !== was.length || to.paper.some((point, index) => Math.hypot(point.x - was[index].x, point.y - was[index].y) > 1e-6),
       drop: to => this.events.onCutMove?.(rowId, to.through),
+    });
+  }
+
+  /** A press on the mark half-way between two points of a cutting line moved past the slop: a point is drawn out of the line there, and dropped as one more point of it. */
+  private beginCutAdd(rowId: string, index: number): DrawingDragSession | null {
+    const section = this.row(rowId)?.section;
+    const parent = section ? this.view(section.parent) : undefined;
+    const placement = parent ? SheetPicking.placementOf(parent) : null;
+    if (!section || !placement || this.tool || !SectionDrag.hasEnds(section)) {
+      return null;
+    }
+    return this.handleDrag<{ index: number; point: [number, number]; paper: PaperPoint[] }>(rowId, {
+      at: (event) => {
+        const now = this.toPaper(event.clientX, event.clientY);
+        const whole = !(event.altKey || event.ctrlKey || event.metaKey);
+        return now ? SectionDrag.addPoint(section, index, whole ? { x: Math.round(now.x), y: Math.round(now.y) } : now, placement) : null;
+      },
+      shapes: to => SectionDrag.lineShapes(to.paper),
+      changed: () => true,
+      drop: to => this.events.onCutAdd?.(rowId, to.index, to.point),
+    });
+  }
+
+  /** A press on a detail's rectangle where its parent shows it moved past the slop: the rectangle is dragged whole (`corner` null), or by one corner. */
+  private beginRectangleDrag(rowId: string, corner: number | null, press: { clientX: number; clientY: number }): DrawingDragSession | null {
+    const detail = this.row(rowId)?.detail;
+    const parent = detail ? this.view(detail.parent) : undefined;
+    const start = this.toPaper(press.clientX, press.clientY);
+    const placement = parent ? SheetPicking.placementOf(parent) : null;
+    if (!detail || !detail.rectangle || !placement || this.tool || !start || !(placement.factor > 0)) {
+      return null;
+    }
+    const was = detail.rectangle.paper;
+    return this.handleDrag<RectangleDrag>(rowId, {
+      at: (event) => {
+        const now = this.toPaper(event.clientX, event.clientY);
+        if (!now) {
+          return null;
+        }
+        const whole = !(event.altKey || event.ctrlKey || event.metaKey);
+        if (corner === null) {
+          const [dx, dy] = [now.x - start.x, now.y - start.y];
+          return SectionDrag.moveRectangle(detail, null, whole ? { dx: Math.round(dx), dy: Math.round(dy) } : { dx, dy }, placement);
+        }
+        return SectionDrag.moveRectangle(detail, corner, whole ? { x: Math.round(now.x), y: Math.round(now.y) } : now, placement);
+      },
+      shapes: to => SectionDrag.boxShapes(to.paper),
+      changed: to => Math.hypot(to.paper.min.x - was.from[0], to.paper.min.y - was.from[1]) > 1e-6 || Math.hypot(to.paper.max.x - was.to[0], to.paper.max.y - was.to[1]) > 1e-6,
+      drop: to => this.events.onRectangleMove?.(rowId, to.corners),
+    });
+  }
+
+  /** A press on a view's crop moved past the slop: the crop is dragged whole, by a corner of its rectangle, or by its circle's rim. */
+  private beginCropDrag(rowId: string, handle: 'move' | 'radius' | number, press: { clientX: number; clientY: number }): DrawingDragSession | null {
+    const crop = this.row(rowId)?.crop;
+    const placement = this.placement(rowId);
+    const start = this.toPaper(press.clientX, press.clientY);
+    if (!crop || !crop.paper || !placement || this.tool || !start) {
+      return null;
+    }
+    const same = (to: CropDrag) => JSON.stringify(to.crop) === JSON.stringify(crop.kind === 'circle' ? { center: crop.center, radius: crop.radius } : { from: crop.from, to: crop.to });
+    return this.handleDrag<CropDrag>(rowId, {
+      at: (event) => {
+        const now = this.toPaper(event.clientX, event.clientY);
+        if (!now) {
+          return null;
+        }
+        const whole = !(event.altKey || event.ctrlKey || event.metaKey);
+        if (handle === 'move') {
+          const [dx, dy] = [now.x - start.x, now.y - start.y];
+          return SectionDrag.moveCrop(crop, 'move', whole ? { dx: Math.round(dx), dy: Math.round(dy) } : { dx, dy }, placement);
+        }
+        return SectionDrag.moveCrop(crop, handle, whole && handle !== 'radius' ? { x: Math.round(now.x), y: Math.round(now.y) } : now, placement, whole);
+      },
+      shapes: to => ('center' in to.paper ? SectionDrag.circleShapes(to.paper) : SectionDrag.boxShapes(to.paper)),
+      changed: to => !same(to),
+      drop: to => this.events.onCropMove?.(rowId, to.crop),
+    });
+  }
+
+  /** A press on a line of a view's break moved past the slop: the line is dragged along the break's direction. */
+  private beginBreakDrag(rowId: string, index: number, end: 'from' | 'to', press: { clientX: number; clientY: number }): DrawingDragSession | null {
+    const gone = this.row(rowId)?.breaks?.[index];
+    const view = this.view(rowId);
+    const box = view ? ViewGhost.boxOf(view) : null;
+    const factor = view ? SheetPicking.factor(view) : 0;
+    if (!gone || !gone.paper || !view || !box || this.tool || !(factor > 0) || !this.toPaper(press.clientX, press.clientY)) {
+      return null;
+    }
+    const axis = gone.direction === 'horizontal' ? 'x' : 'y';
+    return this.handleDrag<BreakDrag>(rowId, {
+      at: (event) => {
+        const now = this.toPaper(event.clientX, event.clientY);
+        if (!now) {
+          return null;
+        }
+        const whole = !(event.altKey || event.ctrlKey || event.metaKey);
+        return SectionDrag.moveBreak(gone, index, end, whole ? Math.round(now[axis]) : now[axis], factor);
+      },
+      shapes: to => SectionDrag.lineShapes(axis === 'x'
+        ? [{ x: to.paper, y: box.min.y - SheetPage.FRAME_MARGIN }, { x: to.paper, y: box.max.y + SheetPage.FRAME_MARGIN }]
+        : [{ x: box.min.x - SheetPage.FRAME_MARGIN, y: to.paper }, { x: box.max.x + SheetPage.FRAME_MARGIN, y: to.paper }]),
+      changed: to => Math.abs(to.paper - gone.paper![end]) > 1e-6,
+      drop: to => this.events.onBreakMove?.(rowId, { index: to.index, ...(to.from !== undefined ? { from: to.from } : {}), ...(to.to !== undefined ? { to: to.to } : {}) }),
     });
   }
 
@@ -1311,6 +1448,11 @@ export class SheetPane {
       this.events.onToolNext();
       return;
     }
+    if (event.key === 'Backspace' && this.tool?.kind === 'pick' && !this.dragging && this.events.onToolBack) {
+      taken();
+      this.events.onToolBack();
+      return;
+    }
     if (this.dragging || this.tool || this.selected === null) {
       return;
     }
@@ -1384,9 +1526,8 @@ export class SheetPane {
       return null;
     }
     const { kind } = region;
-    return kind === 'view' || kind === 'annotation' || kind === 'cut-line' || kind.startsWith('cut-end:') || kind === 'detail-circle' || kind === 'detail-radius'
-      ? region.key
-      : null;
+    // Every handle of the page's names the row it is of (`SheetPage.handles`).
+    return kind === 'view' || kind === 'annotation' || /^(cut-|detail-|crop-|break:)/.test(kind) ? region.key : null;
   }
 
   /** Each annotation of the sheet shown that measures a view, by its row's id: that view's. */

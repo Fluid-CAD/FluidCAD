@@ -5,6 +5,8 @@ import { DrawingViews } from "./views.js";
 import type { DrawingView, DrawingViewName } from "./views.js";
 import type { SheetLineType, SheetStyle, TangentEdgeMode, WidthClass } from "./sheet-style.js";
 import type { ClipShape } from "./clip.js";
+import { ViewMapping } from "../../drafting/view-mapping.js";
+import type { ViewPlacement } from "../../drafting/view-mapping.js";
 
 // The sheets of a technical drawing, beside `Drawing2D`: paper, and the
 // model views placed on it. Plain data like the drawing itself — no kernel,
@@ -318,53 +320,26 @@ export class Sheets {
    * far through it as it is through the strip.
    */
   static along(view: Pick<SheetView, 'drawing' | 'scale' | 'breaks'>, axis: 'x' | 'y', value: number): number {
-    const factor = Sheets.factor(view);
-    let paper = factor * value;
-    for (const gone of view.breaks ?? []) {
-      if (gone.axis !== axis || value <= gone.from) {
-        continue;
-      }
-      const inside = Math.min(value, gone.to) - gone.from;
-      paper -= factor * inside - (gone.gap * inside) / (gone.to - gone.from);
-    }
-    return paper;
+    return ViewMapping.along({ factor: Sheets.factor(view), breaks: view.breaks }, axis, value);
   }
 
-  /** The coordinate of a view's drawing along `axis` that is `paper` millimetres from the view's origin: what {@link along} maps there. */
-  private static back(view: Pick<SheetView, 'drawing' | 'scale' | 'breaks'>, axis: 'x' | 'y', paper: number): number {
-    const factor = Sheets.factor(view);
-    const breaks = (view.breaks ?? []).filter((gone) => gone.axis === axis).sort((a, b) => a.from - b.from);
-    // The paper each stretch starts at, walking up from the first break; below it nothing is moved.
-    let closed = 0;
-    for (const gone of breaks) {
-      const start = factor * gone.from - closed;
-      if (paper <= start) {
-        break;
-      }
-      if (paper < start + gone.gap) {
-        return gone.from + ((paper - start) / gone.gap) * (gone.to - gone.from);
-      }
-      closed += factor * (gone.to - gone.from) - gone.gap;
-    }
-    return (paper + closed) / factor;
+  /**
+   * The view as the shared rule of the paper and the drawing reads it
+   * (`lib/drafting/view-mapping.ts`): a page maps the pointer by the same
+   * rule, from the same three values.
+   */
+  static placement(view: Mapped): ViewPlacement {
+    return { at: view.at, factor: Sheets.factor(view), ...(view.breaks?.length ? { breaks: view.breaks } : {}) };
   }
 
   /** A point of the view's drawing, on the paper. */
   static toPaper(view: Mapped, point: Vec2): Vec2 {
-    if (view.breaks?.length) {
-      return { x: view.at.x + Sheets.along(view, 'x', point.x), y: view.at.y + Sheets.along(view, 'y', point.y) };
-    }
-    const factor = Sheets.factor(view);
-    return { x: view.at.x + factor * point.x, y: view.at.y + factor * point.y };
+    return ViewMapping.toPaper(Sheets.placement(view), point);
   }
 
   /** A point of the paper, in the view's drawing. */
   static toDrawing(view: Mapped, point: Vec2): Vec2 {
-    if (view.breaks?.length) {
-      return { x: Sheets.back(view, 'x', point.x - view.at.x), y: Sheets.back(view, 'y', point.y - view.at.y) };
-    }
-    const factor = Sheets.factor(view);
-    return { x: (point.x - view.at.x) / factor, y: (point.y - view.at.y) / factor };
+    return ViewMapping.toDrawing(Sheets.placement(view), point);
   }
 
   /**
@@ -373,11 +348,7 @@ export class Sheets {
    * which lies on one side of every break.
    */
   static moved(view: Pick<SheetView, 'drawing' | 'scale' | 'breaks'>, point: Vec2): Vec2 {
-    if (!view.breaks?.length) {
-      return { x: 0, y: 0 };
-    }
-    const factor = Sheets.factor(view);
-    return { x: Sheets.along(view, 'x', point.x) - factor * point.x, y: Sheets.along(view, 'y', point.y) - factor * point.y };
+    return ViewMapping.moved({ factor: Sheets.factor(view), breaks: view.breaks }, point);
   }
 
   /**

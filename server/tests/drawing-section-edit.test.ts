@@ -339,11 +339,11 @@ describe('deleting', () => {
 
 describe('a view of a kind this file does not know', () => {
   const FUTURE = PLAIN
-    .replace('projectedView }', 'projectedView, auxiliaryView, dimension }')
-    .replace(`  view(block, 'top').name('Top').at(300, 200);`, `  const aux = auxiliaryView(front).along([1, 1]);\n  dimension(aux.feature('Body').endEdges());`);
+    .replace('projectedView }', 'projectedView, brokenOutView, dimension }')
+    .replace(`  view(block, 'top').name('Top').at(300, 200);`, `  const aux = brokenOutView(front).along([1, 1]);\n  dimension(aux.feature('Body').endEdges());`);
 
   it('is still moved, named as a view and deleted with what measures it', async () => {
-    expect(await statement(FUTURE, { op: 'move-view', line: 8, at: [200, 100] })).toBe(`const aux = auxiliaryView(front).along([1, 1]).at(200, 100);`);
+    expect(await statement(FUTURE, { op: 'move-view', line: 8, at: [200, 100] })).toBe(`const aux = brokenOutView(front).along([1, 1]).at(200, 100);`);
     expect(await DrawingEdit.analyze(FUTURE, 8)).toMatchObject({ ok: true, kind: 'view', dependents: [{ kind: 'annotation' }] });
     // Nothing is known of what it has without a call: a value is written as it is given.
     expect(await statement(FUTURE, { op: 'view-properties', line: 8, set: { hiddenLines: true } })).toContain('.hiddenLines(true)');
@@ -352,6 +352,169 @@ describe('a view of a kind this file does not know', () => {
   it('a section of it is inserted after what is written about it', async () => {
     const result = await edit(FUTURE, { op: 'insert-section-view', parentLine: 8, through: [{ at: [0, 0] }] });
     expect(result.newCode.split('\n')[result.line! - 2]).toBe(`  dimension(aux.feature('Body').endEdges());`);
+  });
+});
+
+describe('the kinds of section', () => {
+  const section = lineOf(SECTIONED, 'sectionView(front)');
+  const two = SECTIONED.replace(`.through(front.feature('Bore').internalFaces()).vertical()`, `.through([0, -10], [0, 40])`);
+  const three = SECTIONED.replace(`.through(front.feature('Bore').internalFaces()).vertical()`, `.through([0, 40], [0, 0], [28, -28])`);
+
+  it('inserts an offset section: the points it passes through, stepped, and the way its line runs', async () => {
+    expect(await statement(PLAIN, { op: 'insert-section-view', parentLine: 6, through: [{ reference: "feature('Bore').internalFaces()" }, { at: [80, 18] }, { at: [90, -18] }], stepped: true, direction: 'horizontal', label: 'A' }))
+      .toBe(`const section1 = sectionView(front).through(front.feature('Bore').internalFaces(), [80, 18], [90, -18]).stepped().horizontal().label('A').name('Section view 1');`);
+    // Upright unless told, and said.
+    expect(await statement(PLAIN, { op: 'insert-section-view', parentLine: 6, through: [{ at: [0, 0] }, { at: [10, 20] }], stepped: true }))
+      .toBe(`const section1 = sectionView(front).through([0, 0], [10, 20]).stepped().vertical().name('Section view 1');`);
+    expect(await refusal(PLAIN, { op: 'insert-section-view', parentLine: 6, through: [{ at: [0, 0] }, { at: [1, 1] }, { at: [2, 5] }] })).toContain('say stepped');
+    expect(await refusal(PLAIN, { op: 'insert-section-view', parentLine: 6, through: [{ at: [0, 0] }], stepped: true })).toContain('two points or more');
+  });
+
+  it('a full section becomes a half one and back; the half that cuts is chosen', async () => {
+    const half = await edit(SECTIONED, { op: 'view-properties', line: section, set: { kind: 'half' } });
+    expect(half.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through(front.feature('Bore').internalFaces()).vertical().half();`);
+    const start = await edit(half.newCode, { op: 'view-properties', line: section, set: { half: 'start' } });
+    expect(start.newCode.split('\n')[section - 1]).toContain(`.vertical().half('start');`);
+    const end = await edit(start.newCode, { op: 'view-properties', line: section, set: { half: 'end' } });
+    expect(end.newCode).toBe(half.newCode);
+    const full = await edit(start.newCode, { op: 'view-properties', line: section, set: { kind: 'full' } });
+    expect(full.newCode).toBe(SECTIONED);
+    expect(await refusal(SECTIONED, { op: 'view-properties', line: section, set: { half: 'start' } })).toContain('only a half section has a half');
+    expect(await refusal(three, { op: 'view-properties', line: section, set: { kind: 'half' } })).toContain('one point or two, and this line has 3');
+  });
+
+  it('two points are stepped through, or the line itself: the direction comes and goes with the kind', async () => {
+    const offset = await edit(two, { op: 'view-properties', line: section, set: { kind: 'offset', direction: 'horizontal' } });
+    expect(offset.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through([0, -10], [0, 40]).stepped().horizontal();`);
+    const back = await edit(offset.newCode, { op: 'view-properties', line: section, set: { kind: 'full' } });
+    expect(back.newCode).toBe(two);
+    expect(await refusal(SECTIONED, { op: 'view-properties', line: section, set: { kind: 'offset' } })).toContain('two points or more');
+    expect(await refusal(two, { op: 'view-properties', line: section, set: { kind: 'unfolded' } })).toContain('three points or more');
+    expect(await refusal(two, { op: 'view-properties', line: section, set: { kind: 'jogged' as never } })).toContain("'full', 'half', 'offset' or 'unfolded'");
+    expect(await refusal(PLAIN, { op: 'view-properties', line: 6, set: { kind: 'half' } })).toContain('only a section view');
+  });
+
+  it('three points are unfolded or stepped through', async () => {
+    const unfolded = await edit(three, { op: 'view-properties', line: section, set: { kind: 'unfolded' } });
+    expect(unfolded.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through([0, 40], [0, 0], [28, -28]).unfolded();`);
+    const stepped = await edit(unfolded.newCode, { op: 'view-properties', line: section, set: { kind: 'offset' } });
+    expect(stepped.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through([0, 40], [0, 0], [28, -28]).stepped();`);
+    const level = await edit(stepped.newCode, { op: 'view-properties', line: section, set: { direction: 'horizontal' } });
+    expect(level.newCode.split('\n')[section - 1]).toContain(`.stepped().horizontal();`);
+    // A point of a stepped line is moved without losing the direction it steps along.
+    const moved = await edit(level.newCode, { op: 'view-properties', line: section, set: { through: [null, { at: [5, 5] }, null] } });
+    expect(moved.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through([0, 40], [5, 5], [28, -28]).stepped().horizontal();`);
+  });
+
+  it('a point is added to the line and taken off it; the kind follows the points', async () => {
+    const added = await edit(two, { op: 'view-properties', line: section, set: { addThrough: { point: { at: [30, 50] } } } });
+    expect(added.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through([0, -10], [0, 40], [30, 50]).stepped();`);
+    const between = await edit(added.newCode, { op: 'view-properties', line: section, set: { addThrough: { index: 1, point: { reference: "feature('Bore').internalFaces(face().cylinder())" } } } });
+    expect(between.newCode.split('\n')[section - 1]).toContain(`.through([0, -10], front.feature('Bore').internalFaces(face().cylinder()), [0, 40], [30, 50]).stepped();`);
+    const fewer = await edit(added.newCode, { op: 'view-properties', line: section, set: { removeThrough: 2 } });
+    expect(fewer.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through([0, -10], [0, 40]).stepped();`);
+    const one = await edit(fewer.newCode, { op: 'view-properties', line: section, set: { removeThrough: 0 } });
+    expect(one.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through([0, 40]);`);
+    // An unfolded line left with two points is the line between them.
+    const unfolded = three.replace(`[28, -28])`, `[28, -28]).unfolded()`);
+    const straight = await edit(unfolded, { op: 'view-properties', line: section, set: { removeThrough: 1 } });
+    expect(straight.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through([0, 40], [28, -28]);`);
+    // One point with its direction, a second given: the two say the way.
+    const second = await edit(SECTIONED, { op: 'view-properties', line: section, set: { addThrough: { point: { at: [20, 40] } } } });
+    expect(second.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through(front.feature('Bore').internalFaces(), [20, 40]);`);
+    expect(await refusal(SECTIONED, { op: 'view-properties', line: section, set: { removeThrough: 0 } })).toContain('one point at the least');
+    expect(await refusal(two, { op: 'view-properties', line: section, set: { removeThrough: 2 } })).toContain('no point 3');
+    expect(await refusal(two, { op: 'view-properties', line: section, set: { addThrough: { point: { at: [1, 1] } }, removeThrough: 0 } })).toContain('one of the three at a time');
+  });
+
+  it("cuts where the part's section() does, and leaves it for a line of its own", async () => {
+    const named = await edit(SECTIONED, { op: 'view-properties', line: section, set: { section: 'Middle' } });
+    expect(named.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).section('Middle');`);
+    expect(await refusal(named.newCode, { op: 'view-properties', line: section, set: { kind: 'half' } })).toContain("cuts where the part's section() is");
+    expect(await refusal(named.newCode, { op: 'view-properties', line: section, set: { section: null } })).toContain('needs a line of its own');
+    const own = await edit(named.newCode, { op: 'view-properties', line: section, set: { section: null, through: [{ at: [0, -10] }, { at: [0, 40] }] } });
+    expect(own.newCode.split('\n')[section - 1]).toBe(`  const a = sectionView(front).through([0, -10], [0, 40]);`);
+    expect(await refusal(SECTIONED, { op: 'view-properties', line: section, set: { section: 'Middle', kind: 'half' } })).toContain('one or the other');
+  });
+});
+
+describe('an auxiliary view', () => {
+  const AUX = PLAIN
+    .replace('projectedView }', 'projectedView, auxiliaryView }')
+    .replace(`  view(block, 'top').name('Top').at(300, 200);`, `  const ramp = auxiliaryView(front, front.feature('Body').sideFaces(3));`);
+
+  it('is inserted folded about a referenced edge, or about two points', async () => {
+    const result = await edit(PLAIN, { op: 'insert-auxiliary-view', parentLine: 6, edge: [{ reference: "feature('Body').sideFaces(3)" }], flip: true, at: [60, 200] });
+    expect(result.newCode.split('\n')[result.line! - 1]).toBe(`  const auxiliary1 = auxiliaryView(front, front.feature('Body').sideFaces(3)).flip().name('Auxiliary view 1').at(60, 200);`);
+    expect(result.newCode).toMatch(/import \{[^}]*\bauxiliaryView\b[^}]*\} from 'fluidcad\/drawing';/);
+    expect(await statement(PLAIN, { op: 'insert-auxiliary-view', parentLine: 6, edge: [{ at: [58, 12] }, { at: [40, 30] }], aligned: false, at: [60, 200] }))
+      .toBe(`const auxiliary1 = auxiliaryView(front, [58, 12], [40, 30]).name('Auxiliary view 1').aligned(false).at(60, 200);`);
+    expect(await refusal(PLAIN, { op: 'insert-auxiliary-view', parentLine: 6, edge: [{ at: [58, 12] }] })).toContain('one point is no edge');
+  });
+
+  it('is a row of its own kind, flipped, freed and lined up again as a section is', async () => {
+    expect(await DrawingEdit.analyze(AUX, 8)).toMatchObject({ ok: true, kind: 'auxiliary-view' });
+    expect(await statement(AUX, { op: 'view-properties', line: 8, set: { flip: true } })).toBe(`const ramp = auxiliaryView(front, front.feature('Body').sideFaces(3)).flip();`);
+    expect(await statement(AUX, { op: 'align-view', line: 8, aligned: false, at: [10, 20] })).toBe(`const ramp = auxiliaryView(front, front.feature('Body').sideFaces(3)).aligned(false).at(10, 20);`);
+    // What it has without a call is its parent's: the scale it is told is dropped when it is the parent's own.
+    expect(await statement(AUX, { op: 'view-properties', line: 8, set: { scale: [1, 2] } })).toBe(`const ramp = auxiliaryView(front, front.feature('Body').sideFaces(3));`);
+  });
+});
+
+describe('a crop and breaks, on any view', () => {
+  it('a view is cropped to a rectangle or a circle, its boundary drawn or not, and the crop taken off', async () => {
+    expect(await statement(PLAIN, { op: 'view-properties', line: 8, set: { crop: { from: [66, 14], to: [-12, -64] } } }))
+      .toBe(`view(block, 'top').name('Top').at(300, 200).crop({ from: [66, 14], to: [-12, -64] });`);
+    const circle = await edit(PLAIN, { op: 'view-properties', line: 8, set: { crop: { center: [20, 0], radius: 24, boundary: true } } });
+    expect(circle.newCode.split('\n')[7]).toBe(`  view(block, 'top').name('Top').at(300, 200).crop({ center: [20, 0], radius: 24 }, { boundary: true });`);
+    // Resized: what the statement says of the boundary stays.
+    const resized = await edit(circle.newCode, { op: 'view-properties', line: 8, set: { crop: { center: [20, 0], radius: 30.5 } } });
+    expect(resized.newCode.split('\n')[7]).toContain(`.crop({ center: [20, 0], radius: 30.5 }, { boundary: true });`);
+    const plain = await edit(resized.newCode, { op: 'view-properties', line: 8, set: { cropBoundary: false } });
+    expect(plain.newCode.split('\n')[7]).toContain(`.crop({ center: [20, 0], radius: 30.5 });`);
+    const drawn = await edit(plain.newCode, { op: 'view-properties', line: 8, set: { cropBoundary: true } });
+    expect(drawn.newCode).toBe(resized.newCode);
+    const off = await edit(drawn.newCode, { op: 'view-properties', line: 8, set: { crop: null } });
+    expect(off.newCode).toBe(PLAIN);
+    expect(await refusal(PLAIN, { op: 'view-properties', line: 8, set: { cropBoundary: true } })).toContain('not cropped');
+    expect(await refusal(PLAIN, { op: 'view-properties', line: 8, set: { crop: { from: [0, 0], to: [0, 10] } } })).toContain('a crop is a circle');
+  });
+
+  it('breaks are added, each changed and taken off by its place', async () => {
+    const one = await edit(PLAIN, { op: 'view-properties', line: 6, set: { addBreak: { from: 240, to: 60 } } });
+    expect(one.newCode.split('\n')[5]).toBe(`  const front = view(block, 'front').at(120, 170).scale(1, 2).break({ from: 60, to: 240 });`);
+    const two = await edit(one.newCode, { op: 'view-properties', line: 6, set: { addBreak: { from: 5, to: 25, direction: 'vertical', gap: 4 } } });
+    expect(two.newCode.split('\n')[5]).toContain(`.break({ from: 60, to: 240 }).break({ from: 5, to: 25, direction: 'vertical', gap: 4 });`);
+    const first = await edit(two.newCode, { op: 'view-properties', line: 6, set: { setBreak: { index: 0, value: { from: 70, to: 240, direction: 'horizontal', gap: 10 } } } });
+    expect(first.newCode.split('\n')[5]).toContain(`.break({ from: 70, to: 240, gap: 10 }).break({ from: 5, to: 25, direction: 'vertical', gap: 4 });`);
+    const second = await edit(first.newCode, { op: 'view-properties', line: 6, set: { removeBreak: 1 } });
+    expect(second.newCode.split('\n')[5]).toBe(`  const front = view(block, 'front').at(120, 170).scale(1, 2).break({ from: 70, to: 240, gap: 10 });`);
+    const none = await edit(second.newCode, { op: 'view-properties', line: 6, set: { removeBreak: 0 } });
+    expect(none.newCode).toBe(PLAIN);
+    expect(await refusal(one.newCode, { op: 'view-properties', line: 6, set: { removeBreak: 1 } })).toContain('no break 2');
+    expect(await refusal(one.newCode, { op: 'view-properties', line: 6, set: { setBreak: { index: 3, value: { from: 1, to: 2 } } } })).toContain('no break 4');
+    expect(await refusal(PLAIN, { op: 'view-properties', line: 6, set: { addBreak: { from: 1, to: 1 } } })).toContain('a break is { from, to, direction, gap }');
+  });
+});
+
+describe('a rectangular detail', () => {
+  const detail = lineOf(SECTIONED, 'detailView(a)');
+
+  it('is inserted by its two corners', async () => {
+    expect(await statement(PLAIN, { op: 'insert-detail-view', parentLine: 6, rectangle: [{ at: [34, 8] }, { at: [64, 34] }], at: [325, 130], label: 'B' }))
+      .toBe(`const detail1 = detailView(front).rectangle([34, 8], [64, 34]).label('B').name('Detail view 1').at(325, 130);`);
+    expect(await refusal(PLAIN, { op: 'insert-detail-view', parentLine: 6, rectangle: [{ at: [34, 8] }, { at: [64, 34] }], radius: 3 })).toContain('not both');
+  });
+
+  it('a circle becomes a rectangle and back; a corner is moved by itself', async () => {
+    const square = await edit(SECTIONED, { op: 'view-properties', line: detail, set: { rectangle: [{ at: [-10, 0] }, { at: [10, 14] }] } });
+    expect(square.newCode.split('\n')[detail - 1]).toBe(`  const b = detailView(a).at(330, 150).rectangle([-10, 0], [10, 14]);`);
+    const moved = await edit(square.newCode, { op: 'view-properties', line: detail, set: { rectangle: [null, { at: [12, 16] }] } });
+    expect(moved.newCode.split('\n')[detail - 1]).toBe(`  const b = detailView(a).at(330, 150).rectangle([-10, 0], [12, 16]);`);
+    const round = await edit(moved.newCode, { op: 'view-properties', line: detail, set: { center: { at: [0, 8] }, radius: 12 } });
+    expect(round.newCode.split('\n')[detail - 1]).toBe(`  const b = detailView(a).at(330, 150).circle([0, 8], 12);`);
+    expect(await refusal(SECTIONED, { op: 'view-properties', line: detail, set: { rectangle: [null, { at: [12, 16] }] } })).toContain('no rectangle yet');
+    expect(await refusal(PLAIN, { op: 'view-properties', line: 6, set: { rectangle: [{ at: [0, 0] }, { at: [1, 1] }] } })).toContain('only a detail view');
   });
 });
 

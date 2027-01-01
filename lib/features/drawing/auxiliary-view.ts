@@ -5,6 +5,7 @@ import type { Drawing2D, Vec2, ViewFrame, ViewScale } from "../../io/drawing/ind
 import { DimensionAnchors } from "./dimension-anchors.js";
 import { SectionProjection } from "./section-projection.js";
 import { ViewLabels } from "./view-labels.js";
+import { SectionLines } from "../../drafting/section-line.js";
 import type { ViewPoint, ViewPointInfo } from "./view-labels.js";
 import { DrawingViewObject } from "./view.js";
 import type { SheetObject } from "./sheet.js";
@@ -103,16 +104,10 @@ export class AuxiliaryViewObject extends DrawingViewObject {
         );
       }
       ends = [anchor.a, anchor.b];
-      sight = square(anchor.a, anchor.b);
+      square(anchor.a, anchor.b);
       // From outside: the viewer stands on the side of the edge away from the middle of the parent's picture, and looks back at it.
       const box = parent.drawing.bounds;
-      if (box) {
-        const middle: Vec2 = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 };
-        const towards = (middle.x - anchor.a.x) * sight.x + (middle.y - anchor.a.y) * sight.y;
-        if (towards < -SAME_POINT) {
-          sight = { x: -sight.x + 0, y: -sight.y + 0 };
-        }
-      }
+      sight = SectionLines.outside(anchor.a, anchor.b, box ? { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 } : null)!;
     }
     if (this.flipped) {
       sight = { x: -sight.x + 0, y: -sight.y + 0 };
